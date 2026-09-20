@@ -1,0 +1,560 @@
+/* =========================================================
+   DIENSTPLAN – MITARBEITERVERWALTUNG
+   ========================================================= */
+
+.employee-page {
+  padding: 26px 28px 34px;
+}
+
+.employee-page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 18px;
+}
+
+.employee-page-header h1 {
+  margin: 4px 0 4px;
+  color: #302c27;
+  font-size: 25px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.employee-page-header p {
+  max-width: 680px;
+  margin: 0;
+  color: #756e64;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.employee-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* =========================================================
+   LAYOUT
+   ========================================================= */
+
+.employee-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 350px;
+  gap: 16px;
+  align-items: start;
+}
+
+.employee-list-card,
+.employee-form-card {
+  border: 1px solid #d6d0c5;
+  border-radius: 9px;
+  background: #faf8f3;
+  box-shadow: 0 3px 12px rgba(54, 48, 39, 0.07);
+}
+
+.employee-list-card {
+  min-height: 500px;
+  overflow: hidden;
+}
+
+.employee-form-card {
+  padding: 20px;
+}
+
+/* =========================================================
+   LIST TOOLBAR
+   ========================================================= */
+
+.list-toolbar {
+  min-height: 67px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px;
+  background: #f1eee7;
+  border-bottom: 1px solid #d8d2c7;
+}
+
+.list-toolbar > div {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.list-toolbar strong {
+  color: #302c27;
+  font-size: 20px;
+}
+
+.list-toolbar span {
+  color: #777066;
+  font-size: 10px;
+}
+
+.list-toolbar input {
+  width: 260px;
+  padding: 9px 11px;
+  border: 1px solid #d2cbc0;
+  border-radius: 7px;
+  background: #fffdf9;
+  color: #332f29;
+  font-size: 11px;
+  outline: none;
+}
+
+.list-toolbar input::placeholder {
+  color: #aaa197;
+}
+
+.list-toolbar input:focus {
+  border-color: #dca12d;
+  box-shadow: 0 0 0 3px rgba(220, 161, 45, 0.08);
+}
+
+/* =========================================================
+   EMPLOYEE TABLE
+   ========================================================= */
+
+.employee-table {
+  width: 100%;
+}
+
+.employee-table-head,
+.employee-table-row {
+  display: grid;
+  grid-template-columns:
+    minmax(190px, 1.4fr)
+    minmax(90px, 0.65fr)
+    minmax(120px, 0.95fr)
+    65px
+    70px
+    145px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+}
+
+.employee-table-head {
+  min-height: 40px;
+  background: #e0dbd2;
+  color: #655e55;
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.employee-table-row {
+  min-height: 66px;
+  border-bottom: 1px solid #e5dfd5;
+  color: #5e574f;
+  font-size: 10px;
+  transition: background 0.14s ease;
+}
+
+.employee-table-row:last-child {
+  border-bottom: 0;
+}
+
+.employee-table-row:hover {
+  background: #f5f1e9;
+}
+
+/* =========================================================
+   EMPLOYEE NAME
+   ========================================================= */
+
+.employee-name {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.employee-name strong {
+  display: block;
+  overflow: hidden;
+  color: #302c27;
+  font-size: 11px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.employee-name small {
+  display: block;
+  overflow: hidden;
+  margin-top: 3px;
+  color: #9a9288;
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.employee-avatar {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #ded9cf;
+  color: #625b52;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+/* =========================================================
+   STATUS
+   ========================================================= */
+
+.active-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  padding: 4px 7px;
+  border-radius: 10px;
+  font-size: 8px;
+  font-weight: 800;
+}
+
+.active-badge.active {
+  background: #d9ead4;
+  color: #4f7647;
+}
+
+.active-badge.inactive {
+  background: #e7e2da;
+  color: #81786d;
+}
+
+/* =========================================================
+   ROW ACTIONS
+   ========================================================= */
+
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.row-actions button {
+  padding: 6px 7px;
+  border: 1px solid #d5cec3;
+  border-radius: 5px;
+  background: #fffdf9;
+  color: #5d564e;
+  font-size: 8px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease;
+}
+
+.row-actions button:hover {
+  background: #f0ece4;
+  border-color: #c8c0b4;
+}
+
+.row-actions button.danger {
+  color: #a45d55;
+}
+
+.row-actions button.danger:hover {
+  background: #f5e7e5;
+  border-color: #d8aaa5;
+}
+
+/* =========================================================
+   EMPTY STATE
+   ========================================================= */
+
+.employee-empty {
+  min-height: 430px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 30px;
+  text-align: center;
+}
+
+.employee-empty .empty-icon {
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 12px;
+  border-radius: 50%;
+  background: #e8e3da;
+  color: #2386d7;
+  font-size: 23px;
+}
+
+.employee-empty h2 {
+  margin: 0 0 5px;
+  color: #302c27;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.employee-empty p {
+  margin: 0 0 17px;
+  color: #81796f;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* =========================================================
+   FORM HEADER
+   ========================================================= */
+
+.form-heading {
+  margin-bottom: 20px;
+}
+
+.form-heading h2 {
+  margin: 4px 0 0;
+  color: #302c27;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+/* =========================================================
+   FORM FIELDS
+   ========================================================= */
+
+.employee-form-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+  color: #625b52;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.employee-form-card label input,
+.employee-form-card label select,
+.employee-form-card textarea {
+  width: 100%;
+  padding: 10px 11px;
+  border: 1px solid #d3ccc1;
+  border-radius: 6px;
+  background: #fffdf9;
+  color: #332f29;
+  font-size: 11px;
+  font-weight: 500;
+  outline: none;
+  transition:
+    border-color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.employee-form-card label input::placeholder,
+.employee-form-card textarea::placeholder {
+  color: #aaa197;
+}
+
+.employee-form-card label input:focus,
+.employee-form-card label select:focus,
+.employee-form-card textarea:focus {
+  border-color: #dca12d;
+  box-shadow: 0 0 0 3px rgba(220, 161, 45, 0.08);
+}
+
+.employee-form-card textarea {
+  min-height: 78px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+
+/* =========================================================
+   INDIVIDUAL SHIFT PROFILE
+   ========================================================= */
+
+.individual-shifts {
+  margin: 2px 0 14px;
+  padding: 11px;
+  border: 1px solid #e0d9cf;
+  border-radius: 7px;
+  background: #f4f1ea;
+}
+
+.field-title {
+  margin-bottom: 7px;
+  color: #625b52;
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.check-row {
+  min-height: 31px;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 !important;
+  padding: 4px 0;
+  border-bottom: 1px solid #e5dfd5;
+}
+
+.check-row:last-child {
+  border-bottom: 0;
+}
+
+.check-row span {
+  color: #5d564e;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.check-row input {
+  width: 16px !important;
+  height: 16px;
+  margin: 0;
+  padding: 0 !important;
+  accent-color: #d89b27;
+}
+
+/* =========================================================
+   ACTIVE TOGGLE
+   ========================================================= */
+
+.toggle-row {
+  flex-direction: row !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 11px 0;
+  border-top: 1px solid #e4ded4;
+  border-bottom: 1px solid #e4ded4;
+}
+
+.toggle-row span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.toggle-row strong {
+  color: #403a33;
+  font-size: 10px;
+}
+
+.toggle-row small {
+  color: #8a8278;
+  font-size: 8px;
+  font-weight: 400;
+}
+
+.toggle-row input {
+  width: 17px !important;
+  height: 17px;
+  margin: 0;
+  padding: 0 !important;
+  accent-color: #d89b27;
+}
+
+/* =========================================================
+   FORM ACTIONS
+   ========================================================= */
+
+.form-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.form-actions button {
+  min-height: 37px;
+  padding: 9px 8px;
+}
+
+.form-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* =========================================================
+   RESPONSIVE
+   ========================================================= */
+
+@media (max-width: 1250px) {
+  .employee-layout {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+
+  .employee-table-head,
+  .employee-table-row {
+    grid-template-columns:
+      minmax(180px, 1.3fr)
+      85px
+      110px
+      55px
+      65px
+      130px;
+  }
+}
+
+@media (max-width: 1050px) {
+  .employee-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .employee-form-card {
+    max-width: none;
+  }
+}
+
+@media (max-width: 800px) {
+  .employee-page {
+    padding: 20px 16px 28px;
+  }
+
+  .employee-page-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .employee-page-actions {
+    width: 100%;
+  }
+
+  .employee-page-actions button {
+    flex: 1;
+  }
+
+  .list-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .list-toolbar input {
+    width: 100%;
+  }
+
+  .employee-table {
+    min-width: 850px;
+  }
+
+  .employee-list-card {
+    overflow-x: auto;
+  }
+}

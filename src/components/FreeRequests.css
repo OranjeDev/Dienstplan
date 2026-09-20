@@ -1,0 +1,466 @@
+/* =========================================================
+   Freiwünsche
+   Einheitliches Design mit Mitarbeiterverwaltung / Dienstplan
+   ========================================================= */
+
+.free-requests-page {
+  min-height: 100vh;
+}
+
+/* ---------------------------------------------------------
+   Kopfbereich
+   --------------------------------------------------------- */
+
+.free-requests-page .employee-page-header {
+  align-items: flex-start;
+}
+
+.free-requests-page .employee-page-header h1 {
+  margin-bottom: 6px;
+}
+
+.free-requests-page .employee-page-header p {
+  max-width: 720px;
+}
+
+.request-count {
+  min-width: 110px;
+  padding: 12px 18px;
+  border: 1px solid #d6d0c5;
+  border-radius: 10px;
+  background: #faf8f3;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.request-count span {
+  display: block;
+  color: #302c27;
+  font-size: 24px;
+  line-height: 1.1;
+  font-weight: 800;
+}
+
+.request-count small {
+  display: block;
+  margin-top: 4px;
+  color: #766f65;
+  font-size: 12px;
+}
+
+/* ---------------------------------------------------------
+   Layout
+   --------------------------------------------------------- */
+
+.free-request-layout {
+  display: grid;
+  grid-template-columns: minmax(340px, 0.85fr) minmax(520px, 1.15fr);
+  gap: 20px;
+  align-items: start;
+}
+
+/* ---------------------------------------------------------
+   Karten
+   --------------------------------------------------------- */
+
+.request-form-card,
+.requests-list-card {
+  background: #faf8f3;
+  border: 1px solid #d6d0c5;
+  border-radius: 10px;
+  box-shadow: 0 3px 12px rgba(70, 58, 42, 0.04);
+  padding: 20px;
+}
+
+.section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 15px;
+  margin-bottom: 20px;
+}
+
+.section-heading h2 {
+  margin: 0 0 5px;
+  color: #302c27;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.section-heading p {
+  margin: 0;
+  color: #766f65;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* ---------------------------------------------------------
+   Formular
+   --------------------------------------------------------- */
+
+.free-requests-page .form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.free-requests-page .form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.free-requests-page .form-field > span {
+  color: #4d4740;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.free-requests-page .form-field select,
+.free-requests-page .form-field input,
+.free-requests-page .form-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #d6d0c5;
+  border-radius: 7px;
+  background: #fffdf9;
+  color: #302c27;
+  font: inherit;
+  font-size: 14px;
+  padding: 10px 11px;
+  outline: none;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background 0.15s ease;
+}
+
+.free-requests-page .form-field textarea {
+  min-height: 96px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.free-requests-page .form-field select:focus,
+.free-requests-page .form-field input:focus,
+.free-requests-page .form-field textarea:focus {
+  border-color: #c88a1c;
+  background: #fffefa;
+  box-shadow: 0 0 0 3px rgba(221, 160, 42, 0.12);
+}
+
+.free-requests-page .form-field select:disabled {
+  color: #766f65;
+  background: #f1eee7;
+  cursor: not-allowed;
+}
+
+.free-requests-page .full-width {
+  grid-column: 1 / -1;
+}
+
+.free-requests-page .form-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 9px;
+  margin-top: 20px;
+  padding-top: 17px;
+  border-top: 1px solid #e0dbd2;
+}
+
+/* ---------------------------------------------------------
+   Keine aktiven Mitarbeiter
+   --------------------------------------------------------- */
+
+.request-form-empty {
+  min-height: 170px;
+  padding: 24px;
+  border: 1px dashed #d6d0c5;
+  border-radius: 8px;
+  background: #f8f5ee;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 7px;
+  color: #766f65;
+}
+
+.request-form-empty strong {
+  color: #302c27;
+  font-size: 14px;
+}
+
+.request-form-empty span {
+  max-width: 380px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* ---------------------------------------------------------
+   Leerer Zustand
+   --------------------------------------------------------- */
+
+.request-empty {
+  min-height: 300px;
+  padding: 25px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.request-empty-icon {
+  width: 52px;
+  height: 52px;
+  margin-bottom: 14px;
+  border: 1px solid #d6d0c5;
+  border-radius: 50%;
+  background: #f1eee7;
+  color: #c88a1c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 25px;
+}
+
+.request-empty h3 {
+  margin: 0 0 6px;
+  color: #302c27;
+  font-size: 16px;
+}
+
+.request-empty p {
+  max-width: 360px;
+  margin: 0;
+  color: #766f65;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* ---------------------------------------------------------
+   Liste
+   --------------------------------------------------------- */
+
+.request-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.request-item {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid #ded9d0;
+  border-radius: 8px;
+  background: #fffdf9;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.request-item:hover {
+  border-color: #cfc7ba;
+  box-shadow: 0 2px 8px rgba(70, 58, 42, 0.04);
+}
+
+/* ---------------------------------------------------------
+   Datum
+   --------------------------------------------------------- */
+
+.request-date {
+  width: 52px;
+  height: 56px;
+  border: 1px solid #d6d0c5;
+  border-radius: 7px;
+  background: #f1eee7;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.request-date strong {
+  color: #302c27;
+  font-size: 20px;
+  line-height: 1;
+  font-weight: 800;
+}
+
+.request-date span {
+  margin-top: 4px;
+  color: #766f65;
+  font-size: 11px;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+/* ---------------------------------------------------------
+   Wunsch-Informationen
+   --------------------------------------------------------- */
+
+.request-main {
+  min-width: 0;
+}
+
+.request-topline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.request-topline strong {
+  color: #302c27;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.request-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 5px;
+  color: #766f65;
+  font-size: 12px;
+}
+
+.request-meta span:first-child {
+  color: #b07812;
+  font-weight: 700;
+}
+
+.request-note {
+  margin: 7px 0 0;
+  color: #625c54;
+  font-size: 12px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+/* ---------------------------------------------------------
+   Prioritäten
+   --------------------------------------------------------- */
+
+.priority-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 21px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 1;
+  font-weight: 700;
+}
+
+.priority-badge.normal {
+  background: #e8e5df;
+  color: #625c54;
+}
+
+.priority-badge.wichtig {
+  background: #f5dfaa;
+  color: #815b0b;
+}
+
+.priority-badge.fest {
+  background: #eed0cc;
+  color: #8a3f37;
+}
+
+/* ---------------------------------------------------------
+   Aktionen
+   --------------------------------------------------------- */
+
+.request-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.icon-button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid #d6d0c5;
+  border-radius: 6px;
+  background: #f8f5ee;
+  color: #5e574f;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.icon-button:hover {
+  border-color: #c88a1c;
+  background: #fffaf0;
+  color: #a86f0e;
+}
+
+.icon-button.danger:hover {
+  border-color: #b75e55;
+  background: #fff7f5;
+  color: #9a443b;
+}
+
+/* ---------------------------------------------------------
+   Responsive
+   --------------------------------------------------------- */
+
+@media (max-width: 1050px) {
+  .free-request-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 700px) {
+  .free-requests-page .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .free-requests-page .full-width {
+    grid-column: auto;
+  }
+
+  .request-count {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .request-form-card,
+  .requests-list-card {
+    padding: 15px;
+  }
+
+  .request-item {
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .request-actions {
+    grid-column: 2;
+  }
+
+  .request-date {
+    width: 48px;
+    height: 52px;
+  }
+
+  .request-date strong {
+    font-size: 18px;
+  }
+}
