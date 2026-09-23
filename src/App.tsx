@@ -18,6 +18,17 @@ type Shift = {
 
 const SHIFT_TYPES = ["Früh", "Spät", "Nacht", "Frei", "Urlaub", "Krank"] as const
 
+const SHIFT_HOURS: Record<string, number> = {
+  Früh: 8,
+  Spät: 8,
+  Nacht: 8,
+  Frei: 0,
+  Urlaub: 0,
+  Krank: 0,
+}
+
+const WORKTIME_WARNING_RATIO = 0.9
+
 const SHIFT_COLORS: Record<string, string> = {
   Früh: "#f2c65f",
   Spät: "#df9b55",
@@ -58,30 +69,97 @@ function App() {
     }
   }
 
-  const loadShifts = async () => {
+  const loadShifts = async (): Promise<Shift[]> => {
     try {
       const loadedShifts = await invoke<Shift[]>("get_shifts_command")
       setShifts(loadedShifts)
+      return loadedShifts
     } catch (error) {
       console.error("Dienste konnten nicht geladen werden:", error)
       setDatabaseError(String(error))
+      return []
     }
   }
 
-  const loadFreeRequests = async () => {
+  const loadFreeRequests = async (): Promise<FreeRequest[]> => {
     try {
       const loadedRequests = await invoke<FreeRequest[]>(
         "get_free_requests_command",
       )
       setFreeRequests(loadedRequests)
+      return loadedRequests
     } catch (error) {
       console.error("Freiwünsche konnten nicht geladen werden:", error)
       setDatabaseError(String(error))
+      return []
     }
   }
 
+  const applyAutomaticFreeDays = async (
+    requests: FreeRequest[],
+    existingShifts: Shift[],
+  ): Promise<Shift[]> => {
+    const nextShifts = [...existingShifts]
+
+    for (const request of requests) {
+      if (
+        request.type !== "Frei" ||
+        (request.priority !== "Wichtig" && request.priority !== "Fest")
+      ) {
+        continue
+      }
+
+      const alreadyPlanned = nextShifts.some(
+        (shift) =>
+          shift.employeeId === request.employeeId &&
+          shift.date === request.date,
+      )
+
+      if (alreadyPlanned) {
+        continue
+      }
+
+      const shift: Shift = {
+        id: crypto.randomUUID(),
+        employeeId: request.employeeId,
+        date: request.date,
+        shiftType: "Frei",
+        note: request.note
+          ? `Automatisch aus Freiwunsch: ${request.note}`
+          : "Automatisch aus Freiwunsch",
+      }
+
+      try {
+        const createdShift = await invoke<Shift>("create_shift_command", {
+          shift,
+        })
+        nextShifts.push(createdShift)
+      } catch (error) {
+        console.error(
+          "Freiwunsch konnte nicht automatisch in den Dienstplan übernommen werden:",
+          error,
+        )
+        setDatabaseError(String(error))
+      }
+    }
+
+    setShifts(nextShifts)
+    return nextShifts
+  }
+
   useEffect(() => {
-    void Promise.all([loadEmployees(true), loadFreeRequests(), loadShifts()])
+    const initializePlanning = async () => {
+      await loadEmployees(true)
+
+      const [requests, existingShifts] = await Promise.all([
+        loadFreeRequests(),
+        loadShifts(),
+      ])
+
+      await applyAutomaticFreeDays(requests, existingShifts)
+    }
+
+    void initializePlanning()
   }, [])
 
   const monthLabel = currentDate.toLocaleDateString("de-DE", {
@@ -127,6 +205,85 @@ function App() {
 
   const getShift = (employeeId: string, date: string) =>
     shifts.find((shift) => shift.employeeId === employeeId && shift.date === date)
+
+  const getFreeRequest = (employeeId: string, date: string) =>
+    freeRequests.find(
+      (request) => request.employeeId === employeeId && request.date === date,
+    )
+
+  const getFreeRequestConflict = (employeeId: string, date: string) => {
+    const request = getFreeRequest(employeeId, date)
+    const shift = getShift(employeeId, date)
+
+    if (!request || !shift) return false
+
+    return (
+      request.priority === "Wichtig" || request.priority === "Fest"
+    ) && shift.shiftType !== "Frei"
+  }
+
+  const getShiftHours = (shiftType: string) => SHIFT_HOURS[shiftType] ?? 0
+
+  const getWeekStart = (referenceDate: Date) => {
+    const start = new Date(referenceDate)
+    const day = start.getDay()
+    start.setDate(start.getDate() + (day === 0 ? -6 : 1 - day))
+    start.setHours(0, 0, 0, 0)
+    return start
+  }
+
+  const getWeekEnd = (referenceDate: Date) => {
+    const end = getWeekStart(referenceDate)
+    end.setDate(end.getDate() + 6)
+    end.setHours(23, 59, 59, 999)
+    return end
+  }
+
+  const formatWeekRange = (referenceDate: Date) => {
+    const start = getWeekStart(referenceDate)
+    const end = getWeekEnd(referenceDate)
+
+    const format = (date: Date) =>
+      date.toLocaleDateString("de-DE", {
+        day: "2-digit",
+        month: "2-digit",
+      })
+
+    return `${format(start)} – ${format(end)}`
+  }
+
+  const getWeeklyHours = (employeeId: string, referenceDate = currentDate) => {
+    const start = getWeekStart(referenceDate)
+    const end = new Date(start)
+    end.setDate(end.getDate() + 7)
+
+    return shifts
+      .filter((shift) => {
+        if (shift.employeeId !== employeeId) return false
+        const shiftDate = new Date(`${shift.date}T12:00:00`)
+        return shiftDate >= start && shiftDate < end
+      })
+      .reduce((total, shift) => total + getShiftHours(shift.shiftType), 0)
+  }
+
+  const getWorktimeStatus = (employee: Employee) => {
+    const target = Number(employee.weeklyHours) || 0
+    const hours = getWeeklyHours(employee.id)
+
+    if (target <= 0) {
+      return { hours, target, status: "unknown" as const }
+    }
+
+    if (hours > target) {
+      return { hours, target, status: "over" as const }
+    }
+
+    if (hours / target >= WORKTIME_WARNING_RATIO) {
+      return { hours, target, status: "warning" as const }
+    }
+
+    return { hours, target, status: "ok" as const }
+  }
 
   const openShiftEditor = (employeeId: string, date: string) => {
     setSelectedShift({ employeeId, date })
@@ -215,7 +372,13 @@ function App() {
   const addFreeRequest = async (request: FreeRequest) => {
     try {
       await invoke<FreeRequest>("create_free_request_command", { request })
-      await loadFreeRequests()
+
+      const [requests, existingShifts] = await Promise.all([
+        loadFreeRequests(),
+        loadShifts(),
+      ])
+
+      await applyAutomaticFreeDays(requests, existingShifts)
     } catch (error) {
       console.error("Freiwunsch konnte nicht angelegt werden:", error)
       setDatabaseError(String(error))
@@ -226,7 +389,13 @@ function App() {
   const updateFreeRequest = async (request: FreeRequest) => {
     try {
       await invoke<FreeRequest>("update_free_request_command", { request })
-      await loadFreeRequests()
+
+      const [requests, existingShifts] = await Promise.all([
+        loadFreeRequests(),
+        loadShifts(),
+      ])
+
+      await applyAutomaticFreeDays(requests, existingShifts)
     } catch (error) {
       console.error("Freiwunsch konnte nicht gespeichert werden:", error)
       setDatabaseError(String(error))
@@ -277,7 +446,7 @@ function App() {
           <div className="brand-icon">▣</div>
           <div>
             <div className="brand-title">Dienstplan</div>
-            <div className="brand-version">V1.6.3</div>
+            <div className="brand-version">V1.7.2</div>
           </div>
         </div>
 
@@ -394,6 +563,88 @@ function App() {
               </section>
             ) : (
               <>
+                <section
+                  className="weekly-hours-overview"
+                  style={{
+                    marginBottom: "10px",
+                    padding: "8px 12px",
+                    border: "1px solid #e4ddd2",
+                    borderRadius: "10px",
+                    background: "#fffdf9",
+                  }}
+                >
+                  <div
+                    style={{
+                      marginBottom: "7px",
+                      fontSize: "11px",
+                      fontWeight: 800,
+                      color: "#5f5549",
+                      textTransform: "uppercase",
+                      letterSpacing: "0.04em",
+                    }}
+                  >
+                    Arbeitszeit · Woche {formatWeekRange(currentDate)}
+                  </div>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      gap: "5px",
+                    }}
+                  >
+                    {employees.map((employee) => {
+                      const status = getWorktimeStatus(employee)
+
+                      const background =
+                        status.status === "over"
+                          ? "#fff0ef"
+                          : status.status === "warning"
+                            ? "#fff7e7"
+                            : status.status === "ok"
+                              ? "#eef8f0"
+                              : "#f7f3ec"
+
+                      const border =
+                        status.status === "over"
+                          ? "#e3aaa5"
+                          : status.status === "warning"
+                            ? "#e8c98e"
+                            : status.status === "ok"
+                              ? "#b9d8bf"
+                              : "#e4ddd2"
+
+                      return (
+                        <div
+                          key={employee.id}
+                          className="weekly-hours-item"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "7px",
+                            padding: "4px 7px",
+                            border: `1px solid ${border}`,
+                            borderRadius: "7px",
+                            background,
+                            fontSize: "11px",
+                            lineHeight: 1.2,
+                          }}
+                        >
+                          <span style={{ fontWeight: 700 }}>
+                            {employee.firstName} {employee.lastName}
+                          </span>
+
+                          <strong>
+                            {status.target > 0
+                              ? `${status.hours} / ${status.target} h`
+                              : "—"}
+                          </strong>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </section>
+
                 <section className="schedule-card">
                   <div
                     className="schedule-grid schedule-header"
@@ -436,6 +687,8 @@ function App() {
                       {days.map((day) => {
                         const date = formatDate(day.day)
                         const shift = getShift(employee.id, date)
+                        const request = getFreeRequest(employee.id, date)
+                        const conflict = getFreeRequestConflict(employee.id, date)
 
                         return (
                           <button
@@ -443,13 +696,65 @@ function App() {
                             key={day.day}
                             type="button"
                             style={{
+                              position: "relative",
                               background: shift ? SHIFT_COLORS[shift.shiftType] ?? "#e7e4de" : undefined,
+                              boxShadow: conflict ? "inset 0 0 0 2px #c85a50" : undefined,
                             }}
                             onClick={() => openShiftEditor(employee.id, date)}
-                            aria-label={`${employee.firstName} ${employee.lastName}, ${day.day}. ${shift?.shiftType ?? "kein Dienst"}`}
-                            title={shift?.shiftType ?? "Dienst auswählen"}
+                            aria-label={`${employee.firstName} ${employee.lastName}, ${day.day}. ${shift?.shiftType ?? "kein Dienst"}${request ? `. Freiwunsch ${request.priority}` : ""}${conflict ? ". Konflikt" : ""}`}
+                            title={
+                              request
+                                ? `${request.priority}: Frei${request.note ? ` – ${request.note}` : ""}${conflict ? " – KONFLIKT: bestehender Dienst" : ""}`
+                                : shift?.shiftType ?? "Dienst auswählen"
+                            }
                           >
                             {shift?.shiftType ?? "—"}
+
+                            {request && (
+                              <span
+                                style={{
+                                  position: "absolute",
+                                  right: "3px",
+                                  bottom: "3px",
+                                  minWidth: "14px",
+                                  height: "14px",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  padding: "0 3px",
+                                  borderRadius: "999px",
+                                  background:
+                                    request.priority === "Fest"
+                                      ? "#d96b61"
+                                      : request.priority === "Wichtig"
+                                        ? "#e6a24c"
+                                        : "#eee7dc",
+                                  color: request.priority === "Normal" ? "#705f4b" : "#ffffff",
+                                  fontSize: "9px",
+                                  fontWeight: 800,
+                                  lineHeight: 1,
+                                  pointerEvents: "none",
+                                }}
+                              >
+                                F
+                              </span>
+                            )}
+
+                            {conflict && (
+                              <span
+                                style={{
+                                  position: "absolute",
+                                  top: "2px",
+                                  right: "2px",
+                                  width: "7px",
+                                  height: "7px",
+                                  borderRadius: "50%",
+                                  background: "#c85a50",
+                                  border: "1px solid #ffffff",
+                                  pointerEvents: "none",
+                                }}
+                              />
+                            )}
                           </button>
                         )
                       })}
@@ -486,6 +791,12 @@ function App() {
                     <span className="legend-dot other" />
                     Sonstiges
                   </div>
+                  <div style={{ marginLeft: "12px", fontWeight: 700 }}>
+                    F = Freiwunsch
+                  </div>
+                  <div style={{ marginLeft: "12px", fontWeight: 700 }}>
+                    ● = Konflikt
+                  </div>
                 </div>
               </>
             )}
@@ -513,6 +824,39 @@ function App() {
             </div>
 
             <p className="shift-modal-date">{selectedShift.date}</p>
+
+            {(() => {
+              const request = getFreeRequest(selectedShift.employeeId, selectedShift.date)
+              const current = getShift(selectedShift.employeeId, selectedShift.date)
+              const conflict = getFreeRequestConflict(selectedShift.employeeId, selectedShift.date)
+
+              if (!request) return null
+
+              return (
+                <div
+                  style={{
+                    marginBottom: "16px",
+                    padding: "12px 14px",
+                    borderRadius: "12px",
+                    border: `1px solid ${conflict ? "#c85a50" : "#ded5c8"}`,
+                    background: conflict ? "#fff0ee" : "#faf7f2",
+                  }}
+                >
+                  <strong>Freiwunsch</strong>
+                  <div style={{ marginTop: "4px" }}>
+                    <b>{request.priority}</b> · Frei
+                  </div>
+                  {request.note && (
+                    <div style={{ marginTop: "4px" }}>{request.note}</div>
+                  )}
+                  {conflict && (
+                    <div style={{ marginTop: "8px", fontWeight: 700, color: "#b24b42" }}>
+                      ⚠ Konflikt: Für diesen Tag ist bereits „{current?.shiftType}“ eingetragen.
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
 
             <div className="shift-options">
               {SHIFT_TYPES.map((shiftType) => {
