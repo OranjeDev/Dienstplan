@@ -1,0 +1,298 @@
+# Automatischer Dienstplan-Generator – Spezifikation
+
+Stand: Spezifikation Version 3.1 (freigegeben), Generator-Version 1.0.0.
+
+Dieses Dokument beschreibt die verbindlichen fachlichen Regeln und die technische
+Umsetzung des Generators. Abweichungen von den fachlichen Regeln sind nur nach
+ausdrücklicher Entscheidung des Auftraggebers zulässig.
+
+---
+
+## 1. Schichtmodell und Personalbedarf
+
+| Schicht | Wert in `shifts.shift_type` | Uhrzeit | Bedarf pro Tag |
+|---|---|---|---:|
+| Früh | `Früh` | 06:00–14:00 | 3 |
+| Tag | `Tag` | 08:00–16:00 | 1 |
+| Spät | `Spät` | 14:00–22:00 | 3 |
+| Nacht | `Nacht` | 22:00–06:00 (+1 Tag) | 2 |
+| **Gesamt** | | | **9** |
+
+- Jeder Dienst umfasst 8 Stunden.
+- Der Nachtdienst wird dem Kalendertag seines **Beginns** zugeordnet.
+- Ruhezeiten werden auf einer absoluten Minutenachse berechnet
+  (`Tag × 1440 + Beginn`); die Nacht über Mitternacht braucht keinen Sonderfall.
+- Weitere Einträge in `shifts`: `Frei`, `Urlaub`, `Krank` (keine Arbeitsdienste).
+
+## 2. Schichtprofile
+
+| Profil | Früh | Tag | Spät | Nacht |
+|---|:-:|:-:|:-:|:-:|
+| Alle Dienste | ✓ | ✓ | ✓ | ✓ |
+| Nur Früh | ✓ | ✓ | – | – |
+| Nur Spät | – | – | ✓ | – |
+| Nur Nacht | – | – | – | ✓ |
+| Früh + Spät | ✓ | ✓ | ✓ | – |
+| Früh + Nacht | ✓ | ✓ | – | ✓ |
+| Spät + Nacht | – | – | ✓ | ✓ |
+| Individuell | `individual_early` | `individual_day` | `individual_late` | `individual_night` |
+
+- `individual_day` hat den Standardwert 0 (keine pauschale Tagdienst-Berechtigung).
+- Unbekannte Profile erlauben keine Schicht und werden in der Machbarkeitsprüfung
+  gemeldet.
+- Umsetzung: `scheduler/model.rs` → `allowed_shifts()`.
+
+## 3. Mitarbeiterausschlüsse
+
+- Gesteuert über `employees.exclude_from_auto_planning` (Checkbox in der
+  Mitarbeiterverwaltung) und `employees.auto_planning_note` (Grund).
+- Im Code sind **keine** Namen oder IDs hinterlegt.
+- Datensätze bleiben vollständig erhalten; es wird weder gelöscht noch deaktiviert.
+- **Planbar** ist ein Mitarbeiter nur, wenn `active` **und** nicht ausgeschlossen
+  **und** `weekly_hours > 0` (`PlanEmployee::is_plannable()`).
+- Doppelte Absicherung:
+  1. Generator: nicht planbare Mitarbeiter sind nie Kandidaten.
+  2. Validierung: Entwurfsdienst eines ausgeschlossenen Mitarbeiters →
+     Fehler `EXCLUDED_EMPLOYEE_ASSIGNED` → Entwurf `Invalid`.
+- Ausgeschlossene Mitarbeiter können auch im manuellen Bearbeitungsbereich eines
+  Entwurfs nicht eingetragen werden. Die normale manuelle Dienstplanung bleibt
+  unberührt; fixierte Dienste dieser Mitarbeiter zählen zur Besetzung.
+
+## 4. Stundenberechnung
+
+```text
+Monatssoll  = weekly_hours / 5 × Werktage (Mo–Fr) des Monats
+Gutschrift  = 8 h × (Urlaubstage + Krankheitstage im Monat)
+Fixiert     = Stunden bestehender Arbeitsdienste im Monat
+Restsoll    = max(0, Monatssoll − Gutschrift − Fixiert)
+Obergrenze  = Monatssoll + 8 h − Gutschrift − Fixiert    (harte Grenze für neue Dienste)
+```
+
+Beispiele (40 h/Woche): Dezember 2026 (23 Werktage) 184 h, Januar 2027 (21) 168 h,
+Februar 2027 (20) 160 h. 176 h sind nur ein Orientierungswert (22 Werktage).
+
+- Feiertage werden nicht berücksichtigt (keine Feiertagsverwaltung); der Bericht
+  weist darauf hin.
+- Liegen fixierte Dienste und Gutschriften bereits über der Obergrenze, erhält der
+  Mitarbeiter keine neuen Dienste; das ist eine Warnung, kein `Invalid`.
+- Eine Unterschreitung des Solls ist nur ein Hinweis. Der Generator erzeugt keine
+  Dienste über den Bedarf hinaus.
+- Umsetzung: `scheduler/targets.rs`.
+
+## 5. Harte Planungsregeln
+
+| # | Regel | Code (Validierung) |
+|---|---|---|
+| 1 | Ausschluss, inaktiv, 0 Wochenstunden | `EXCLUDED_EMPLOYEE_ASSIGNED`, `NOT_PLANNABLE_ASSIGNED` |
+| 2 | Profil und individuelle Berechtigungen | `PROFILE_VIOLATION` |
+| 3 | Kein Dienst an Urlaubs-/Krankheitstagen | `ABSENCE_OVERLAP` |
+| 4 | Fixierte Einträge werden nie verändert/überplant | `FIXED_ENTRY_CONFLICT` |
+| 5 | Fest-Wünsche und alle bestehenden „Frei“-Einträge | `FEST_WISH_VIOLATED`, `FIXED_ENTRY_CONFLICT` |
+| 6 | Mindestens 11 h Ruhezeit | `REST_TIME_VIOLATION` |
+| 7 | Max. 6 Arbeitstage am Stück | `MAX_CONSECUTIVE_DAYS` |
+| 8 | Max. 3 Nachtdienste am Stück | `MAX_CONSECUTIVE_NIGHTS` |
+| 9 | Max. 6 Dienste pro ISO-Kalenderwoche | `MAX_WEEKLY_SHIFTS` |
+| 10 | 2 freie Kalendertage nach dem letzten Nachtdienst eines Blocks | `NIGHT_BLOCK_REST_VIOLATION` |
+| 11 | Obergrenze Soll + 8 h | `CAP_EXCEEDED` |
+| 12 | Höchstens ein Eintrag je Mitarbeiter und Tag | `DOUBLE_ASSIGNMENT` |
+
+### Nachtblock-Regel
+
+Der Tag nach dem letzten Nachtdienst zählt als erster freier Tag:
+
+- Mo 22:00 – Di 06:00: letzter Nachtdienst
+- Dienstag: erster freier Tag, Mittwoch: zweiter freier Tag
+- Donnerstag: frühester nächster Dienst (≥ 48 h Ruhe)
+
+Ein weiterer Nachtdienst unmittelbar am Folgetag **setzt den Block fort**
+(höchstens 3 Nächte) und ist zulässig.
+
+### Monatsgrenzen
+
+Das Ladefenster umfasst die letzten **7 Tage des Vormonats** und die ersten
+**7 Tage des Folgemonats**. Das deckt Ruhezeit, Nachtblock-Regel, Arbeitstage am
+Stück und ISO-Wochen über die Monatsgrenze vollständig ab. Liegt im Folgemonat
+bereits ein fixierter Eintrag, wird am Monatsende kein Dienst vergeben, der dazu
+in Konflikt stünde.
+
+### Zuordnung von Verstößen
+
+- Ist an einem Verstoß ein Entwurfsdienst beteiligt (generiert **oder** manuell),
+  ist das ein **Fehler** → Entwurf `Invalid`.
+- Verstöße ausschließlich zwischen fixierten produktiven Einträgen sind
+  **Warnungen** (`PREEXISTING_CONFLICT`) und werden nicht dem Generator zugerechnet.
+
+## 6. Freiwünsche
+
+- **Fest:** harte Regel (Tag wird gesperrt).
+- **Wichtig und Fest:** Die bestehende Funktion `applyAutomaticFreeDays` legt für
+  diese Wünsche automatisch „Frei“-Einträge an. Diese sind fixiert; damit sind
+  Wichtig-Wünsche für den Generator praktisch verbindlich (bewusst beibehalten).
+- **Wichtig ohne Frei-Eintrag:** sehr hohes Strafgewicht (5 000).
+- **Normal:** weiches Ziel (Gewicht 800).
+- Der Bericht listet jeden Wunsch mit Erfüllung und Ursache (fixiert/Entwurf).
+
+## 7. Optimierungsziele und Bewertung
+
+Reihenfolge: Besetzung → faire Erfüllungsquote → Abweichung vom Soll →
+Schichtmix → Wochenenden → Normal-Wünsche → ungünstige Folgen.
+
+| Term | Gewicht |
+|---|---:|
+| Unbesetzte Stelle (je Person) | 100 000 |
+| Fairness: Σ ((Quote − Ø Quote) × Soll / 8 h)² | 1 000 |
+| Über Soll, je Stunde | 40 |
+| Unter Soll, je Stunde | 2 |
+| Schichtmix (Abweichung² vom bedarfsanteiligen Erwartungswert) | 30 |
+| Nachtanteil (Abweichung² proportional zu Diensten) | 60 |
+| Wochenenden (Abweichung² vom Mittel) | 50 |
+| Geteiltes Wochenende | 40 |
+| Wichtig-Wunsch verletzt | 5 000 |
+| Normal-Wunsch verletzt | 800 |
+| Rückwärtsrotation (Tag → Früh) | 30 |
+| Schichtwechsel zwischen zwei Arbeitstagen | 10 |
+| Einzelne Nacht | 120 |
+| Dritte Nacht in Folge | 150 |
+| Einzelner Arbeitstag | 25 |
+| Einzelner freier Tag zwischen Diensten | 15 |
+| Sechster Arbeitstag in Folge | 60 |
+
+Umsetzung: `scheduler/scoring.rs`, Gewichte in `Weights`.
+
+## 8. Algorithmus
+
+1. **Laden:** Mitarbeiter, fixierte Einträge im Ladefenster, Freiwünsche.
+2. **Machbarkeitsprüfung** (`feasibility.rs`): planbare Mitarbeiter, Berechtigte je
+   Schicht, zu besetzende/offene Stellen, verteilbare Stunden vs. Restsoll und
+   Obergrenzen, garantierte Lücken je Tag und Schicht, Tageskapazität, Nachtpool,
+   Auswirkungen von Urlaub/Krank, Sperren und fixierten Diensten.
+3. **Konstruktion** (deterministisch): Tag für Tag; knappste Schicht zuerst
+   (Kandidaten / Restbedarf); Kandidat mit minimalen Grenzkosten; harte Regeln
+   inkl. Vorausschau auf fixierte Einträge.
+4. **Lokale Suche** (Simulated Annealing): Move, Swap, Block-Swap (2–3 Tage),
+   Repair mit Verdrängungskette. Jeder Zug wird nur übernommen, wenn alle harten
+   Regeln für die betroffenen Mitarbeiter (±7 Tage) eingehalten sind.
+5. **Unabhängige Validierung** (`validate.rs`).
+
+Gleicher Seed + gleiche Daten → identischer Plan. Der Seed wird im Entwurf gespeichert.
+Laufzeit (Release, 15 Mitarbeiter × 31 Tage, 30 000 Iterationen): unter 0,2 s.
+
+## 9. Statusdefinitionen
+
+| Status | Bedingung | Übernahme |
+|---|---|---|
+| `Complete` | alle Stellen besetzt, keine harte Regelverletzung durch Entwurfsdienste, Validierung bestanden | nach ausdrücklicher Benutzeraktion |
+| `Incomplete` | mindestens eine Stelle unbesetzt, keine harte Regelverletzung | nur nach Pflicht-Checkbox mit Anzeige der Lücken |
+| `Invalid` | harte Regelverletzung durch generierte oder manuell bearbeitete Entwurfsdienste oder fehlgeschlagene fachliche Validierung | **nicht möglich** |
+
+Nur Hinweise (verhindern `Complete` nicht): Unterschreitung des Solls, nicht
+erfüllte Normal-Wünsche, ungünstige Verteilung, fehlende Feiertage, Abweichung
+vom Orientierungswert, bestehende Verstöße in fixierten Diensten.
+
+### Aktualität (unabhängig vom Status)
+
+Ein Entwurf ist **veraltet**, wenn sich die produktiven Ausgangsdaten im
+Ladefenster seit der Generierung bzw. letzten Prüfung geändert haben
+(Fingerprint-Konflikt `BASE_CHANGED`). Ein Fingerprint-Konflikt ist **kein**
+fachlicher Regelverstoß und führt nicht zu `Invalid`. Ein veralteter Entwurf ist
+nicht übernahmefähig, bis „Erneut prüfen“ erfolgreich abgeschlossen wurde.
+Bei „Erneut prüfen“ wird der Entwurf nicht automatisch verändert; Kollisionen mit
+neuen Einträgen erscheinen als Fehler (`Invalid`).
+
+## 10. Generate- und Apply-Ablauf
+
+**Generieren / Neu generieren** (schreibt nur in die Entwurfstabellen):
+
+1. Monat lesen → 2. Mitarbeiter und Berechtigungen laden → 3. Ausschlüsse und
+Inaktive berücksichtigen → 4. fixierte Einträge laden → 5. Freiwünsche
+berücksichtigen → 6. Stunden berechnen → 7. Regeln anwenden → 8. Stellen besetzen
+→ 9. Lücken kennzeichnen → 10. unabhängig validieren → 11. Entwurf speichern →
+12. Ergebnis anzeigen.
+
+„Neu generieren“ erzeugt einen **zusätzlichen** Entwurf; bestehende Entwürfe
+bleiben erhalten.
+
+**Übernehmen** (eine Transaktion, `BEGIN IMMEDIATE`):
+
+1. Lebenszyklus ≠ Entwurf → Abbruch.
+2. Fingerprint ≠ gespeichert → Abbruch, Entwurf als veraltet markieren, `BASE_CHANGED`.
+3. Fachliche Validierung serverseitig → bei Fehlern Abbruch.
+4. Lücken ohne Bestätigung → Abbruch.
+5. `INSERT` aller Entwurfsdienste in `shifts`; existiert bereits ein Eintrag →
+   Rollback des gesamten Vorgangs (nie überschreiben).
+6. Status „Übernommen“, `applied_at` setzen.
+7. Andere offene Entwürfe desselben Monats als veraltet markieren.
+
+In jedem Abbruchfall bleibt `shifts` unverändert. Einen Parameter zum Umgehen der
+Fingerprint-Prüfung gibt es nicht.
+
+**Verwerfen:** Status „Verworfen“, Entwurf bleibt einsehbar.
+**Löschen:** nur Status „Entwurf“ oder „Verworfen“; übernommene Entwürfe bleiben
+als Nachweis erhalten.
+
+## 11. Datenbankstruktur
+
+Migrationen über `PRAGMA user_version` (`src-tauri/src/migrations.rs`):
+
+- Vor jeder Migration einer Datenbank mit Daten: Sicherung per `VACUUM INTO`
+  nach `<app_data>/backups/dienstplan-v{n}-{Zeitstempel}.db` inkl. `quick_check`.
+  Ohne erfolgreiche Sicherung keine Migration.
+- Jede Migration in eigener Transaktion, idempotent, rein additiv.
+
+**Migration v1**
+
+`employees` (neue Spalten): `individual_day INTEGER NOT NULL DEFAULT 0`,
+`exclude_from_auto_planning INTEGER NOT NULL DEFAULT 0`,
+`auto_planning_note TEXT NOT NULL DEFAULT ''`.
+
+`schedule_drafts`: `id`, `plan_year`, `plan_month`, `status`
+(Entwurf | Übernommen | Verworfen), `title`, `generator_version`, `seed`,
+`config_json`, `report_json`, `base_fingerprint`, `is_stale`, `stale_since`,
+`validated_at`, `created_at`, `updated_at`, `applied_at`.
+
+`schedule_draft_assignments`: `id`, `draft_id` (FK, CASCADE), `employee_id`
+(FK, CASCADE), `shift_date`, `shift_type`, `source` (generiert | manuell),
+`created_at`, `updated_at`, `UNIQUE(draft_id, employee_id, shift_date)`.
+
+Ein Entwurf enthält nur Arbeitsdienste. Fixierte Einträge werden beim Öffnen live
+aus `shifts` gelesen.
+
+## 12. Technische Architektur
+
+```text
+src-tauri/src/
+  database.rs        Basisschema, CRUD-Kommandos
+  migrations.rs      Versionierte Migrationen + Sicherung
+  scheduler/
+    model.rs         Typen, Schichtdefinitionen, Profile, Konfiguration
+    calendar.rs      Monat, Ladefenster, Werktage, ISO-Wochen, Minutenachse
+    targets.rs       Monatssoll, Gutschrift, Restsoll, Obergrenze
+    rules.rs         Planungszustand + inkrementelle harte Regeln (Generator)
+    scoring.rs       Bewertungsfunktion
+    feasibility.rs   Machbarkeitsprüfung
+    generator.rs     Konstruktion + lokale Suche, Diagnose offener Stellen
+    validate.rs      Unabhängige Validierung (eigener Sequenz-Scan)
+    tests.rs         Automatisierte Tests
+```
+
+Die Validierung nutzt **nicht** die Regelprüfung des Generators (`rules.rs`),
+sondern prüft den vollständigen Plan je Mitarbeiter mit eigener Implementierung.
+Gemeinsam genutzt werden nur Datendefinitionen (Schichtzeiten, Profile, Kalender,
+Sollformel).
+
+Die Tauri-Kommandos, das Entwurfs-Repository und die Generator-Ansicht werden in
+den Umsetzungsschritten 4 und 5 ergänzt und hier dokumentiert.
+
+## 13. Tests
+
+`cargo test` im Verzeichnis `src-tauri` – ausschließlich erfundene Daten und
+temporäre SQLite-Dateien. Jeder Generatortest wird durch die unabhängige
+Validierung bestätigt. Abgedeckt sind u. a.: tägliche Besetzung, Profile,
+individueller Tagdienst, Ausschlüsse, 11-h-Ruhezeit (inkl. Nacht über
+Mitternacht), Nachtblock-Regel (inkl. Monatsgrenzen), Folgetage, Nächte am Stück,
+ISO-Woche, Sollstunden, +8-h-Grenze, Urlaub/Krank, Freiwünsche, fixierte Dienste,
+bestehende Verstöße, unvollständige und ungültige Entwürfe, Determinismus,
+Migrationen.
+
+Entwicklungshilfe: `cargo test print_sample_plan -- --ignored --nocapture` gibt
+einen Beispielplan als Textraster aus.
