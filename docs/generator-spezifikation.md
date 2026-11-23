@@ -538,3 +538,33 @@ Repository (`scheduler/catalog_repository.rs`):
 - Entwürfe im alten Planungsmodell (E8): Ansehen, Verwerfen und Löschen
   möglich; Bearbeiten, Prüfen, „Erneut prüfen“ und Übernehmen gesperrt
   (Übernahme-Ergebnis `legacyModel`).
+
+### Übergangsbetrieb: bisheriger Generator auf Schema v2 (Entscheidungen T1–T5)
+
+Bis die positionsbasierte Planung fertig ist, ist der bisherige Generator
+(Schichttypen Früh/Tag/Spät/Nacht) wieder freigegeben – ausschließlich im
+**Übergangsmodell**.
+
+| Planungsmodell | Bedeutung | Bearbeiten / Prüfen / Übernehmen |
+|---|---|---|
+| 1 | Entwürfe aus der Zeit vor Schema v2 | gesperrt (E8); nur Ansehen, Verwerfen, Löschen |
+| 2 | positionsbasierte Planung (reserviert, Phase 6 Schritt 6) | erlaubt |
+| 3 | Übergangsmodell: Schichttypen nach Schema v2 (T1) | erlaubt |
+
+- Der Generator erzeugt nur Modell 3 und verwendet weiterhin die alten
+  Schichtprofile und individuellen Berechtigungen. Positionen,
+  Positionsberechtigungen und der Katalog werden weder gelesen noch
+  verändert; IK3 wird nicht eingeplant (keine `position_id`).
+- **Tagdienst nur Montag bis Freitag (T3).** Tagesbedarf Mo–Fr 9, Sa/So 8
+  (Dezember 2026: 271 Plätze). Ein manuell eingetragener Tagdienst am
+  Wochenende ist ein Fehler (`SHIFT_NOT_ON_WORKDAY`) und macht den Entwurf
+  `Invalid`. Die Besetzungszeile im Dienstplan zeigt Soll 9 bzw. 8.
+- Bei der Übernahme speichert jeder Dienst Kürzel und Zeiten des
+  Schichttyps (`snapshot_*`), `position_id` bleibt NULL (T2).
+- Übernommene Übergangsdienste bleiben nach der späteren Umstellung
+  Altdienste ohne Position und werden nicht automatisch umgedeutet (T4).
+- Keine automatischen Ausschlüsse; alle aktiven Mitarbeiter sind verfügbar (T5).
+- Gespeicherte Konfigurationen ohne Arbeitstage-Angabe bleiben lesbar
+  (Standard: jeder Tag).
+- Ein gezielter Suchzug verlagert Dienste von Wunschtagen (Normal/Wichtig)
+  auf freie Mitarbeiter; Regeln und Gewichte sind unverändert.

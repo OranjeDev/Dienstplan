@@ -248,8 +248,9 @@ fn fifteen_plannable_employees_fill_december_completely() {
 
     assert_no_errors(&report);
     assert_eq!(report.status, PlanStatus::Complete, "offene Stellen: {:?}", report.open_slots);
-    assert_eq!(report.summary.required_slots, 279);
-    assert_eq!(report.summary.filled_slots, 279);
+    // 31 × 8 + 23 Werktage × Tagdienst (T3: Tag nur Mo–Fr).
+    assert_eq!(report.summary.required_slots, 271);
+    assert_eq!(report.summary.filled_slots, 271);
     assert_eq!(report.summary.open_slots, 0);
     assert_eq!(report.summary.excluded_employees, 2);
     assert_eq!(report.summary.plannable_employees, 15);
@@ -257,7 +258,10 @@ fn fifteen_plannable_employees_fill_december_completely() {
 
     // Tägliche Besetzung exakt nach Bedarf.
     for day in &report.coverage {
-        assert_eq!(day.assigned, [3, 1, 3, 2], "{}", day.date);
+        let weekend = matches!(chrono::Datelike::weekday(&day.date), chrono::Weekday::Sat | chrono::Weekday::Sun);
+        let expected = if weekend { [3, 0, 3, 2] } else { [3, 1, 3, 2] };
+        assert_eq!(day.assigned, expected, "{}", day.date);
+        assert_eq!(day.required, expected, "{}", day.date);
     }
 
     // Faire Verteilung: Spannweite höchstens 1 Dienst bei gleichen Verträgen.
@@ -296,7 +300,7 @@ fn understaffed_team_is_incomplete_never_complete() {
     assert_no_errors(&report);
     assert_eq!(report.status, PlanStatus::Incomplete);
     assert!(report.summary.open_slots > 0);
-    assert_eq!(report.summary.filled_slots + report.summary.open_slots, 279);
+    assert_eq!(report.summary.filled_slots + report.summary.open_slots, 271);
     assert!(!plan.unfilled.is_empty());
     assert!(plan.unfilled.iter().all(|slot| !slot.message.is_empty()));
 

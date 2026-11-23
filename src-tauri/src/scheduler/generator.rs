@@ -270,8 +270,11 @@ fn improve(
         let roll: f64 = rng.random();
         let missing = state.total_missing();
 
+        let wish_cells = violated_soft_wishes(state, &month);
         let built = if missing > 0 && roll < 0.25 {
             repair_move(state, rng, &month, &mut change)
+        } else if !wish_cells.is_empty() && roll < 0.35 {
+            wish_move(state, rng, &wish_cells, &mut change)
         } else if roll < 0.55 {
             move_move(state, rng, &month, &mut change)
         } else if roll < 0.80 {
@@ -341,6 +344,41 @@ fn random_assigned(state: &PlanState, rng: &mut ChaCha8Rng, month: &[usize]) -> 
 }
 
 /// Dienst eines Tages auf einen anderen, freien Mitarbeiter verschieben.
+/// Entwurfsdienste, die einen weichen Freiwunsch (Normal/Wichtig) verletzen.
+fn violated_soft_wishes(state: &PlanState, month: &[usize]) -> Vec<(usize, usize, ShiftKind)> {
+    let mut cells = Vec::new();
+    for e in 0..state.employees.len() {
+        for &i in month {
+            if let (Cell::Assigned(kind, Source::Generated), Some(_)) = (&state.cells[e][i], state.soft_wishes[e][i]) {
+                cells.push((e, i, *kind));
+            }
+        }
+    }
+    cells
+}
+
+/// Gezielter Zug: Dienst auf einem Wunschtag an einen anderen, an diesem Tag
+/// freien Mitarbeiter abgeben. Die harten Regeln prüft `Change::is_valid`.
+fn wish_move(
+    state: &mut PlanState,
+    rng: &mut ChaCha8Rng,
+    cells: &[(usize, usize, ShiftKind)],
+    change: &mut Change,
+) -> bool {
+    let Some(&(e, i, kind)) = cells.choose(rng) else {
+        return false;
+    };
+    let candidates: Vec<usize> = (0..state.employees.len())
+        .filter(|&f| f != e && state.cells[f][i] == Cell::Empty)
+        .collect();
+    let Some(&f) = candidates.choose(rng) else {
+        return false;
+    };
+    change.set(state, e, i, Cell::Empty);
+    change.set(state, f, i, Cell::Assigned(kind, Source::Generated));
+    true
+}
+
 fn move_move(state: &mut PlanState, rng: &mut ChaCha8Rng, month: &[usize], change: &mut Change) -> bool {
     let Some((e, i, kind)) = random_assigned(state, rng, month) else {
         return false;

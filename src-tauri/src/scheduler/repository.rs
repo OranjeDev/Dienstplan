@@ -7,7 +7,7 @@
 //! nach bestandener Prüfung.
 
 use super::calendar::MonthContext;
-use super::catalog::{PLANNING_MODEL_LEGACY, PLANNING_MODEL_POSITIONS};
+use super::catalog::PLANNING_MODEL_POSITIONS;
 use super::feasibility::{check_feasibility, FeasibilityReport};
 use super::generator::{diagnose_assignments, generate, SlotDiagnosis};
 use super::model::{
@@ -25,13 +25,20 @@ pub const STATUS_DRAFT: &str = "Entwurf";
 pub const STATUS_APPLIED: &str = "Übernommen";
 pub const STATUS_DISCARDED: &str = "Verworfen";
 
-/// Planungsmodell, das der aktuelle Generator erzeugt. Bis zur Umstellung des
-/// Generators (Phase 6, Schritt 6) ist das noch das alte Modell; die
-/// Generierung ist bis dahin über `ensure_generation_allowed` gesperrt.
-pub const GENERATED_PLANNING_MODEL: i64 = PLANNING_MODEL_LEGACY;
+/// Übergangsmodell (Entscheidung T1): Schichttypen Früh/Tag/Spät/Nacht nach
+/// Schema v2, erzeugt vom bisherigen Generator, bis die positionsbasierte
+/// Planung fertig ist. Bearbeitbar, prüfbar und übernehmbar.
+pub const PLANNING_MODEL_TRANSITIONAL: i64 = 3;
 
-/// Mindestens erforderliches Planungsmodell für Bearbeiten, Prüfen und Übernehmen.
-pub const REQUIRED_PLANNING_MODEL: i64 = PLANNING_MODEL_POSITIONS;
+/// Planungsmodell, das der aktuelle Generator erzeugt (Übergangsbetrieb).
+/// Modell 2 bleibt für die positionsbasierte Planung reserviert.
+pub const GENERATED_PLANNING_MODEL: i64 = PLANNING_MODEL_TRANSITIONAL;
+
+/// Planungsmodelle, deren Entwürfe bearbeitet, geprüft und übernommen werden
+/// dürfen. Modell 1 (vor Schema v2) bleibt gesperrt (E8).
+pub fn is_editable_planning_model(model: i64) -> bool {
+    model == PLANNING_MODEL_POSITIONS || model == PLANNING_MODEL_TRANSITIONAL
+}
 
 pub const LEGACY_MODEL_MESSAGE: &str = "Dieser Entwurf wurde mit dem alten Planungsmodell \
      (Schichttypen ohne Positionen) erstellt. Er kann angesehen, verworfen oder gelöscht, aber nicht \
@@ -402,9 +409,9 @@ fn read_draft_row(connection: &Connection, draft_id: &str) -> Result<DraftRow, S
         })
 }
 
-/// Entwürfe im alten Planungsmodell sind gesperrt (E8).
+/// Entwürfe im alten Planungsmodell (1) sind gesperrt (E8).
 fn ensure_current_model(row: &DraftRow) -> Result<(), String> {
-    if row.summary.planning_model < REQUIRED_PLANNING_MODEL {
+    if !is_editable_planning_model(row.summary.planning_model) {
         Err(LEGACY_MODEL_MESSAGE.to_string())
     } else {
         Ok(())
@@ -908,7 +915,7 @@ fn apply_in_transaction(
         _ => {}
     }
 
-    let inserted = match insert_assignments(&transaction, draft_id, &assignments) {
+    let inserted = match insert_assignments(&transaction, draft_id, &assignments, &row.config) {
         Ok(count) => count,
         Err(message) => return Ok(rejected(ApplyOutcome::Collision, message, Some(report))),
     };
@@ -951,15 +958,20 @@ pub(crate) fn insert_assignments(
     transaction: &Connection,
     draft_id: &str,
     assignments: &[Assignment],
+    config: &PlannerConfig,
 ) -> Result<u32, String> {
     let mut inserted = 0;
     for assignment in assignments {
         let id = new_id(transaction)?;
+        // Historische Angaben (T2/E10): Kürzel und Zeiten des Schichttyps;
+        // keine Positionszuordnung im Übergangsbetrieb (position_id = NULL).
+        let definition = config.shift_def(assignment.shift);
         transaction
             .execute(
                 r#"
-                INSERT INTO shifts (id, employee_id, shift_date, shift_type, note)
-                VALUES (?1, ?2, ?3, ?4, ?5)
+                INSERT INTO shifts (id, employee_id, shift_date, shift_type, note, position_id,
+                    snapshot_code, snapshot_start_min, snapshot_duration_min, snapshot_night_rules)
+                VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?4, ?6, ?7, ?8)
                 "#,
                 params![
                     id,
@@ -967,6 +979,9 @@ pub(crate) fn insert_assignments(
                     assignment.date.to_string(),
                     assignment.shift.label(),
                     format!("Generator-Entwurf {draft_id}"),
+                    definition.start_min,
+                    definition.duration_min,
+                    assignment.shift == ShiftKind::Night,
                 ],
             )
             .map_err(|error| {

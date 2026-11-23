@@ -62,12 +62,9 @@ fn new_shift(name: &str) -> ShiftDefinition {
     }
 }
 
+/// Offener Entwurf im Übergangsmodell (planning_model = 3).
 fn open_draft(connection: &mut Connection) -> DraftDetail {
-    let detail = generate_draft(connection, 2026, 12, 3, &mut |_| {}).unwrap();
-    connection
-        .execute("UPDATE schedule_drafts SET planning_model = 2 WHERE id = ?1", params![detail.draft.id])
-        .unwrap();
-    get_draft(connection, &detail.draft.id).unwrap()
+    generate_draft(connection, 2026, 12, 3, &mut |_| {}).unwrap()
 }
 
 // ---------------------------------------------------------------------------
@@ -320,7 +317,12 @@ fn permissions_are_individual_persistent_and_respect_inactive_positions() {
 #[test]
 fn legacy_model_drafts_are_locked_but_viewable() {
     let mut connection = database("legacy");
-    let draft = generate_draft(&mut connection, 2026, 12, 5, &mut |_| {}).unwrap();
+    // Entwurf aus der Zeit vor Schema v2 nachbilden (planning_model = 1).
+    let generated = generate_draft(&mut connection, 2026, 12, 5, &mut |_| {}).unwrap();
+    connection
+        .execute("UPDATE schedule_drafts SET planning_model = ?2 WHERE id = ?1", params![generated.draft.id, PLANNING_MODEL_LEGACY])
+        .unwrap();
+    let draft = get_draft(&connection, &generated.draft.id).unwrap();
     assert_eq!(draft.draft.planning_model, PLANNING_MODEL_LEGACY);
     let id = draft.draft.id.clone();
     let shifts_before = count(&connection, "SELECT COUNT(*) FROM shifts");

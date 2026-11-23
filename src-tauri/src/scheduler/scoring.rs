@@ -71,7 +71,11 @@ pub fn local_cost(state: &PlanState, e: usize, aggregate: &Aggregate) -> f64 {
 
     // Schichtmix relativ zum Bedarf der erlaubten Schichten.
     let allowed = employee.allowed.kinds();
-    let allowed_demand: u32 = allowed.iter().map(|kind| state.config.demand(*kind)).sum();
+    // Monatsbedarf je Schicht (berücksichtigt Arbeitstage, z. B. Tag nur Mo–Fr).
+    let month_demand = |kind: ShiftKind| -> u32 {
+        state.context.month_dates().iter().map(|date| state.config.demand_on(kind, *date)).sum()
+    };
+    let allowed_demand: u32 = allowed.iter().map(|kind| month_demand(*kind)).sum();
     if allowed_demand > 0 {
         let mut counts = [0u32; 4];
         for i in state.context.month_indices() {
@@ -81,7 +85,7 @@ pub fn local_cost(state: &PlanState, e: usize, aggregate: &Aggregate) -> f64 {
         }
         let total: u32 = counts.iter().sum();
         for kind in &allowed {
-            let expected = total as f64 * state.config.demand(*kind) as f64 / allowed_demand as f64;
+            let expected = total as f64 * month_demand(*kind) as f64 / allowed_demand as f64;
             let diff = counts[kind.index()] as f64 - expected;
             cost += diff * diff * weights.shift_mix;
         }

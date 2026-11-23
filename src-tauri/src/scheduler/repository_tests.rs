@@ -82,24 +82,9 @@ fn shifts_snapshot(connection: &Connection) -> Vec<String> {
         .unwrap()
 }
 
-/// Erzeugt einen Entwurf. Bis zur Umstellung des Generators (Phase 6,
-/// Schritt 6) erzeugt der Generator noch das alte Planungsmodell, das für
-/// Bearbeiten/Prüfen/Übernehmen gesperrt ist (E8). Damit die modellunabhängige
-/// Übernahmemechanik (Fingerprint, Transaktion, Rollback) weiter geprüft wird,
-/// stuft dieser Test-Helfer den Entwurf ausdrücklich als positionsbasiert ein.
+/// Erzeugt einen Entwurf im Übergangsmodell (planning_model = 3), genau so,
+/// wie ihn der Generator im Übergangsbetrieb speichert.
 fn generate(connection: &mut Connection, seed: u64) -> DraftDetail {
-    let detail = legacy_generate(connection, seed);
-    connection
-        .execute(
-            "UPDATE schedule_drafts SET planning_model = ?2 WHERE id = ?1",
-            params![detail.draft.id, super::catalog::PLANNING_MODEL_POSITIONS],
-        )
-        .unwrap();
-    get_draft(connection, &detail.draft.id).unwrap()
-}
-
-/// Entwurf exakt so, wie ihn der derzeitige (alte) Generator speichert.
-fn legacy_generate(connection: &mut Connection, seed: u64) -> DraftDetail {
     generate_draft(connection, 2026, 12, seed, &mut |_| {}).unwrap()
 }
 
@@ -115,7 +100,8 @@ fn generate_stores_draft_and_never_touches_shifts() {
     assert_eq!(detail.draft.status, STATUS_DRAFT);
     assert!(!detail.draft.is_stale);
     assert_eq!(detail.report.plan.status, PlanStatus::Complete);
-    assert_eq!(detail.assignments.len(), 279);
+    // Dezember 2026: 31 × 8 + 23 Werktage × Tagdienst = 271 (T3: Tag nur Mo–Fr).
+    assert_eq!(detail.assignments.len(), 271);
     assert!(detail.assignments.iter().all(|a| a.employee_id != "boss" && a.employee_id != "late"));
     assert!(detail.report.feasibility.is_some());
     assert_eq!(detail.fixed.len(), 1);
@@ -135,8 +121,8 @@ fn apply_complete_draft_inserts_and_marks_other_drafts_stale() {
 
     let result = apply_draft(&mut connection, &first.draft.id, false).unwrap();
     assert_eq!(result.outcome, ApplyOutcome::Applied, "{}", result.message);
-    assert_eq!(result.inserted, 279);
-    assert_eq!(shifts_snapshot(&connection).len(), 279);
+    assert_eq!(result.inserted, 271);
+    assert_eq!(shifts_snapshot(&connection).len(), 271);
 
     let applied = get_draft(&connection, &first.draft.id).unwrap();
     assert_eq!(applied.draft.status, STATUS_APPLIED);
@@ -231,7 +217,7 @@ fn revalidation_with_new_collision_is_invalid_and_draft_unchanged() {
 
     let applied = apply_draft(&mut connection, &detail.draft.id, true).unwrap();
     assert_eq!(applied.outcome, ApplyOutcome::Applied, "{}", applied.message);
-    assert_eq!(applied.inserted, 278);
+    assert_eq!(applied.inserted, 270);
 }
 
 #[test]
@@ -305,7 +291,7 @@ fn insert_collision_rolls_back_whole_transaction() {
 
     {
         let transaction = connection.transaction().unwrap();
-        let result = insert_assignments(&transaction, &detail.draft.id, &detail.assignments);
+        let result = insert_assignments(&transaction, &detail.draft.id, &detail.assignments, &Default::default());
         assert!(result.is_err());
         // Drop ohne Commit → Rollback.
     }

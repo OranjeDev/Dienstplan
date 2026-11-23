@@ -9,12 +9,13 @@ import FreeRequests, {
 } from "./components/FreeRequests"
 import ScheduleGenerator from "./components/ScheduleGenerator"
 import {
-  DAILY_DEMAND,
   SHIFT_COLORS,
   SHIFT_DEMAND,
   SHIFT_HOURS,
   SHIFT_TYPES,
   WORK_SHIFTS,
+  dailyDemandOn,
+  demandOn,
 } from "./constants/shifts"
 
 type Shift = {
@@ -224,7 +225,7 @@ function App() {
       assigned: shifts.filter(
         (shift) => shift.date === date && shift.shiftType === shiftType,
       ).length,
-      required: SHIFT_DEMAND[shiftType],
+      required: demandOn(shiftType, date),
     }))
 
   const getWeekStart = (referenceDate: Date) => {
@@ -799,10 +800,10 @@ function App() {
                   >
                     <div
                       className="coverage-label"
-                      title={`Tagesbedarf: Früh ${SHIFT_DEMAND["Früh"]} · Tag ${SHIFT_DEMAND["Tag"]} · Spät ${SHIFT_DEMAND["Spät"]} · Nacht ${SHIFT_DEMAND["Nacht"]}`}
+                      title={`Tagesbedarf: Früh ${SHIFT_DEMAND["Früh"]} · Tag ${SHIFT_DEMAND["Tag"]} (nur Mo–Fr) · Spät ${SHIFT_DEMAND["Spät"]} · Nacht ${SHIFT_DEMAND["Nacht"]}`}
                     >
                       Besetzung
-                      <small>Soll {DAILY_DEMAND}/Tag</small>
+                      <small>Soll 9 Mo–Fr · 8 Sa/So</small>
                     </div>
 
                     {days.map((day) => {
@@ -832,7 +833,7 @@ function App() {
                           title={`${day.day}. – ${detail}${missing.length > 0 ? ` – offen: ${missing.map((item) => `${item.shiftType} −${item.required - item.assigned}`).join(", ")}` : ""}`}
                           aria-label={`Besetzung ${day.day}.: ${detail}`}
                         >
-                          {assigned}/{DAILY_DEMAND}
+                          {assigned}/{dailyDemandOn(date)}
                         </div>
                       )
                     })}

@@ -61,21 +61,48 @@ pub struct ShiftDef {
     pub start_min: i64,
     pub duration_min: i64,
     pub demand: u32,
+    /// Tage mit Bedarf als Bitmaske (Bit 0 = Montag … Bit 6 = Sonntag).
+    /// Fehlt der Wert (ältere gespeicherte Konfigurationen), gilt jeder Tag.
+    #[serde(default = "every_day")]
+    pub workdays: u8,
+}
+
+const EVERY_DAY: u8 = 0b111_1111;
+const MONDAY_TO_FRIDAY: u8 = 0b001_1111;
+
+fn every_day() -> u8 {
+    EVERY_DAY
 }
 
 impl ShiftDef {
     pub fn hours(&self) -> f64 {
         self.duration_min as f64 / 60.0
     }
+
+    /// Hat die Schicht an diesem Kalendertag Bedarf?
+    pub fn runs_on(&self, date: chrono::NaiveDate) -> bool {
+        use chrono::Datelike;
+        self.workdays & (1 << date.weekday().num_days_from_monday()) != 0
+    }
+
+    /// Bedarf an einem Kalendertag (0 außerhalb der Arbeitstage).
+    pub fn demand_on(&self, date: chrono::NaiveDate) -> u32 {
+        if self.runs_on(date) {
+            self.demand
+        } else {
+            0
+        }
+    }
 }
 
-/// Verbindliche Personalbesetzung (Spezifikation Abschnitt 2).
+/// Verbindliche Personalbesetzung des Schichttypen-Modells (Spezifikation
+/// Abschnitt 2). Übergangsbetrieb (Entscheidung T3): Tagdienst nur Mo–Fr.
 pub fn default_shift_defs() -> Vec<ShiftDef> {
     vec![
-        ShiftDef { kind: ShiftKind::Early, start_min: 6 * 60, duration_min: 8 * 60, demand: 3 },
-        ShiftDef { kind: ShiftKind::Day, start_min: 8 * 60, duration_min: 8 * 60, demand: 1 },
-        ShiftDef { kind: ShiftKind::Late, start_min: 14 * 60, duration_min: 8 * 60, demand: 3 },
-        ShiftDef { kind: ShiftKind::Night, start_min: 22 * 60, duration_min: 8 * 60, demand: 2 },
+        ShiftDef { kind: ShiftKind::Early, start_min: 6 * 60, duration_min: 8 * 60, demand: 3, workdays: EVERY_DAY },
+        ShiftDef { kind: ShiftKind::Day, start_min: 8 * 60, duration_min: 8 * 60, demand: 1, workdays: MONDAY_TO_FRIDAY },
+        ShiftDef { kind: ShiftKind::Late, start_min: 14 * 60, duration_min: 8 * 60, demand: 3, workdays: EVERY_DAY },
+        ShiftDef { kind: ShiftKind::Night, start_min: 22 * 60, duration_min: 8 * 60, demand: 2, workdays: EVERY_DAY },
     ]
 }
 
@@ -374,8 +401,14 @@ impl PlannerConfig {
         self.shift_def(kind).demand
     }
 
-    pub fn daily_demand(&self) -> u32 {
-        ShiftKind::ALL.iter().map(|kind| self.demand(*kind)).sum()
+    /// Bedarf einer Schicht an einem bestimmten Kalendertag.
+    pub fn demand_on(&self, kind: ShiftKind, date: chrono::NaiveDate) -> u32 {
+        self.shift_def(kind).demand_on(date)
+    }
+
+    /// Tagesbedarf an einem bestimmten Kalendertag.
+    pub fn daily_demand_on(&self, date: chrono::NaiveDate) -> u32 {
+        ShiftKind::ALL.iter().map(|kind| self.demand_on(*kind, date)).sum()
     }
 }
 
@@ -445,6 +478,8 @@ pub enum ConflictCode {
     NotPlannableAssigned,
     UnknownEmployee,
     ProfileViolation,
+    /// Entwurfsdienst an einem Tag ohne Bedarf dieser Schicht (z. B. Tag am Wochenende).
+    ShiftNotOnWorkday,
     AbsenceOverlap,
     FixedEntryConflict,
     FestWishViolated,

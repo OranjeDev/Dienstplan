@@ -39,36 +39,52 @@ mod repository_tests;
 #[cfg(test)]
 mod catalog_repository_tests;
 #[cfg(test)]
+mod transitional_tests;
+#[cfg(test)]
 mod tests;
 
 /// Version der Planungslogik; wird in Entwürfen gespeichert.
 pub const GENERATOR_VERSION: &str = "1.0.0";
 
-/// Phase 6: Während der Umstellung auf die positionsbasierte Planung ist die
-/// automatische Generierung gesperrt, damit keine neuen Entwürfe im alten
-/// Planungsmodell entstehen. Wird mit dem positionsbasierten Generator
-/// (Schritt 6) aufgehoben.
-pub const GENERATION_LOCKED_FOR_MODEL_SWITCH: bool = true;
+/// Phase 6: Die Generierung im **alten** Planungsmodell (Entwürfe mit
+/// `planning_model = 1`) ist dauerhaft gesperrt. Für die Zeit bis zur
+/// positionsbasierten Planung ist die Generierung im **Übergangsmodell**
+/// (Schichttypen Früh/Tag/Spät/Nacht nach Schema v2, `planning_model = 3`)
+/// freigegeben (Entscheidungen T1–T5).
+pub const TRANSITIONAL_GENERATION_ENABLED: bool = true;
 
-pub const GENERATION_LOCKED_MESSAGE: &str = "Die automatische Generierung ist vorübergehend gesperrt: \
-     Das Planungsmodell wird auf positionsbasierte Planung umgestellt. Bestehende Entwürfe und der \
-     Dienstplan bleiben unverändert.";
+pub const GENERATION_LOCKED_MESSAGE: &str = "Die automatische Generierung ist vorübergehend gesperrt:      Das Planungsmodell wird auf positionsbasierte Planung umgestellt. Bestehende Entwürfe und der      Dienstplan bleiben unverändert.";
 
-/// Prüft vor jeder Generierung, ob sie zulässig ist.
+/// Prüft vor jeder Generierung, ob sie zulässig ist. Der Generator erzeugt
+/// derzeit ausschließlich Entwürfe im Übergangsmodell
+/// ([`repository::GENERATED_PLANNING_MODEL`]); das alte Modell 1 kann nicht
+/// mehr entstehen, Modell 2 bleibt der positionsbasierten Planung vorbehalten.
 pub fn ensure_generation_allowed() -> Result<(), String> {
-    if GENERATION_LOCKED_FOR_MODEL_SWITCH {
-        Err(GENERATION_LOCKED_MESSAGE.to_string())
-    } else {
+    if TRANSITIONAL_GENERATION_ENABLED
+        && repository::GENERATED_PLANNING_MODEL == repository::PLANNING_MODEL_TRANSITIONAL
+    {
         Ok(())
+    } else {
+        Err(GENERATION_LOCKED_MESSAGE.to_string())
     }
 }
 
 #[cfg(test)]
 mod lock_tests {
+    use super::catalog::{PLANNING_MODEL_LEGACY, PLANNING_MODEL_POSITIONS};
+    use super::repository::{is_editable_planning_model, GENERATED_PLANNING_MODEL, PLANNING_MODEL_TRANSITIONAL};
+
     #[test]
-    fn generation_is_locked_during_model_switch() {
-        let result = super::ensure_generation_allowed();
-        assert!(result.is_err());
-        assert!(result.unwrap_err().contains("positionsbasierte Planung"));
+    fn transitional_generation_is_allowed_and_only_produces_model_3() {
+        assert!(super::ensure_generation_allowed().is_ok());
+        assert_eq!(GENERATED_PLANNING_MODEL, PLANNING_MODEL_TRANSITIONAL);
+        assert_eq!(PLANNING_MODEL_TRANSITIONAL, 3);
+        // Modell 2 bleibt reserviert, Modell 1 bleibt gesperrt.
+        assert_ne!(GENERATED_PLANNING_MODEL, PLANNING_MODEL_POSITIONS);
+        assert_ne!(GENERATED_PLANNING_MODEL, PLANNING_MODEL_LEGACY);
+        assert!(!is_editable_planning_model(PLANNING_MODEL_LEGACY));
+        assert!(is_editable_planning_model(PLANNING_MODEL_TRANSITIONAL));
+        assert!(is_editable_planning_model(PLANNING_MODEL_POSITIONS));
+        assert!(!is_editable_planning_model(0) && !is_editable_planning_model(4));
     }
 }

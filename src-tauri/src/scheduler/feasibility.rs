@@ -130,7 +130,7 @@ pub fn check_feasibility(input: &PlanningInput) -> Result<FeasibilityReport, Str
     for kind in ShiftKind::ALL {
         let demand = config.demand(kind);
         let eligible = plannable.iter().filter(|&&e| state.employees[e].allowed.contains(kind)).count() as u32;
-        let required = demand * context.days_in_month as u32;
+        let required: u32 = context.month_dates().iter().map(|date| config.demand_on(kind, *date)).sum();
         let mut open = 0;
         for i in context.month_indices() {
             let missing = state.missing(i, kind);
@@ -295,7 +295,7 @@ pub fn check_feasibility(input: &PlanningInput) -> Result<FeasibilityReport, Str
         let day = i - context.month_start_index();
         for kind in ShiftKind::ALL {
             let covered = state.coverage[day][kind.index()];
-            if covered > config.demand(kind) {
+            if covered > config.demand_on(kind, date) {
                 conflicts.push(
                     Conflict::new(
                         ConflictCode::OverstaffedFixed,
@@ -304,7 +304,7 @@ pub fn check_feasibility(input: &PlanningInput) -> Result<FeasibilityReport, Str
                             "{} {}: bereits {covered} fixierte Dienste bei Bedarf {}.",
                             date.format("%d.%m.%Y"),
                             kind.label(),
-                            config.demand(kind)
+                            config.demand_on(kind, date)
                         ),
                     )
                     .date(date)

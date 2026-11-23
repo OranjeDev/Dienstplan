@@ -205,7 +205,9 @@ impl PlanState {
     /// Fehlende Besetzung einer Schicht an einem Fensterindex (Monatstag).
     pub fn missing(&self, i: usize, kind: ShiftKind) -> u32 {
         let day = i - self.context.month_start_index();
-        self.config.demand(kind).saturating_sub(self.coverage[day][kind.index()])
+        self.config
+            .demand_on(kind, self.context.date_at(i))
+            .saturating_sub(self.coverage[day][kind.index()])
     }
 
     pub fn total_missing(&self) -> u32 {

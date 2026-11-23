@@ -209,6 +209,13 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
             ));
         }
 
+        if config.demand_on(assignment.shift, date) == 0 {
+            conflicts.push(error(
+                ConflictCode::ShiftNotOnWorkday,
+                format!("{who}: {label} am {} ist an diesem Wochentag nicht vorgesehen.", fmt(date)),
+            ));
+        }
+
         let i = context.index_of(date).expect("Monatstag liegt im Fenster");
         match &timeline[e][i] {
             Some(Slot { draft: false, kind }) => {
@@ -471,7 +478,7 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
         }
         let mut required = [0u32; 4];
         for shift in ShiftKind::ALL {
-            let demand = config.demand(shift);
+            let demand = config.demand_on(shift, date);
             let have = assigned[shift.index()];
             required[shift.index()] = demand;
             filled += have.min(demand);
@@ -684,7 +691,7 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
         }
     }
 
-    let required_slots = config.daily_demand() * context.days_in_month as u32;
+    let required_slots: u32 = context.month_dates().iter().map(|date| config.daily_demand_on(*date)).sum();
     let draft_slots = assignments.iter().filter(|a| context.contains(a.date)).count() as u32;
     let open: u32 = open_slots.iter().map(|slot| slot.missing).sum();
 
