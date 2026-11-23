@@ -2,6 +2,7 @@
 //!
 //! Aufbau (siehe `docs/generator-spezifikation.md`):
 //! - [`model`]       Datentypen, Schichtdefinitionen, Profile
+//! - [`catalog`]     Schichten, Positionen, Berechtigungen (Phase 6, datenbankgestützt)
 //! - [`calendar`]    Monats- und Ladefenster, Werktage, ISO-Wochen, Minutenachse
 //! - [`targets`]     Monatssoll, Gutschrift, Restsoll, Obergrenze
 //! - [`rules`]       harte Regeln für die Generierung (inkrementell)
@@ -16,6 +17,9 @@
 //! SQLite-Abhängigkeiten und sind vollständig per `cargo test` prüfbar.
 
 pub mod calendar;
+// Phase 6: wird ab Schritt 2 (Migration/Repository) verwendet.
+#[allow(dead_code)]
+pub mod catalog;
 pub mod commands;
 pub mod feasibility;
 pub mod generator;
@@ -33,3 +37,32 @@ mod tests;
 
 /// Version der Planungslogik; wird in Entwürfen gespeichert.
 pub const GENERATOR_VERSION: &str = "1.0.0";
+
+/// Phase 6: Während der Umstellung auf die positionsbasierte Planung ist die
+/// automatische Generierung gesperrt, damit keine neuen Entwürfe im alten
+/// Planungsmodell entstehen. Wird mit dem positionsbasierten Generator
+/// (Schritt 6) aufgehoben.
+pub const GENERATION_LOCKED_FOR_MODEL_SWITCH: bool = true;
+
+pub const GENERATION_LOCKED_MESSAGE: &str = "Die automatische Generierung ist vorübergehend gesperrt: \
+     Das Planungsmodell wird auf positionsbasierte Planung umgestellt. Bestehende Entwürfe und der \
+     Dienstplan bleiben unverändert.";
+
+/// Prüft vor jeder Generierung, ob sie zulässig ist.
+pub fn ensure_generation_allowed() -> Result<(), String> {
+    if GENERATION_LOCKED_FOR_MODEL_SWITCH {
+        Err(GENERATION_LOCKED_MESSAGE.to_string())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    #[test]
+    fn generation_is_locked_during_model_switch() {
+        let result = super::ensure_generation_allowed();
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("positionsbasierte Planung"));
+    }
+}

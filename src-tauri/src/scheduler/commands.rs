@@ -52,6 +52,7 @@ pub async fn generate_schedule_draft_command(
     month: u32,
     on_progress: Channel<Progress>,
 ) -> Result<DraftDetail, String> {
+    super::ensure_generation_allowed()?;
     blocking(move || {
         let mut connection = open_connection(&app)?;
         let mut progress = |update: Progress| {

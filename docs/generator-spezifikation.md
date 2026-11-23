@@ -436,3 +436,69 @@ einen Beispielplan als Textraster aus.
 - Das bestehende Dienst-Auswahlfenster der normalen Dienstplanansicht
   (`shift-modal`) hat keine eigenen CSS-Regeln; das ist unabhängig vom
   Generator und wurde nicht verändert.
+
+---
+
+## 16. Phase 6 – Positionsbasierte Planung (in Umsetzung)
+
+Verbindliche Entscheidungen E1–E15 (Freigabe Phase 6):
+
+| Nr. | Entscheidung |
+|---|---|
+| E1 | IK3 ist eine eigenständige Schicht mit genau einer Position. |
+| E2 | Personalbedarf nur auf Positionsebene; Schichtbedarf = Summe der Positionen. |
+| E3 | Arbeitstage werden an der Schicht konfiguriert. |
+| E4 | Nachtregeln sind eine Eigenschaft der Schicht (`night_rules`), nicht an einen Namen gebunden. |
+| E5 | Positionsfarbe hat Vorrang, sonst Schichtfarbe; IK3 in deutlich anderem Hellgrün als Urlaub. |
+| E6 | Nur die Positionsberechtigung entscheidet; das alte Schichtprofil bleibt gespeichert und sichtbar, ohne Planungswirkung. |
+| E7 | Alle Positionsberechtigungen starten auf „Nein“; Vergabe manuell (Berechtigungsmatrix). |
+| E8 | Der Entwurf 12/2026 (altes Modell) wird gekennzeichnet und für Übernahme und erneute Prüfung gesperrt. |
+| E9 | Altdienste ohne Position bleiben sichtbar (Warnung), zählen nicht zur Positionsbesetzung. |
+| E10 | Positionskürzel und Schichtzeiten werden je Dienst historisch gespeichert. |
+| E11 | Änderungen an Schicht-/Positionsdefinitionen lassen offene Entwürfe veralten. |
+| E12 | Ausgewogene Verteilung über berechtigte Positionen als weiches Ziel. |
+| E13 | Palme größer, mittig, zweizeilig über Kürzel bzw. „Frei“; roter Ring bei Nichterfüllung. |
+| E14 | Kürzel IK1N vorläufig; jederzeit über die Verwaltung änderbar. |
+| E15 | Frei, Urlaub, Krank bleiben feste Abwesenheitsarten. |
+
+Ausgangskonfiguration (wird als Daten angelegt, nicht im Code):
+
+| Schicht | Zeit | Arbeitstage | Farbe | Positionen (Bedarf je 1) |
+|---|---|---|---|---|
+| Früh | 06:00–14:00 | Mo–So | `#f2c65f` | LF, IK1F, IK2F |
+| Spät | 14:00–22:00 | Mo–So | `#df9b55` | LS, IK1S, IK2S |
+| Nacht | 22:00–06:00 | Mo–So, Nachtregeln | `#8fb4e3` | LN, IK1N |
+| IK3 | 08:00–16:00 | Mo–Fr | Hellgrün | IK3 |
+
+Tagesbedarf: Mo–Fr 9, Sa/So 8. Planungseinheit: Kalendertag × Position.
+
+### Umsetzungsstand
+
+| Schritt | Inhalt | Stand |
+|---|---|---|
+| 1 | Datenmodell und Typen (`scheduler/catalog.rs`, `src/types/catalog.ts`), Sperre der Generierung während der Umstellung | erledigt |
+| 2 | Migration v2 und Repository | offen |
+| 3 | Schicht- und Positionsverwaltung | offen |
+| 4 | Mitarbeiterberechtigungen und Berechtigungsmatrix | offen |
+| 5 | Positionsbasierte unabhängige Validierung | offen |
+| 6 | Positionsbasierter Generator (hebt die Sperre auf) | offen |
+| 7 | Dienstplan- und Generatoroberfläche inkl. Palme | offen |
+| 8 | Gesamttests, Produktionsbuild, Starttest, Abnahme | offen |
+
+### Datenmodell (Schritt 1)
+
+- `ShiftDefinition`: Name, Farbe, Beginn/Ende in Minuten (Ende ≤ Beginn = endet
+  am Folgetag), Arbeitstage als Bitmaske (Bit 0 = Montag), `night_rules`,
+  aktiv, Sortierung. Dauer wird berechnet und unterstützt beliebige Längen.
+- `Position`: Kürzel (eindeutig, ohne Leerzeichen), Name, Schicht, optionale
+  Farbe, Bedarf, aktiv, Sortierung.
+- `PositionPermission`: Mitarbeiter × Position × erlaubt; fehlender Eintrag = Nein.
+- `PositionSnapshot`: historische Angaben eines Dienstes (Kürzel, Beginn,
+  Dauer, Nachtregeln).
+- `PlanningCatalog`: Bedarf je Position und Tag (0 außerhalb der Arbeitstage
+  oder bei Inaktivität), Tagesbedarf als Summe, Schichtbedarf als Summe der
+  aktiven Positionen, Strukturprüfung (eindeutige Kürzel, gültige Schicht).
+- Planungsmodell eines Entwurfs: 1 = alt (Schichttypen), 2 = positionsbasiert.
+- Sperre: `ensure_generation_allowed()` lehnt die Generierung ab, bis der
+  positionsbasierte Generator fertig ist; bestehende Entwürfe und der
+  Dienstplan bleiben unverändert.
