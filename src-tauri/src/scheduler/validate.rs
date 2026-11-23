@@ -11,11 +11,11 @@
 //! - Verstoß ausschließlich in fixierten Einträgen → Warnung (bestehend)
 
 use super::calendar::{shift_end_minute, shift_start_minute, MonthContext};
-use super::sequence_rules::{anchor, check_sequence, involves_draft, SequenceLimits, TimedWork};
 use super::model::{
-    Assignment, Conflict, ConflictCode, EntryKind, PlanEmployee, PlanningInput, Severity, ShiftKind,
-    WishPriority,
+    Assignment, Conflict, ConflictCode, EntryKind, PlanEmployee, PlanningInput, Severity,
+    ShiftKind, WishPriority,
 };
+use super::sequence_rules::{anchor, check_sequence, involves_draft, SequenceLimits, TimedWork};
 use super::targets::{compute_target, round2, EmployeeTarget};
 use chrono::{Datelike, NaiveDate, Weekday};
 use serde::{Deserialize, Serialize};
@@ -134,8 +134,11 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
 
     let mut employees: Vec<&PlanEmployee> = input.employees.iter().collect();
     employees.sort_by(|a, b| a.id.cmp(&b.id));
-    let position: BTreeMap<&str, usize> =
-        employees.iter().enumerate().map(|(index, e)| (e.id.as_str(), index)).collect();
+    let position: BTreeMap<&str, usize> = employees
+        .iter()
+        .enumerate()
+        .map(|(index, e)| (e.id.as_str(), index))
+        .collect();
     let name = |id: &str| {
         position
             .get(id)
@@ -148,8 +151,14 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
     // ------------------------------------------------------------------
     let mut timeline: Vec<Vec<Option<Slot>>> = vec![vec![None; window]; employees.len()];
     for entry in &input.fixed {
-        if let (Some(&e), Some(i)) = (position.get(entry.employee_id.as_str()), context.index_of(entry.date)) {
-            timeline[e][i] = Some(Slot { kind: entry.kind.clone(), draft: false });
+        if let (Some(&e), Some(i)) = (
+            position.get(entry.employee_id.as_str()),
+            context.index_of(entry.date),
+        ) {
+            timeline[e][i] = Some(Slot {
+                kind: entry.kind.clone(),
+                draft: false,
+            });
         }
     }
 
@@ -161,7 +170,10 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
                 Conflict::new(
                     ConflictCode::UnknownEmployee,
                     Severity::Error,
-                    format!("Entwurfsdienst für unbekannten Mitarbeiter ({}).", assignment.employee_id),
+                    format!(
+                        "Entwurfsdienst für unbekannten Mitarbeiter ({}).",
+                        assignment.employee_id
+                    ),
                 )
                 .date(date)
                 .shift(assignment.shift),
@@ -180,7 +192,10 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
         if !context.contains(date) {
             conflicts.push(error(
                 ConflictCode::OutsidePlanningMonth,
-                format!("{who}: {label} am {} liegt außerhalb des Planungsmonats.", fmt(date)),
+                format!(
+                    "{who}: {label} am {} liegt außerhalb des Planungsmonats.",
+                    fmt(date)
+                ),
             ));
             continue;
         }
@@ -196,7 +211,10 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
         } else if !employee.active || employee.weekly_hours <= 0.0 {
             conflicts.push(error(
                 ConflictCode::NotPlannableAssigned,
-                format!("{who} ist inaktiv oder hat 0 Wochenstunden, hat aber {label} am {}.", fmt(date)),
+                format!(
+                    "{who} ist inaktiv oder hat 0 Wochenstunden, hat aber {label} am {}.",
+                    fmt(date)
+                ),
             ));
         }
         if !employee.allowed.contains(assignment.shift) {
@@ -213,7 +231,10 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
         if config.demand_on(assignment.shift, date) == 0 {
             conflicts.push(error(
                 ConflictCode::ShiftNotOnWorkday,
-                format!("{who}: {label} am {} ist an diesem Wochentag nicht vorgesehen.", fmt(date)),
+                format!(
+                    "{who}: {label} am {} ist an diesem Wochentag nicht vorgesehen.",
+                    fmt(date)
+                ),
             ));
         }
 
@@ -223,7 +244,10 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
                 let (code, what) = if kind.is_absence() {
                     (ConflictCode::AbsenceOverlap, "Urlaub/Krankheit")
                 } else {
-                    (ConflictCode::FixedEntryConflict, "einem bestehenden Eintrag")
+                    (
+                        ConflictCode::FixedEntryConflict,
+                        "einem bestehenden Eintrag",
+                    )
                 };
                 conflicts.push(error(
                     code,
@@ -237,7 +261,10 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
                 ));
             }
             None => {
-                timeline[e][i] = Some(Slot { kind: EntryKind::Work(assignment.shift), draft: true });
+                timeline[e][i] = Some(Slot {
+                    kind: EntryKind::Work(assignment.shift),
+                    draft: true,
+                });
             }
         }
     }
@@ -258,7 +285,11 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
             .enumerate()
             .filter_map(|(index, slot)| {
                 let slot = slot.as_ref()?;
-                Some(WorkItem { index, shift: slot.kind.work()?, draft: slot.draft })
+                Some(WorkItem {
+                    index,
+                    shift: slot.kind.work()?,
+                    draft: slot.draft,
+                })
             })
             .collect();
         let work: Vec<TimedWork> = items
@@ -282,15 +313,25 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
                 continue;
             };
             let anchor_item = anchor(&violation, &work);
-            let shift = items.iter().find(|item| item.index == anchor_item.index).map(|item| item.shift);
+            let shift = items
+                .iter()
+                .find(|item| item.index == anchor_item.index)
+                .map(|item| item.shift);
             let date = context.date_at(anchor_item.index);
             let conflict = if has_draft {
-                Conflict::new(violation.code, Severity::Error, format!("{}: {}", employee.display_name, violation.message))
+                Conflict::new(
+                    violation.code,
+                    Severity::Error,
+                    format!("{}: {}", employee.display_name, violation.message),
+                )
             } else {
                 Conflict::new(
                     ConflictCode::PreexistingConflict,
                     Severity::Warning,
-                    format!("{}: bestehender Verstoß in fixierten Diensten – {}", employee.display_name, violation.message),
+                    format!(
+                        "{}: bestehender Verstoß in fixierten Diensten – {}",
+                        employee.display_name, violation.message
+                    ),
                 )
             };
             let conflict = conflict.employee(&employee.id).date(date);
@@ -305,11 +346,19 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
     // Freiwünsche
     // ------------------------------------------------------------------
     let mut wishes = Vec::new();
-    for wish in input.wishes.iter().filter(|wish| context.contains(wish.date)) {
-        let slot = position
-            .get(wish.employee_id.as_str())
-            .and_then(|&e| context.index_of(wish.date).and_then(|i| timeline[e][i].clone()));
-        let worked = slot.as_ref().and_then(|slot| slot.kind.work().map(|shift| (shift, slot.draft)));
+    for wish in input
+        .wishes
+        .iter()
+        .filter(|wish| context.contains(wish.date))
+    {
+        let slot = position.get(wish.employee_id.as_str()).and_then(|&e| {
+            context
+                .index_of(wish.date)
+                .and_then(|i| timeline[e][i].clone())
+        });
+        let worked = slot
+            .as_ref()
+            .and_then(|slot| slot.kind.work().map(|shift| (shift, slot.draft)));
         let who = name(&wish.employee_id);
 
         if let Some((shift, draft)) = worked {
@@ -322,7 +371,13 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
             date: wish.date,
             priority: wish.priority,
             fulfilled: worked.is_none(),
-            violated_by: worked.map(|(_, draft)| if draft { "Entwurf".into() } else { "fixiert".into() }),
+            violated_by: worked.map(|(_, draft)| {
+                if draft {
+                    "Entwurf".into()
+                } else {
+                    "fixiert".into()
+                }
+            }),
             shift: worked.map(|(shift, _)| shift),
         });
     }
@@ -356,12 +411,24 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
             filled += have.min(demand);
             fixed_filled += fixed_count[shift.index()].min(demand);
             if have < demand {
-                open_slots.push(OpenSlot { date, shift, required: demand, assigned: have, missing: demand - have });
+                open_slots.push(OpenSlot {
+                    date,
+                    shift,
+                    required: demand,
+                    assigned: have,
+                    missing: demand - have,
+                });
                 conflicts.push(
                     Conflict::new(
                         ConflictCode::UnfilledSlot,
                         Severity::Warning,
-                        format!("{} {}: {} von {} besetzt.", fmt(date), shift.label(), have, demand),
+                        format!(
+                            "{} {}: {} von {} besetzt.",
+                            fmt(date),
+                            shift.label(),
+                            have,
+                            demand
+                        ),
                     )
                     .date(date)
                     .shift(shift),
@@ -378,14 +445,24 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
                     Conflict::new(
                         code,
                         Severity::Warning,
-                        format!("{} {}: {} eingeteilt bei Bedarf {}.", fmt(date), shift.label(), have, demand),
+                        format!(
+                            "{} {}: {} eingeteilt bei Bedarf {}.",
+                            fmt(date),
+                            shift.label(),
+                            have,
+                            demand
+                        ),
                     )
                     .date(date)
                     .shift(shift),
                 );
             }
         }
-        coverage.push(DayCoverage { date, assigned, required });
+        coverage.push(DayCoverage {
+            date,
+            assigned,
+            required,
+        });
     }
 
     // ------------------------------------------------------------------
@@ -402,7 +479,9 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
         let mut longest_block = 0u32;
         let mut block = 0u32;
         for i in context.month_indices() {
-            let work = timeline[e][i].as_ref().and_then(|slot| slot.kind.work().map(|s| (s, slot.draft)));
+            let work = timeline[e][i]
+                .as_ref()
+                .and_then(|slot| slot.kind.work().map(|s| (s, slot.draft)));
             if let Some((shift, draft)) = work {
                 per_shift[shift.index()] += 1;
                 if draft {
@@ -417,7 +496,10 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
             }
             let date = context.date_at(i);
             if date.weekday() == Weekday::Sat {
-                let sunday = timeline[e].get(i + 1).and_then(|slot| slot.as_ref()).and_then(|s| s.kind.work());
+                let sunday = timeline[e]
+                    .get(i + 1)
+                    .and_then(|slot| slot.as_ref())
+                    .and_then(|s| s.kind.work());
                 if work.is_some() || sunday.is_some() {
                     weekends += 1;
                 }
@@ -459,7 +541,10 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
                 Conflict::new(
                     ConflictCode::ExcludedInfo,
                     Severity::Info,
-                    format!("{} ist von der automatischen Planung ausgeschlossen{note}.", employee.display_name),
+                    format!(
+                        "{} ist von der automatischen Planung ausgeschlossen{note}.",
+                        employee.display_name
+                    ),
                 )
                 .employee(&employee.id),
             );
@@ -486,7 +571,12 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
     // Qualitätshinweise.
     let night_counts: Vec<u32> = stats
         .iter()
-        .filter(|s| s.plannable && position.get(s.employee_id.as_str()).is_some_and(|&e| employees[e].allowed.contains(ShiftKind::Night)))
+        .filter(|s| {
+            s.plannable
+                && position
+                    .get(s.employee_id.as_str())
+                    .is_some_and(|&e| employees[e].allowed.contains(ShiftKind::Night))
+        })
         .map(|s| s.per_shift[ShiftKind::Night.index()])
         .collect();
     if let (Some(min), Some(max)) = (night_counts.iter().min(), night_counts.iter().max()) {
@@ -498,7 +588,11 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
             ));
         }
     }
-    let weekend_counts: Vec<u32> = stats.iter().filter(|s| s.plannable).map(|s| s.weekends_worked).collect();
+    let weekend_counts: Vec<u32> = stats
+        .iter()
+        .filter(|s| s.plannable)
+        .map(|s| s.weekends_worked)
+        .collect();
     if let (Some(min), Some(max)) = (weekend_counts.iter().min(), weekend_counts.iter().max()) {
         if max - min > 1 {
             conflicts.push(Conflict::new(
@@ -509,8 +603,15 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
         }
     }
 
-    let required_slots: u32 = context.month_dates().iter().map(|date| config.daily_demand_on(*date)).sum();
-    let draft_slots = assignments.iter().filter(|a| context.contains(a.date)).count() as u32;
+    let required_slots: u32 = context
+        .month_dates()
+        .iter()
+        .map(|date| config.daily_demand_on(*date))
+        .sum();
+    let draft_slots = assignments
+        .iter()
+        .filter(|a| context.contains(a.date))
+        .count() as u32;
     let open: u32 = open_slots.iter().map(|slot| slot.missing).sum();
 
     let open_by_fixed = required_slots - fixed_filled;
@@ -545,9 +646,18 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
         "Feiertage werden bei der Sollberechnung nicht berücksichtigt (keine Feiertagsverwaltung).",
     ));
 
-    let errors = conflicts.iter().filter(|c| c.severity == Severity::Error).count() as u32;
-    let warnings = conflicts.iter().filter(|c| c.severity == Severity::Warning).count() as u32;
-    let infos = conflicts.iter().filter(|c| c.severity == Severity::Info).count() as u32;
+    let errors = conflicts
+        .iter()
+        .filter(|c| c.severity == Severity::Error)
+        .count() as u32;
+    let warnings = conflicts
+        .iter()
+        .filter(|c| c.severity == Severity::Warning)
+        .count() as u32;
+    let infos = conflicts
+        .iter()
+        .filter(|c| c.severity == Severity::Info)
+        .count() as u32;
 
     let status = if errors > 0 {
         PlanStatus::Invalid
@@ -604,7 +714,12 @@ fn fmt(date: NaiveDate) -> String {
 #[cfg(test)]
 pub fn draft(employee_id: &str, date: NaiveDate, shift: ShiftKind) -> Assignment {
     use super::model::Source;
-    Assignment { employee_id: employee_id.to_string(), date, shift, source: Source::Manual }
+    Assignment {
+        employee_id: employee_id.to_string(),
+        date,
+        shift,
+        source: Source::Manual,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -614,7 +729,12 @@ pub fn draft(employee_id: &str, date: NaiveDate, shift: ShiftKind) -> Assignment
 /// Konflikt für einen nicht erfüllten Freiwunsch.
 /// `draft`: durch einen Entwurfsdienst verletzt (sonst durch einen fixierten
 /// Eintrag); `worked_label`: Schichttyp oder Positionskürzel.
-pub(crate) fn wish_conflict(who: &str, wish: &super::model::Wish, draft: bool, worked_label: &str) -> Conflict {
+pub(crate) fn wish_conflict(
+    who: &str,
+    wish: &super::model::Wish,
+    draft: bool,
+    worked_label: &str,
+) -> Conflict {
     let base = Conflict::new(ConflictCode::WishNormalViolated, Severity::Info, "")
         .employee(&wish.employee_id)
         .date(wish.date);
@@ -622,21 +742,33 @@ pub(crate) fn wish_conflict(who: &str, wish: &super::model::Wish, draft: bool, w
         (true, WishPriority::Fest) => Conflict {
             code: ConflictCode::FestWishViolated,
             severity: Severity::Error,
-            message: format!("{who}: Fest-Freiwunsch am {} durch Entwurfsdienst verletzt.", fmt(wish.date)),
+            message: format!(
+                "{who}: Fest-Freiwunsch am {} durch Entwurfsdienst verletzt.",
+                fmt(wish.date)
+            ),
             ..base
         },
         (true, WishPriority::Wichtig) => Conflict {
             code: ConflictCode::WishImportantViolated,
             severity: Severity::Warning,
-            message: format!("{who}: wichtiger Freiwunsch am {} nicht erfüllt.", fmt(wish.date)),
+            message: format!(
+                "{who}: wichtiger Freiwunsch am {} nicht erfüllt.",
+                fmt(wish.date)
+            ),
             ..base
         },
         (true, WishPriority::Normal) => Conflict {
-            message: format!("{who}: Freiwunsch (Normal) am {} nicht erfüllt.", fmt(wish.date)),
+            message: format!(
+                "{who}: Freiwunsch (Normal) am {} nicht erfüllt.",
+                fmt(wish.date)
+            ),
             ..base
         },
         (false, WishPriority::Normal) => Conflict {
-            message: format!("{who}: Freiwunsch (Normal) am {} durch bestehenden Dienst nicht erfüllt.", fmt(wish.date)),
+            message: format!(
+                "{who}: Freiwunsch (Normal) am {} durch bestehenden Dienst nicht erfüllt.",
+                fmt(wish.date)
+            ),
             ..base
         },
         (false, priority) => Conflict {
@@ -706,5 +838,8 @@ pub(crate) fn assess_hours(
     } else {
         None
     };
-    (status, conflict.map(|conflict| conflict.employee(employee_id)))
+    (
+        status,
+        conflict.map(|conflict| conflict.employee(employee_id)),
+    )
 }

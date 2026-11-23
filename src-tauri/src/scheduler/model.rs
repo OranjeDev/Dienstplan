@@ -22,7 +22,12 @@ pub enum ShiftKind {
 }
 
 impl ShiftKind {
-    pub const ALL: [ShiftKind; 4] = [ShiftKind::Early, ShiftKind::Day, ShiftKind::Late, ShiftKind::Night];
+    pub const ALL: [ShiftKind; 4] = [
+        ShiftKind::Early,
+        ShiftKind::Day,
+        ShiftKind::Late,
+        ShiftKind::Night,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -99,10 +104,34 @@ impl ShiftDef {
 /// Abschnitt 2). Übergangsbetrieb (Entscheidung T3): Tagdienst nur Mo–Fr.
 pub fn default_shift_defs() -> Vec<ShiftDef> {
     vec![
-        ShiftDef { kind: ShiftKind::Early, start_min: 6 * 60, duration_min: 8 * 60, demand: 3, workdays: EVERY_DAY },
-        ShiftDef { kind: ShiftKind::Day, start_min: 8 * 60, duration_min: 8 * 60, demand: 1, workdays: MONDAY_TO_FRIDAY },
-        ShiftDef { kind: ShiftKind::Late, start_min: 14 * 60, duration_min: 8 * 60, demand: 3, workdays: EVERY_DAY },
-        ShiftDef { kind: ShiftKind::Night, start_min: 22 * 60, duration_min: 8 * 60, demand: 2, workdays: EVERY_DAY },
+        ShiftDef {
+            kind: ShiftKind::Early,
+            start_min: 6 * 60,
+            duration_min: 8 * 60,
+            demand: 3,
+            workdays: EVERY_DAY,
+        },
+        ShiftDef {
+            kind: ShiftKind::Day,
+            start_min: 8 * 60,
+            duration_min: 8 * 60,
+            demand: 1,
+            workdays: MONDAY_TO_FRIDAY,
+        },
+        ShiftDef {
+            kind: ShiftKind::Late,
+            start_min: 14 * 60,
+            duration_min: 8 * 60,
+            demand: 3,
+            workdays: EVERY_DAY,
+        },
+        ShiftDef {
+            kind: ShiftKind::Night,
+            start_min: 22 * 60,
+            duration_min: 8 * 60,
+            demand: 2,
+            workdays: EVERY_DAY,
+        },
     ]
 }
 
@@ -136,7 +165,11 @@ impl ShiftSet {
     }
 
     pub fn kinds(&self) -> Vec<ShiftKind> {
-        ShiftKind::ALL.iter().copied().filter(|kind| self.contains(*kind)).collect()
+        ShiftKind::ALL
+            .iter()
+            .copied()
+            .filter(|kind| self.contains(*kind))
+            .collect()
     }
 }
 
@@ -408,7 +441,10 @@ impl PlannerConfig {
 
     /// Tagesbedarf an einem bestimmten Kalendertag.
     pub fn daily_demand_on(&self, date: chrono::NaiveDate) -> u32 {
-        ShiftKind::ALL.iter().map(|kind| self.demand_on(*kind, date)).sum()
+        ShiftKind::ALL
+            .iter()
+            .map(|kind| self.demand_on(*kind, date))
+            .sum()
     }
 }
 
@@ -546,7 +582,14 @@ pub struct Conflict {
 
 impl Conflict {
     pub fn new(code: ConflictCode, severity: Severity, message: impl Into<String>) -> Self {
-        Conflict { code, severity, employee_id: None, date: None, shift: None, message: message.into() }
+        Conflict {
+            code,
+            severity,
+            employee_id: None,
+            date: None,
+            shift: None,
+            message: message.into(),
+        }
     }
 
     pub fn employee(mut self, employee_id: &str) -> Self {

@@ -23,11 +23,19 @@ fn is_weekend(date: NaiveDate) -> bool {
 /// Ausschlüsse, eine gesetzte Positionsberechtigung, ein historischer
 /// Positionsdienst im Vormonat und ein alter Entwurf (Modell 1) im November.
 fn database(name: &str) -> Connection {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("dienstplan-transitional-{name}-{}-{nanos}", std::process::id()));
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!(
+        "dienstplan-transitional-{name}-{}-{nanos}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let mut connection = Connection::open(dir.join("test.db")).unwrap();
-    connection.pragma_update(None, "foreign_keys", "ON").unwrap();
+    connection
+        .pragma_update(None, "foreign_keys", "ON")
+        .unwrap();
     create_schema(&connection).unwrap();
     run_migrations(&mut connection, &dir.join("backups")).unwrap();
 
@@ -122,17 +130,41 @@ fn transitional_model_generate_edit_validate_apply_on_schema_v2() {
     // Generieren: Modell 3, nur Schichttypen, Tag nur Mo–Fr, keine Positionen.
     let detail = generate(&mut connection, 21);
     assert_eq!(detail.draft.planning_model, PLANNING_MODEL_TRANSITIONAL);
-    assert_eq!(detail.report.plan.status, PlanStatus::Complete, "{:?}", detail.report.plan.open_slots);
+    assert_eq!(
+        detail.report.plan.status,
+        PlanStatus::Complete,
+        "{:?}",
+        detail.report.plan.open_slots
+    );
     assert_eq!(detail.report.plan.summary.required_slots, 271);
-    assert_eq!(detail.report.plan.summary.excluded_employees, 0, "keine automatischen Ausschlüsse");
+    assert_eq!(
+        detail.report.plan.summary.excluded_employees, 0,
+        "keine automatischen Ausschlüsse"
+    );
     assert_eq!(detail.report.plan.summary.plannable_employees, 16);
-    assert!(detail.assignments.iter().all(|a| ShiftKind::ALL.contains(&a.shift)));
+    assert!(detail
+        .assignments
+        .iter()
+        .all(|a| ShiftKind::ALL.contains(&a.shift)));
     assert!(
-        !detail.assignments.iter().any(|a| a.shift == ShiftKind::Day && is_weekend(a.date)),
+        !detail
+            .assignments
+            .iter()
+            .any(|a| a.shift == ShiftKind::Day && is_weekend(a.date)),
         "Tag nur Mo–Fr"
     );
-    let weekdays = (1..=31).map(|day| d(2026, 12, day)).filter(|date| !is_weekend(*date)).count();
-    assert_eq!(detail.assignments.iter().filter(|a| a.shift == ShiftKind::Day).count(), weekdays);
+    let weekdays = (1..=31)
+        .map(|day| d(2026, 12, day))
+        .filter(|date| !is_weekend(*date))
+        .count();
+    assert_eq!(
+        detail
+            .assignments
+            .iter()
+            .filter(|a| a.shift == ShiftKind::Day)
+            .count(),
+        weekdays
+    );
     let positioned: i64 = connection
         .query_row(
             "SELECT COUNT(*) FROM schedule_draft_assignments WHERE draft_id = ?1 AND position_id IS NOT NULL",
@@ -140,29 +172,63 @@ fn transitional_model_generate_edit_validate_apply_on_schema_v2() {
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(positioned, 0, "keine Positionszuordnung – IK3 wird nicht eingeplant");
+    assert_eq!(
+        positioned, 0,
+        "keine Positionszuordnung – IK3 wird nicht eingeplant"
+    );
 
     // Individuelle Berechtigungen der Schichtprofile werden berücksichtigt.
-    assert!(detail.assignments.iter().filter(|a| a.employee_id == "night").all(|a| a.shift == ShiftKind::Night));
+    assert!(detail
+        .assignments
+        .iter()
+        .filter(|a| a.employee_id == "night")
+        .all(|a| a.shift == ShiftKind::Night));
     assert!(detail
         .assignments
         .iter()
         .filter(|a| a.employee_id == "indiv")
         .all(|a| matches!(a.shift, ShiftKind::Early | ShiftKind::Late)));
     // Alle aktiven Mitarbeiter sind verfügbar und werden eingeplant.
-    for id in (1..=14).map(|n| format!("e{n:02}")).chain(["night".into(), "indiv".into()]) {
-        assert!(detail.assignments.iter().any(|a| a.employee_id == id), "{id} wird eingeplant");
+    for id in (1..=14)
+        .map(|n| format!("e{n:02}"))
+        .chain(["night".into(), "indiv".into()])
+    {
+        assert!(
+            detail.assignments.iter().any(|a| a.employee_id == id),
+            "{id} wird eingeplant"
+        );
     }
 
-    assert_eq!(protected_state(&connection), protected, "Katalog/Berechtigungen/Mitarbeiter/alter Entwurf unverändert");
-    assert_eq!(table(&connection, "SELECT * FROM shifts ORDER BY id"), shifts_before, "Generieren ändert keine Dienste");
+    assert_eq!(
+        protected_state(&connection),
+        protected,
+        "Katalog/Berechtigungen/Mitarbeiter/alter Entwurf unverändert"
+    );
+    assert_eq!(
+        table(&connection, "SELECT * FROM shifts ORDER BY id"),
+        shifts_before,
+        "Generieren ändert keine Dienste"
+    );
 
     // Bearbeiten und Prüfen.
     let first = detail.assignments[0].clone();
-    let edited = update_draft_assignment(&connection, &detail.draft.id, &first.employee_id, first.date, None).unwrap();
+    let edited = update_draft_assignment(
+        &connection,
+        &detail.draft.id,
+        &first.employee_id,
+        first.date,
+        None,
+    )
+    .unwrap();
     assert_eq!(edited.report.plan.status, PlanStatus::Incomplete);
-    let edited =
-        update_draft_assignment(&connection, &detail.draft.id, &first.employee_id, first.date, Some(first.shift)).unwrap();
+    let edited = update_draft_assignment(
+        &connection,
+        &detail.draft.id,
+        &first.employee_id,
+        first.date,
+        Some(first.shift),
+    )
+    .unwrap();
     assert_eq!(edited.report.plan.status, PlanStatus::Complete);
     validate_draft(&connection, &detail.draft.id).unwrap();
     let rechecked = revalidate_draft(&mut connection, &detail.draft.id).unwrap();
@@ -186,7 +252,11 @@ fn transitional_model_generate_edit_validate_apply_on_schema_v2() {
             "Text(\"Tag\")|Text(\"Tag\")|Integer(480)|Integer(480)|Integer(0)|Integer(1)",
         ]
     );
-    assert_eq!(protected_state(&connection), protected, "auch nach der Übernahme unverändert");
+    assert_eq!(
+        protected_state(&connection),
+        protected,
+        "auch nach der Übernahme unverändert"
+    );
 }
 
 #[test]
@@ -194,9 +264,15 @@ fn legacy_model_1_stays_locked_next_to_transitional_drafts() {
     let mut connection = database("legacy");
     let protected = protected_state(&connection);
     let transitional = generate(&mut connection, 22);
-    assert_eq!(transitional.draft.planning_model, PLANNING_MODEL_TRANSITIONAL);
+    assert_eq!(
+        transitional.draft.planning_model,
+        PLANNING_MODEL_TRANSITIONAL
+    );
 
-    assert_eq!(apply_draft(&mut connection, "alt", true).unwrap().outcome, ApplyOutcome::LegacyModel);
+    assert_eq!(
+        apply_draft(&mut connection, "alt", true).unwrap().outcome,
+        ApplyOutcome::LegacyModel
+    );
     assert!(revalidate_draft(&mut connection, "alt").is_err());
     assert!(validate_draft(&connection, "alt").is_err());
     assert!(update_draft_assignment(&connection, "alt", "e03", d(2026, 11, 3), None).is_err());
@@ -210,10 +286,22 @@ fn manual_day_shift_on_weekend_is_invalid_in_transitional_draft() {
     let saturday = d(2026, 12, 12);
     let free = (1..=14)
         .map(|n| format!("e{n:02}"))
-        .find(|id| !detail.assignments.iter().any(|a| &a.employee_id == id && a.date == saturday))
+        .find(|id| {
+            !detail
+                .assignments
+                .iter()
+                .any(|a| &a.employee_id == id && a.date == saturday)
+        })
         .unwrap();
 
-    let edited = update_draft_assignment(&connection, &detail.draft.id, &free, saturday, Some(ShiftKind::Day)).unwrap();
+    let edited = update_draft_assignment(
+        &connection,
+        &detail.draft.id,
+        &free,
+        saturday,
+        Some(ShiftKind::Day),
+    )
+    .unwrap();
     assert_eq!(edited.report.plan.status, PlanStatus::Invalid);
     assert!(edited
         .report
@@ -221,13 +309,21 @@ fn manual_day_shift_on_weekend_is_invalid_in_transitional_draft() {
         .conflicts
         .iter()
         .any(|c| c.code == ConflictCode::ShiftNotOnWorkday && c.severity == Severity::Error));
-    assert_eq!(apply_draft(&mut connection, &detail.draft.id, true).unwrap().outcome, ApplyOutcome::Invalid);
+    assert_eq!(
+        apply_draft(&mut connection, &detail.draft.id, true)
+            .unwrap()
+            .outcome,
+        ApplyOutcome::Invalid
+    );
 }
 
 #[test]
 fn stored_configs_without_workdays_remain_readable() {
     let connection = database("config");
     let detail = get_draft(&connection, "alt").unwrap();
-    assert_eq!(detail.draft.planning_model, super::catalog::PLANNING_MODEL_LEGACY);
+    assert_eq!(
+        detail.draft.planning_model,
+        super::catalog::PLANNING_MODEL_LEGACY
+    );
     assert_eq!(detail.assignments.len(), 1);
 }

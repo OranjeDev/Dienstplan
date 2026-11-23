@@ -61,7 +61,11 @@ pub fn absolute_minute(date: NaiveDate, minute_of_day: i64) -> i64 {
 
 /// Prüft Ruhezeit, Nachtblöcke, Arbeitstage am Stück und Dienste je ISO-Woche.
 /// `work` muss nach `index` aufsteigend sortiert sein.
-pub fn check_sequence(work: &[TimedWork], context: &MonthContext, limits: &SequenceLimits) -> Vec<SequenceViolation> {
+pub fn check_sequence(
+    work: &[TimedWork],
+    context: &MonthContext,
+    limits: &SequenceLimits,
+) -> Vec<SequenceViolation> {
     let mut violations = Vec::new();
     let window = context.window_len();
     let position_of = |index: usize| work.iter().position(|item| item.index == index);
@@ -156,7 +160,10 @@ pub fn check_sequence(work: &[TimedWork], context: &MonthContext, limits: &Seque
     // Dienste je ISO-Woche.
     let mut weeks: BTreeMap<(i32, u32), Vec<usize>> = BTreeMap::new();
     for (p, item) in work.iter().enumerate() {
-        weeks.entry(iso_week(context.date_at(item.index))).or_default().push(p);
+        weeks
+            .entry(iso_week(context.date_at(item.index)))
+            .or_default()
+            .push(p);
     }
     for ((year, week), items) in weeks {
         if items.len() as u32 > limits.max_shifts_per_iso_week {
@@ -179,9 +186,16 @@ pub fn check_sequence(work: &[TimedWork], context: &MonthContext, limits: &Seque
 /// - beteiligt ein Entwurfsdienst → `Some(true)` (Fehler)
 /// - nur fixierte Einträge, die den Monat berühren → `Some(false)` (Warnung)
 /// - sonst → `None` (außerhalb des Monats, nicht relevant)
-pub fn involves_draft(violation: &SequenceViolation, work: &[TimedWork], context: &MonthContext) -> Option<bool> {
+pub fn involves_draft(
+    violation: &SequenceViolation,
+    work: &[TimedWork],
+    context: &MonthContext,
+) -> Option<bool> {
     let has_draft = violation.involved.iter().any(|&p| work[p].draft);
-    let touches_month = violation.involved.iter().any(|&p| context.contains(context.date_at(work[p].index)));
+    let touches_month = violation
+        .involved
+        .iter()
+        .any(|&p| context.contains(context.date_at(work[p].index)));
     if has_draft {
         Some(true)
     } else if touches_month {

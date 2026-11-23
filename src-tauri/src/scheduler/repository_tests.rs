@@ -17,8 +17,14 @@ fn d(year: i32, month: u32, day: u32) -> NaiveDate {
 }
 
 fn temp_dir(name: &str) -> PathBuf {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("dienstplan-repo-test-{name}-{}-{nanos}", std::process::id()));
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!(
+        "dienstplan-repo-test-{name}-{}-{nanos}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -27,12 +33,20 @@ fn temp_dir(name: &str) -> PathBuf {
 fn database(name: &str) -> Connection {
     let dir = temp_dir(name);
     let mut connection = Connection::open(dir.join("test.db")).unwrap();
-    connection.pragma_update(None, "foreign_keys", "ON").unwrap();
+    connection
+        .pragma_update(None, "foreign_keys", "ON")
+        .unwrap();
     create_schema(&connection).unwrap();
     run_migrations(&mut connection, &dir.join("backups")).unwrap();
 
     for n in 1..=15 {
-        insert_employee(&connection, &format!("e{n:02}"), "Alle Dienste", true, false);
+        insert_employee(
+            &connection,
+            &format!("e{n:02}"),
+            "Alle Dienste",
+            true,
+            false,
+        );
     }
     insert_employee(&connection, "boss", "Alle Dienste", true, true);
     insert_employee(&connection, "late", "Nur Spät", false, false);
@@ -47,12 +61,24 @@ fn insert_employee(connection: &Connection, id: &str, profile: &str, active: boo
                 contract_type, exclude_from_auto_planning, auto_planning_note)
             VALUES (?1, 'Test', ?1, ?2, ?3, 40, 'Vollzeit', ?4, ?5)
             "#,
-            params![id, active, profile, excluded, if excluded { "Testgrund" } else { "" }],
+            params![
+                id,
+                active,
+                profile,
+                excluded,
+                if excluded { "Testgrund" } else { "" }
+            ],
         )
         .unwrap();
 }
 
-fn insert_shift(connection: &Connection, employee_id: &str, date: NaiveDate, label: &str, note: &str) {
+fn insert_shift(
+    connection: &Connection,
+    employee_id: &str,
+    date: NaiveDate,
+    label: &str,
+    note: &str,
+) {
     connection
         .execute(
             "INSERT INTO shifts (id, employee_id, shift_date, shift_type, note) VALUES (lower(hex(randomblob(16))), ?1, ?2, ?3, ?4)",
@@ -102,11 +128,21 @@ fn generate_stores_draft_and_never_touches_shifts() {
     assert_eq!(detail.report.plan.status, PlanStatus::Complete);
     // Dezember 2026: 31 × 8 + 23 Werktage × Tagdienst = 271 (T3: Tag nur Mo–Fr).
     assert_eq!(detail.assignments.len(), 271);
-    assert!(detail.assignments.iter().all(|a| a.employee_id != "boss" && a.employee_id != "late"));
+    assert!(detail
+        .assignments
+        .iter()
+        .all(|a| a.employee_id != "boss" && a.employee_id != "late"));
     assert!(detail.report.feasibility.is_some());
     assert_eq!(detail.fixed.len(), 1);
-    assert_eq!(list_drafts(&connection, Some(2026), Some(12)).unwrap().len(), 1);
-    assert!(list_drafts(&connection, Some(2027), Some(1)).unwrap().is_empty());
+    assert_eq!(
+        list_drafts(&connection, Some(2026), Some(12))
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(list_drafts(&connection, Some(2027), Some(1))
+        .unwrap()
+        .is_empty());
 
     // Nach „Neustart“ (neue Verbindung) ist der Entwurf weiterhin vorhanden.
     let reopened = get_draft(&connection, &detail.draft.id).unwrap();
@@ -151,14 +187,23 @@ fn fingerprint_conflict_marks_stale_without_invalid_and_changes_nothing() {
     // Zwischenzeitliche Änderung im produktiven Dienstplan.
     let free_day = (1..=31)
         .map(|day| d(2026, 12, day))
-        .find(|date| !detail.assignments.iter().any(|a| a.employee_id == "e05" && a.date == *date))
+        .find(|date| {
+            !detail
+                .assignments
+                .iter()
+                .any(|a| a.employee_id == "e05" && a.date == *date)
+        })
         .unwrap();
     insert_shift(&connection, "e05", free_day, "Urlaub", "");
     let before = shifts_snapshot(&connection);
 
     let result = apply_draft(&mut connection, &detail.draft.id, true).unwrap();
     assert_eq!(result.outcome, ApplyOutcome::BaseChanged);
-    assert_eq!(shifts_snapshot(&connection), before, "shifts muss unverändert bleiben");
+    assert_eq!(
+        shifts_snapshot(&connection),
+        before,
+        "shifts muss unverändert bleiben"
+    );
 
     let stale = get_draft(&connection, &detail.draft.id).unwrap();
     assert!(stale.draft.is_stale);
@@ -174,10 +219,18 @@ fn fingerprint_conflict_marks_stale_without_invalid_and_changes_nothing() {
     let rechecked = revalidate_draft(&mut connection, &detail.draft.id).unwrap();
     assert!(!rechecked.draft.is_stale);
     assert_eq!(rechecked.report.plan.status, PlanStatus::Complete);
-    assert_eq!(rechecked.assignments, detail.assignments, "Entwurf wird nicht verändert");
+    assert_eq!(
+        rechecked.assignments, detail.assignments,
+        "Entwurf wird nicht verändert"
+    );
 
     let applied = apply_draft(&mut connection, &detail.draft.id, false).unwrap();
-    assert_eq!(applied.outcome, ApplyOutcome::Applied, "{}", applied.message);
+    assert_eq!(
+        applied.outcome,
+        ApplyOutcome::Applied,
+        "{}",
+        applied.message
+    );
 }
 
 #[test]
@@ -194,13 +247,21 @@ fn opening_a_draft_detects_changed_base_data() {
 fn revalidation_with_new_collision_is_invalid_and_draft_unchanged() {
     let mut connection = database("collision");
     let detail = generate(&mut connection, 5);
-    let target = detail.assignments.iter().find(|a| a.employee_id == "e07").unwrap().clone();
+    let target = detail
+        .assignments
+        .iter()
+        .find(|a| a.employee_id == "e07")
+        .unwrap()
+        .clone();
     insert_shift(&connection, "e07", target.date, "Krank", "");
 
     let rechecked = revalidate_draft(&mut connection, &detail.draft.id).unwrap();
     assert!(!rechecked.draft.is_stale);
     assert_eq!(rechecked.report.plan.status, PlanStatus::Invalid);
-    assert_eq!(rechecked.assignments, detail.assignments, "keine automatische Entfernung");
+    assert_eq!(
+        rechecked.assignments, detail.assignments,
+        "keine automatische Entfernung"
+    );
 
     let before = shifts_snapshot(&connection);
     let result = apply_draft(&mut connection, &detail.draft.id, true).unwrap();
@@ -208,7 +269,8 @@ fn revalidation_with_new_collision_is_invalid_and_draft_unchanged() {
     assert_eq!(shifts_snapshot(&connection), before);
 
     // Benutzer entfernt den kollidierenden Dienst selbst → Lücke → Incomplete.
-    let edited = update_draft_assignment(&connection, &detail.draft.id, "e07", target.date, None).unwrap();
+    let edited =
+        update_draft_assignment(&connection, &detail.draft.id, "e07", target.date, None).unwrap();
     assert_eq!(edited.report.plan.status, PlanStatus::Incomplete);
 
     let refused = apply_draft(&mut connection, &detail.draft.id, false).unwrap();
@@ -216,7 +278,12 @@ fn revalidation_with_new_collision_is_invalid_and_draft_unchanged() {
     assert_eq!(shifts_snapshot(&connection), before);
 
     let applied = apply_draft(&mut connection, &detail.draft.id, true).unwrap();
-    assert_eq!(applied.outcome, ApplyOutcome::Applied, "{}", applied.message);
+    assert_eq!(
+        applied.outcome,
+        ApplyOutcome::Applied,
+        "{}",
+        applied.message
+    );
     assert_eq!(applied.inserted, 270);
 }
 
@@ -229,25 +296,50 @@ fn manual_edits_respect_exclusion_fixed_cells_and_report_violations() {
     let id = detail.draft.id.clone();
 
     // Ausgeschlossener Mitarbeiter: gesperrt.
-    let excluded = update_draft_assignment(&connection, &id, "boss", d(2026, 12, 4), Some(ShiftKind::Early));
+    let excluded = update_draft_assignment(
+        &connection,
+        &id,
+        "boss",
+        d(2026, 12, 4),
+        Some(ShiftKind::Early),
+    );
     assert!(excluded.unwrap_err().contains("ausgeschlossen"));
     // Fixierte Zelle: gesperrt.
-    let fixed = update_draft_assignment(&connection, &id, "e02", d(2026, 12, 9), Some(ShiftKind::Early));
+    let fixed = update_draft_assignment(
+        &connection,
+        &id,
+        "e02",
+        d(2026, 12, 9),
+        Some(ShiftKind::Early),
+    );
     assert!(fixed.is_err());
     // Außerhalb des Monats: gesperrt.
-    assert!(update_draft_assignment(&connection, &id, "e03", d(2027, 1, 2), Some(ShiftKind::Early)).is_err());
+    assert!(update_draft_assignment(
+        &connection,
+        &id,
+        "e03",
+        d(2027, 1, 2),
+        Some(ShiftKind::Early)
+    )
+    .is_err());
 
     // Profilverstoß durch manuelle Änderung → Invalid (nicht übernehmbar).
     let free_day = (1..=31)
         .map(|day| d(2026, 12, day))
-        .find(|date| !detail.assignments.iter().any(|a| a.employee_id == "spaet" && a.date == *date))
+        .find(|date| {
+            !detail
+                .assignments
+                .iter()
+                .any(|a| a.employee_id == "spaet" && a.date == *date)
+        })
         .unwrap();
-    let edited = update_draft_assignment(&connection, &id, "spaet", free_day, Some(ShiftKind::Night)).unwrap();
+    let edited =
+        update_draft_assignment(&connection, &id, "spaet", free_day, Some(ShiftKind::Night))
+            .unwrap();
     assert_eq!(edited.report.plan.status, PlanStatus::Invalid);
-    assert!(edited
-        .assignments
-        .iter()
-        .any(|a| a.employee_id == "spaet" && a.date == free_day && a.source == super::model::Source::Manual));
+    assert!(edited.assignments.iter().any(|a| a.employee_id == "spaet"
+        && a.date == free_day
+        && a.source == super::model::Source::Manual));
 
     let result = apply_draft(&mut connection, &id, true).unwrap();
     assert_eq!(result.outcome, ApplyOutcome::Invalid);
@@ -258,15 +350,25 @@ fn discard_and_delete_rules() {
     let mut connection = database("delete");
     let applied = generate(&mut connection, 7);
     apply_draft(&mut connection, &applied.draft.id, true).unwrap();
-    assert!(delete_draft(&connection, &applied.draft.id).is_err(), "übernommene Entwürfe bleiben");
+    assert!(
+        delete_draft(&connection, &applied.draft.id).is_err(),
+        "übernommene Entwürfe bleiben"
+    );
     assert!(discard_draft(&connection, &applied.draft.id).is_err());
 
     let other = generate(&mut connection, 8);
     let discarded = discard_draft(&connection, &other.draft.id).unwrap();
     assert_eq!(discarded.status, STATUS_DISCARDED);
-    assert!(update_draft_assignment(&connection, &other.draft.id, "e01", d(2026, 12, 1), None).is_err());
+    assert!(
+        update_draft_assignment(&connection, &other.draft.id, "e01", d(2026, 12, 1), None).is_err()
+    );
     let before = shifts_snapshot(&connection);
-    assert_eq!(apply_draft(&mut connection, &other.draft.id, true).unwrap().outcome, ApplyOutcome::NotDraft);
+    assert_eq!(
+        apply_draft(&mut connection, &other.draft.id, true)
+            .unwrap()
+            .outcome,
+        ApplyOutcome::NotDraft
+    );
     assert_eq!(shifts_snapshot(&connection), before);
 
     delete_draft(&connection, &other.draft.id).unwrap();
@@ -291,7 +393,12 @@ fn insert_collision_rolls_back_whole_transaction() {
 
     {
         let transaction = connection.transaction().unwrap();
-        let result = insert_assignments(&transaction, &detail.draft.id, &detail.assignments, &Default::default());
+        let result = insert_assignments(
+            &transaction,
+            &detail.draft.id,
+            &detail.assignments,
+            &Default::default(),
+        );
         assert!(result.is_err());
         // Drop ohne Commit → Rollback.
     }
@@ -305,10 +412,18 @@ fn fingerprint_covers_window_only() {
     let base = fingerprint(&connection, &context).unwrap();
 
     insert_shift(&connection, "e01", d(2026, 10, 1), "Früh", "");
-    assert_eq!(fingerprint(&connection, &context).unwrap(), base, "außerhalb des Fensters");
+    assert_eq!(
+        fingerprint(&connection, &context).unwrap(),
+        base,
+        "außerhalb des Fensters"
+    );
 
     insert_shift(&connection, "e01", d(2027, 1, 5), "Früh", "");
-    assert_ne!(fingerprint(&connection, &context).unwrap(), base, "Folgemonat im Fenster");
+    assert_ne!(
+        fingerprint(&connection, &context).unwrap(),
+        base,
+        "Folgemonat im Fenster"
+    );
 }
 
 #[test]
@@ -321,7 +436,13 @@ fn planning_input_reads_flags_and_auto_free_entries() {
             [],
         )
         .unwrap();
-    insert_shift(&connection, "e01", d(2026, 12, 24), "Frei", "Automatisch aus Freiwunsch");
+    insert_shift(
+        &connection,
+        "e01",
+        d(2026, 12, 24),
+        "Frei",
+        "Automatisch aus Freiwunsch",
+    );
     insert_shift(&connection, "e02", d(2026, 12, 24), "Frei", "");
     connection
         .execute(
@@ -336,8 +457,14 @@ fn planning_input_reads_flags_and_auto_free_entries() {
     assert!(boss.excluded && !boss.is_plannable());
     let e15 = input.employees.iter().find(|e| e.id == "e15").unwrap();
     assert_eq!(e15.allowed.kinds(), vec![ShiftKind::Day]);
-    assert!(input.fixed.iter().any(|f| f.employee_id == "e01" && f.auto_from_wish));
-    assert!(input.fixed.iter().any(|f| f.employee_id == "e02" && !f.auto_from_wish));
+    assert!(input
+        .fixed
+        .iter()
+        .any(|f| f.employee_id == "e01" && f.auto_from_wish));
+    assert!(input
+        .fixed
+        .iter()
+        .any(|f| f.employee_id == "e02" && !f.auto_from_wish));
     assert_eq!(input.wishes.len(), 1);
 }
 
@@ -362,10 +489,22 @@ fn wish_markers_survive_edit_revalidation_and_reopen() {
 
     // Manuell einen Dienst auf den Normal-Wunsch legen → Wunsch nicht erfüllt,
     // Markierung bleibt erhalten.
-    let edited =
-        update_draft_assignment(&connection, &detail.draft.id, "e01", d(2026, 12, 10), Some(ShiftKind::Day)).unwrap();
+    let edited = update_draft_assignment(
+        &connection,
+        &detail.draft.id,
+        "e01",
+        d(2026, 12, 10),
+        Some(ShiftKind::Day),
+    )
+    .unwrap();
     assert!(has_markers(&edited));
-    let normal = edited.report.plan.wishes.iter().find(|wish| wish.wish_id == "wn").unwrap();
+    let normal = edited
+        .report
+        .plan
+        .wishes
+        .iter()
+        .find(|wish| wish.wish_id == "wn")
+        .unwrap();
     assert!(!normal.fulfilled);
 
     let rechecked = revalidate_draft(&mut connection, &detail.draft.id).unwrap();
@@ -373,7 +512,19 @@ fn wish_markers_survive_edit_revalidation_and_reopen() {
 
     let reopened = get_draft(&connection, &detail.draft.id).unwrap();
     assert!(has_markers(&reopened));
-    assert!(!reopened.report.plan.wishes.iter().find(|wish| wish.wish_id == "wn").unwrap().fulfilled);
+    assert!(
+        !reopened
+            .report
+            .plan
+            .wishes
+            .iter()
+            .find(|wish| wish.wish_id == "wn")
+            .unwrap()
+            .fulfilled
+    );
     // Die Markierung erzeugt keinen Eintrag in shifts oder im Entwurf.
-    assert!(!reopened.fixed.iter().any(|cell| cell.date == d(2026, 12, 11) && cell.employee_id == "e02"));
+    assert!(!reopened
+        .fixed
+        .iter()
+        .any(|cell| cell.date == d(2026, 12, 11) && cell.employee_id == "e02"));
 }

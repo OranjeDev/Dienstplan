@@ -49,7 +49,9 @@ pub fn aggregate(state: &PlanState, e: usize) -> Aggregate {
         plannable: employee.is_plannable(),
         night_eligible: employee.allowed.contains(ShiftKind::Night),
         target_h: target.monthly_target_h,
-        total_h: target.absence_credit_h + target.fixed_work_h + state.planned[e] as f64 * shift_hours,
+        total_h: target.absence_credit_h
+            + target.fixed_work_h
+            + state.planned[e] as f64 * shift_hours,
         shifts,
         nights,
         weekends,
@@ -73,7 +75,12 @@ pub fn local_cost(state: &PlanState, e: usize, aggregate: &Aggregate) -> f64 {
     let allowed = employee.allowed.kinds();
     // Monatsbedarf je Schicht (berücksichtigt Arbeitstage, z. B. Tag nur Mo–Fr).
     let month_demand = |kind: ShiftKind| -> u32 {
-        state.context.month_dates().iter().map(|date| state.config.demand_on(kind, *date)).sum()
+        state
+            .context
+            .month_dates()
+            .iter()
+            .map(|date| state.config.demand_on(kind, *date))
+            .sum()
     };
     let allowed_demand: u32 = allowed.iter().map(|kind| month_demand(*kind)).sum();
     if allowed_demand > 0 {
@@ -207,7 +214,9 @@ pub struct Evaluator {
 
 impl Evaluator {
     pub fn new(state: &PlanState) -> Evaluator {
-        let aggregates: Vec<Aggregate> = (0..state.employees.len()).map(|e| aggregate(state, e)).collect();
+        let aggregates: Vec<Aggregate> = (0..state.employees.len())
+            .map(|e| aggregate(state, e))
+            .collect();
         let locals = (0..state.employees.len())
             .map(|e| local_cost(state, e, &aggregates[e]))
             .collect();

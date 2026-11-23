@@ -25,7 +25,12 @@ fn employee(id: &str, profile: &str) -> PlanEmployee {
     employee_with(id, profile, IndividualPermissions::default(), 40.0)
 }
 
-fn employee_with(id: &str, profile: &str, individual: IndividualPermissions, weekly_hours: f64) -> PlanEmployee {
+fn employee_with(
+    id: &str,
+    profile: &str,
+    individual: IndividualPermissions,
+    weekly_hours: f64,
+) -> PlanEmployee {
     PlanEmployee {
         id: id.to_string(),
         display_name: format!("Test {id}"),
@@ -40,11 +45,17 @@ fn employee_with(id: &str, profile: &str, individual: IndividualPermissions, wee
 }
 
 fn excluded(id: &str) -> PlanEmployee {
-    PlanEmployee { excluded: true, exclusion_note: "Testgrund".into(), ..employee(id, "Alle Dienste") }
+    PlanEmployee {
+        excluded: true,
+        exclusion_note: "Testgrund".into(),
+        ..employee(id, "Alle Dienste")
+    }
 }
 
 fn team(count: usize, profile: &str) -> Vec<PlanEmployee> {
-    (1..=count).map(|n| employee(&format!("e{n:02}"), profile)).collect()
+    (1..=count)
+        .map(|n| employee(&format!("e{n:02}"), profile))
+        .collect()
 }
 
 fn input(year: i32, month: u32, employees: Vec<PlanEmployee>) -> PlanningInput {
@@ -54,7 +65,11 @@ fn input(year: i32, month: u32, employees: Vec<PlanEmployee>) -> PlanningInput {
         employees,
         fixed: Vec::new(),
         wishes: Vec::new(),
-        config: PlannerConfig { seed: 7, max_iterations: 20_000, ..PlannerConfig::default() },
+        config: PlannerConfig {
+            seed: 7,
+            max_iterations: 20_000,
+            ..PlannerConfig::default()
+        },
     }
 }
 
@@ -68,7 +83,12 @@ fn fixed(employee_id: &str, date: NaiveDate, label: &str) -> FixedEntry {
 }
 
 fn wish(id: &str, employee_id: &str, date: NaiveDate, priority: WishPriority) -> Wish {
-    Wish { id: id.into(), employee_id: employee_id.into(), date, priority }
+    Wish {
+        id: id.into(),
+        employee_id: employee_id.into(),
+        date,
+        priority,
+    }
 }
 
 /// Generieren + unabhängig validieren.
@@ -79,11 +99,18 @@ fn run(input: &PlanningInput) -> (GeneratedPlan, PlanReport) {
 }
 
 fn errors(report: &PlanReport) -> Vec<&Conflict> {
-    report.conflicts.iter().filter(|c| c.severity == Severity::Error).collect()
+    report
+        .conflicts
+        .iter()
+        .filter(|c| c.severity == Severity::Error)
+        .collect()
 }
 
 fn has_code(report: &PlanReport, code: ConflictCode, severity: Severity) -> bool {
-    report.conflicts.iter().any(|c| c.code == code && c.severity == severity)
+    report
+        .conflicts
+        .iter()
+        .any(|c| c.code == code && c.severity == severity)
 }
 
 fn assert_no_errors(report: &PlanReport) {
@@ -111,10 +138,22 @@ fn weekdays_and_monthly_target_method_a() {
     let config = PlannerConfig::default();
     let full = employee("a", "Alle Dienste");
     let part = employee_with("b", "Alle Dienste", IndividualPermissions::default(), 20.0);
-    assert_eq!(compute_target(&full, &dec, &[], &config).monthly_target_h, 184.0);
-    assert_eq!(compute_target(&full, &jan, &[], &config).monthly_target_h, 168.0);
-    assert_eq!(compute_target(&full, &feb, &[], &config).monthly_target_h, 160.0);
-    assert_eq!(compute_target(&part, &dec, &[], &config).monthly_target_h, 92.0);
+    assert_eq!(
+        compute_target(&full, &dec, &[], &config).monthly_target_h,
+        184.0
+    );
+    assert_eq!(
+        compute_target(&full, &jan, &[], &config).monthly_target_h,
+        168.0
+    );
+    assert_eq!(
+        compute_target(&full, &feb, &[], &config).monthly_target_h,
+        160.0
+    );
+    assert_eq!(
+        compute_target(&part, &dec, &[], &config).monthly_target_h,
+        92.0
+    );
 }
 
 #[test]
@@ -145,7 +184,9 @@ fn fixed_shifts_reduce_remaining_target_and_cap() {
     let dec = MonthContext::new(2026, 12).unwrap();
     let config = PlannerConfig::default();
     let a = employee("a", "Alle Dienste");
-    let entries: Vec<FixedEntry> = (1..=10).map(|day| fixed("a", d(2026, 12, day), "Früh")).collect();
+    let entries: Vec<FixedEntry> = (1..=10)
+        .map(|day| fixed("a", d(2026, 12, day), "Früh"))
+        .collect();
 
     let target = compute_target(&a, &dec, &entries, &config);
     assert_eq!(target.fixed_work_h, 80.0);
@@ -200,8 +241,18 @@ fn individual_profile_uses_individual_flags_including_day() {
 
 #[test]
 fn generator_respects_profiles_and_individual_day_permission() {
-    let no_day = IndividualPermissions { early: true, day: false, late: true, night: true };
-    let with_day = IndividualPermissions { early: false, day: true, late: false, night: false };
+    let no_day = IndividualPermissions {
+        early: true,
+        day: false,
+        late: true,
+        night: true,
+    };
+    let with_day = IndividualPermissions {
+        early: false,
+        day: true,
+        late: false,
+        night: false,
+    };
     let mut employees = vec![
         employee("p1", "Nur Früh"),
         employee("p2", "Nur Spät"),
@@ -219,7 +270,11 @@ fn generator_respects_profiles_and_individual_day_permission() {
 
     assert_no_errors(&report);
     for assignment in &plan.assignments {
-        let employee = input.employees.iter().find(|e| e.id == assignment.employee_id).unwrap();
+        let employee = input
+            .employees
+            .iter()
+            .find(|e| e.id == assignment.employee_id)
+            .unwrap();
         assert!(
             employee.allowed.contains(assignment.shift),
             "{} hat unzulässige Schicht {}",
@@ -227,8 +282,14 @@ fn generator_respects_profiles_and_individual_day_permission() {
             assignment.shift.label()
         );
     }
-    assert!(!plan.assignments.iter().any(|a| a.employee_id == "p8" && a.shift == ShiftKind::Day));
-    assert!(plan.assignments.iter().all(|a| a.employee_id != "p9" || a.shift == ShiftKind::Day));
+    assert!(!plan
+        .assignments
+        .iter()
+        .any(|a| a.employee_id == "p8" && a.shift == ShiftKind::Day));
+    assert!(plan
+        .assignments
+        .iter()
+        .all(|a| a.employee_id != "p9" || a.shift == ShiftKind::Day));
 }
 
 // ---------------------------------------------------------------------------
@@ -247,25 +308,41 @@ fn fifteen_plannable_employees_fill_december_completely() {
     let elapsed = started.elapsed();
 
     assert_no_errors(&report);
-    assert_eq!(report.status, PlanStatus::Complete, "offene Stellen: {:?}", report.open_slots);
+    assert_eq!(
+        report.status,
+        PlanStatus::Complete,
+        "offene Stellen: {:?}",
+        report.open_slots
+    );
     // 31 × 8 + 23 Werktage × Tagdienst (T3: Tag nur Mo–Fr).
     assert_eq!(report.summary.required_slots, 271);
     assert_eq!(report.summary.filled_slots, 271);
     assert_eq!(report.summary.open_slots, 0);
     assert_eq!(report.summary.excluded_employees, 2);
     assert_eq!(report.summary.plannable_employees, 15);
-    assert!(plan.assignments.iter().all(|a| a.employee_id != "x1" && a.employee_id != "x2"));
+    assert!(plan
+        .assignments
+        .iter()
+        .all(|a| a.employee_id != "x1" && a.employee_id != "x2"));
 
     // Tägliche Besetzung exakt nach Bedarf.
     for day in &report.coverage {
-        let weekend = matches!(chrono::Datelike::weekday(&day.date), chrono::Weekday::Sat | chrono::Weekday::Sun);
+        let weekend = matches!(
+            chrono::Datelike::weekday(&day.date),
+            chrono::Weekday::Sat | chrono::Weekday::Sun
+        );
         let expected = if weekend { [3, 0, 3, 2] } else { [3, 1, 3, 2] };
         assert_eq!(day.assigned, expected, "{}", day.date);
         assert_eq!(day.required, expected, "{}", day.date);
     }
 
     // Faire Verteilung: Spannweite höchstens 1 Dienst bei gleichen Verträgen.
-    let shifts: Vec<u32> = report.employees.iter().filter(|s| s.plannable).map(|s| s.draft_shifts).collect();
+    let shifts: Vec<u32> = report
+        .employees
+        .iter()
+        .filter(|s| s.plannable)
+        .map(|s| s.draft_shifts)
+        .collect();
     let (min, max) = (shifts.iter().min().unwrap(), shifts.iter().max().unwrap());
     assert!(max - min <= 1, "Dienste je Mitarbeiter {min}..{max}");
 
@@ -279,9 +356,16 @@ fn fifteen_plannable_employees_fill_december_completely() {
     assert!(max - min <= 2, "Nächte je Mitarbeiter {min}..{max}");
 
     // Unterdeckung der Sollstunden ist nur ein Hinweis.
-    assert!(has_code(&report, ConflictCode::StructuralTargetGap, Severity::Info));
+    assert!(has_code(
+        &report,
+        ConflictCode::StructuralTargetGap,
+        Severity::Info
+    ));
 
-    eprintln!("Laufzeit 15 MA × 31 Tage: {elapsed:?} ({} Iterationen)", plan.iterations);
+    eprintln!(
+        "Laufzeit 15 MA × 31 Tage: {elapsed:?} ({} Iterationen)",
+        plan.iterations
+    );
 }
 
 #[test]
@@ -306,7 +390,10 @@ fn understaffed_team_is_incomplete_never_complete() {
 
     let feasibility = check_feasibility(&input).unwrap();
     assert!(!feasibility.looks_feasible);
-    assert!(feasibility.conflicts.iter().any(|c| c.code == ConflictCode::DayCapacityShortage));
+    assert!(feasibility
+        .conflicts
+        .iter()
+        .any(|c| c.code == ConflictCode::DayCapacityShortage));
 }
 
 #[test]
@@ -326,8 +413,18 @@ fn missing_night_permission_leaves_nights_open() {
     assert_eq!(night_open, 62);
 
     let feasibility = check_feasibility(&input).unwrap();
-    assert!(feasibility.conflicts.iter().any(|c| c.code == ConflictCode::NoEligibleEmployees));
-    assert_eq!(feasibility.guaranteed_gaps.iter().filter(|g| g.shift == ShiftKind::Night).count(), 31);
+    assert!(feasibility
+        .conflicts
+        .iter()
+        .any(|c| c.code == ConflictCode::NoEligibleEmployees));
+    assert_eq!(
+        feasibility
+            .guaranteed_gaps
+            .iter()
+            .filter(|g| g.shift == ShiftKind::Night)
+            .count(),
+        31
+    );
 }
 
 #[test]
@@ -337,7 +434,12 @@ fn several_seeds_and_mixed_data_never_produce_validation_errors() {
         employees.push(employee("n1", "Nur Nacht"));
         employees.push(employee("n2", "Spät + Nacht"));
         employees.push(employee("f1", "Nur Früh"));
-        employees.push(employee_with("t1", "Alle Dienste", IndividualPermissions::default(), 20.0));
+        employees.push(employee_with(
+            "t1",
+            "Alle Dienste",
+            IndividualPermissions::default(),
+            20.0,
+        ));
         employees.push(excluded("x1"));
         let mut input = input(2027, 2, employees);
         input.config.seed = seed;
@@ -376,16 +478,28 @@ fn excluded_employee_is_never_planned_but_fixed_shifts_count() {
     assert_no_errors(&report);
     assert!(plan.assignments.iter().all(|a| a.employee_id != "boss"));
     // Der fixierte Tagdienst deckt den Bedarf: kein weiterer Tagdienst am 07.12.
-    let day7 = report.coverage.iter().find(|c| c.date == d(2026, 12, 7)).unwrap();
+    let day7 = report
+        .coverage
+        .iter()
+        .find(|c| c.date == d(2026, 12, 7))
+        .unwrap();
     assert_eq!(day7.assigned[ShiftKind::Day.index()], 1);
     assert!(!plan
         .assignments
         .iter()
         .any(|a| a.date == d(2026, 12, 7) && a.shift == ShiftKind::Day));
 
-    let boss = report.employees.iter().find(|s| s.employee_id == "boss").unwrap();
+    let boss = report
+        .employees
+        .iter()
+        .find(|s| s.employee_id == "boss")
+        .unwrap();
     assert!(boss.excluded && !boss.plannable);
-    assert!(has_code(&report, ConflictCode::ExcludedInfo, Severity::Info));
+    assert!(has_code(
+        &report,
+        ConflictCode::ExcludedInfo,
+        Severity::Info
+    ));
 }
 
 #[test]
@@ -396,22 +510,41 @@ fn manual_draft_for_excluded_employee_is_invalid() {
 
     let report = validate_drafts(&input, &[draft("boss", d(2026, 12, 3), ShiftKind::Early)]);
     assert_eq!(report.status, PlanStatus::Invalid);
-    assert!(has_code(&report, ConflictCode::ExcludedEmployeeAssigned, Severity::Error));
+    assert!(has_code(
+        &report,
+        ConflictCode::ExcludedEmployeeAssigned,
+        Severity::Error
+    ));
 }
 
 #[test]
 fn inactive_or_zero_hour_employees_are_not_planned() {
     let mut employees = team(15, "Alle Dienste");
-    employees.push(PlanEmployee { active: false, ..employee("inactive", "Alle Dienste") });
-    employees.push(employee_with("zero", "Alle Dienste", IndividualPermissions::default(), 0.0));
+    employees.push(PlanEmployee {
+        active: false,
+        ..employee("inactive", "Alle Dienste")
+    });
+    employees.push(employee_with(
+        "zero",
+        "Alle Dienste",
+        IndividualPermissions::default(),
+        0.0,
+    ));
     let input = input(2026, 12, employees);
 
     let (plan, report) = run(&input);
     assert_no_errors(&report);
-    assert!(plan.assignments.iter().all(|a| a.employee_id != "inactive" && a.employee_id != "zero"));
+    assert!(plan
+        .assignments
+        .iter()
+        .all(|a| a.employee_id != "inactive" && a.employee_id != "zero"));
 
     let invalid = validate_drafts(&input, &[draft("zero", d(2026, 12, 2), ShiftKind::Late)]);
-    assert!(has_code(&invalid, ConflictCode::NotPlannableAssigned, Severity::Error));
+    assert!(has_code(
+        &invalid,
+        ConflictCode::NotPlannableAssigned,
+        Severity::Error
+    ));
 }
 
 // ---------------------------------------------------------------------------
@@ -425,7 +558,10 @@ fn fixed_entries_absences_and_fest_wishes_are_respected() {
         fixed("e01", d(2026, 12, 1), "Urlaub"),
         fixed("e01", d(2026, 12, 2), "Urlaub"),
         fixed("e02", d(2026, 12, 5), "Krank"),
-        FixedEntry { auto_from_wish: true, ..fixed("e03", d(2026, 12, 24), "Frei") },
+        FixedEntry {
+            auto_from_wish: true,
+            ..fixed("e03", d(2026, 12, 24), "Frei")
+        },
         fixed("e04", d(2026, 12, 10), "Spät"),
     ];
     input.wishes = vec![
@@ -437,17 +573,31 @@ fn fixed_entries_absences_and_fest_wishes_are_respected() {
     assert_no_errors(&report);
     for entry in &input.fixed {
         assert!(
-            !plan.assignments.iter().any(|a| a.employee_id == entry.employee_id && a.date == entry.date),
+            !plan
+                .assignments
+                .iter()
+                .any(|a| a.employee_id == entry.employee_id && a.date == entry.date),
             "fixierter Eintrag überplant: {entry:?}"
         );
     }
-    assert!(!plan.assignments.iter().any(|a| a.employee_id == "e05" && a.date == d(2026, 12, 31)));
+    assert!(!plan
+        .assignments
+        .iter()
+        .any(|a| a.employee_id == "e05" && a.date == d(2026, 12, 31)));
     assert!(report.wishes.iter().all(|w| w.fulfilled));
 
-    let e01 = report.employees.iter().find(|s| s.employee_id == "e01").unwrap();
+    let e01 = report
+        .employees
+        .iter()
+        .find(|s| s.employee_id == "e01")
+        .unwrap();
     assert_eq!(e01.target.absence_credit_h, 16.0);
     // Fixierter Spätdienst zählt zur Besetzung.
-    let day10 = report.coverage.iter().find(|c| c.date == d(2026, 12, 10)).unwrap();
+    let day10 = report
+        .coverage
+        .iter()
+        .find(|c| c.date == d(2026, 12, 10))
+        .unwrap();
     assert_eq!(day10.assigned[ShiftKind::Late.index()], 3);
 }
 
@@ -455,7 +605,14 @@ fn fixed_entries_absences_and_fest_wishes_are_respected() {
 fn soft_wishes_are_fulfilled_when_staff_allows() {
     let mut input = input(2026, 12, team(15, "Alle Dienste"));
     input.wishes = (1..=10)
-        .map(|n| wish(&format!("w{n}"), &format!("e{n:02}"), d(2026, 12, n), WishPriority::Normal))
+        .map(|n| {
+            wish(
+                &format!("w{n}"),
+                &format!("e{n:02}"),
+                d(2026, 12, n),
+                WishPriority::Normal,
+            )
+        })
         .chain([wish("wi", "e11", d(2026, 12, 12), WishPriority::Wichtig)])
         .collect();
 
@@ -468,7 +625,10 @@ fn soft_wishes_are_fulfilled_when_staff_allows() {
 #[test]
 fn draft_conflicts_with_absence_fixed_entry_and_fest_wish_are_invalid() {
     let mut input = input(2026, 12, team(3, "Alle Dienste"));
-    input.fixed = vec![fixed("e01", d(2026, 12, 4), "Urlaub"), fixed("e02", d(2026, 12, 4), "Frei")];
+    input.fixed = vec![
+        fixed("e01", d(2026, 12, 4), "Urlaub"),
+        fixed("e02", d(2026, 12, 4), "Frei"),
+    ];
     input.wishes = vec![
         wish("w1", "e03", d(2026, 12, 4), WishPriority::Fest),
         wish("w2", "e03", d(2026, 12, 8), WishPriority::Wichtig),
@@ -485,24 +645,51 @@ fn draft_conflicts_with_absence_fixed_entry_and_fest_wish_are_invalid() {
         ],
     );
     assert_eq!(report.status, PlanStatus::Invalid);
-    assert!(has_code(&report, ConflictCode::AbsenceOverlap, Severity::Error));
-    assert!(has_code(&report, ConflictCode::FixedEntryConflict, Severity::Error));
-    assert!(has_code(&report, ConflictCode::FestWishViolated, Severity::Error));
-    assert!(has_code(&report, ConflictCode::WishImportantViolated, Severity::Warning));
-    assert!(has_code(&report, ConflictCode::WishNormalViolated, Severity::Info));
+    assert!(has_code(
+        &report,
+        ConflictCode::AbsenceOverlap,
+        Severity::Error
+    ));
+    assert!(has_code(
+        &report,
+        ConflictCode::FixedEntryConflict,
+        Severity::Error
+    ));
+    assert!(has_code(
+        &report,
+        ConflictCode::FestWishViolated,
+        Severity::Error
+    ));
+    assert!(has_code(
+        &report,
+        ConflictCode::WishImportantViolated,
+        Severity::Warning
+    ));
+    assert!(has_code(
+        &report,
+        ConflictCode::WishNormalViolated,
+        Severity::Info
+    ));
 }
 
 #[test]
 fn preexisting_violations_are_warnings_not_invalid() {
     let mut input = input(2026, 12, team(3, "Alle Dienste"));
     // Bestehend: Spät → Früh (8 h Ruhe) und Fest-Wunsch auf bestehendem Dienst.
-    input.fixed = vec![fixed("e01", d(2026, 12, 1), "Spät"), fixed("e01", d(2026, 12, 2), "Früh")];
+    input.fixed = vec![
+        fixed("e01", d(2026, 12, 1), "Spät"),
+        fixed("e01", d(2026, 12, 2), "Früh"),
+    ];
     input.wishes = vec![wish("w", "e01", d(2026, 12, 2), WishPriority::Fest)];
 
     let report = validate_drafts(&input, &[]);
     assert!(errors(&report).is_empty());
     assert_eq!(report.status, PlanStatus::Incomplete);
-    assert!(has_code(&report, ConflictCode::PreexistingConflict, Severity::Warning));
+    assert!(has_code(
+        &report,
+        ConflictCode::PreexistingConflict,
+        Severity::Warning
+    ));
 }
 
 #[test]
@@ -510,7 +697,11 @@ fn draft_that_worsens_preexisting_situation_is_invalid() {
     let mut input = input(2026, 12, team(3, "Alle Dienste"));
     input.fixed = vec![fixed("e01", d(2026, 12, 1), "Spät")];
     let report = validate_drafts(&input, &[draft("e01", d(2026, 12, 2), ShiftKind::Early)]);
-    assert!(has_code(&report, ConflictCode::RestTimeViolation, Severity::Error));
+    assert!(has_code(
+        &report,
+        ConflictCode::RestTimeViolation,
+        Severity::Error
+    ));
     assert_eq!(report.status, PlanStatus::Invalid);
 }
 
@@ -535,7 +726,10 @@ fn rest_time_rules_including_night_over_midnight() {
         let input = input(2026, 12, team(1, "Alle Dienste"));
         let report = validate_drafts(
             &input,
-            &[draft("e01", d(2026, 12, 7), first), draft("e01", d(2026, 12, 8), second)],
+            &[
+                draft("e01", d(2026, 12, 7), first),
+                draft("e01", d(2026, 12, 8), second),
+            ],
         );
         assert_eq!(
             has_code(&report, ConflictCode::RestTimeViolation, Severity::Error),
@@ -568,9 +762,16 @@ fn two_free_days_after_night_block() {
 
     for (day, violates) in [(9, true), (10, false)] {
         for shift in [ShiftKind::Early, ShiftKind::Night] {
-            let report = validate_drafts(&base, &[night.clone(), draft("e01", d(2026, 12, day), shift)]);
+            let report = validate_drafts(
+                &base,
+                &[night.clone(), draft("e01", d(2026, 12, day), shift)],
+            );
             assert_eq!(
-                has_code(&report, ConflictCode::NightBlockRestViolation, Severity::Error),
+                has_code(
+                    &report,
+                    ConflictCode::NightBlockRestViolation,
+                    Severity::Error
+                ),
                 violates,
                 "{} am {day}.12.",
                 shift.label()
@@ -582,12 +783,23 @@ fn two_free_days_after_night_block() {
 #[test]
 fn night_block_rule_across_month_start() {
     let mut input = input(2026, 12, team(1, "Alle Dienste"));
-    input.fixed = vec![fixed("e01", d(2026, 11, 29), "Nacht"), fixed("e01", d(2026, 11, 30), "Nacht")];
+    input.fixed = vec![
+        fixed("e01", d(2026, 11, 29), "Nacht"),
+        fixed("e01", d(2026, 11, 30), "Nacht"),
+    ];
 
     let blocked = validate_drafts(&input, &[draft("e01", d(2026, 12, 2), ShiftKind::Early)]);
-    assert!(has_code(&blocked, ConflictCode::NightBlockRestViolation, Severity::Error));
+    assert!(has_code(
+        &blocked,
+        ConflictCode::NightBlockRestViolation,
+        Severity::Error
+    ));
     let rest = validate_drafts(&input, &[draft("e01", d(2026, 12, 1), ShiftKind::Late)]);
-    assert!(has_code(&rest, ConflictCode::RestTimeViolation, Severity::Error));
+    assert!(has_code(
+        &rest,
+        ConflictCode::RestTimeViolation,
+        Severity::Error
+    ));
     let allowed = validate_drafts(&input, &[draft("e01", d(2026, 12, 3), ShiftKind::Early)]);
     assert!(errors(&allowed).is_empty());
 }
@@ -603,7 +815,11 @@ fn night_and_rest_rules_across_month_end() {
         ConflictCode::RestTimeViolation | ConflictCode::NightBlockRestViolation
     )));
     let block_end = validate_drafts(&input, &[draft("e01", d(2026, 12, 30), ShiftKind::Night)]);
-    assert!(has_code(&block_end, ConflictCode::NightBlockRestViolation, Severity::Error));
+    assert!(has_code(
+        &block_end,
+        ConflictCode::NightBlockRestViolation,
+        Severity::Error
+    ));
 }
 
 #[test]
@@ -630,11 +846,16 @@ fn generator_respects_fixed_entries_in_adjacent_months() {
         assert!(plan
             .assignments
             .iter()
-            .filter(|a| a.employee_id == id && (a.date == d(2026, 12, 1) || a.date == d(2026, 12, 2)))
+            .filter(
+                |a| a.employee_id == id && (a.date == d(2026, 12, 1) || a.date == d(2026, 12, 2))
+            )
             .all(|a| a.shift == ShiftKind::Night));
     }
     // e02 hatte bereits 2 Nächte → höchstens noch 1 Nacht (01.12.), am 02.12. nichts.
-    assert!(!plan.assignments.iter().any(|a| a.employee_id == "e02" && a.date == d(2026, 12, 2)));
+    assert!(!plan
+        .assignments
+        .iter()
+        .any(|a| a.employee_id == "e02" && a.date == d(2026, 12, 2)));
     assert_eq!(report.status, PlanStatus::Incomplete);
     let night_open: u32 = report
         .open_slots
@@ -649,36 +870,65 @@ fn generator_respects_fixed_entries_in_adjacent_months() {
 fn max_consecutive_nights_days_and_weekly_shifts() {
     let input = input(2026, 12, team(1, "Alle Dienste"));
 
-    let four_nights: Vec<Assignment> =
-        (7..=10).map(|day| draft("e01", d(2026, 12, day), ShiftKind::Night)).collect();
+    let four_nights: Vec<Assignment> = (7..=10)
+        .map(|day| draft("e01", d(2026, 12, day), ShiftKind::Night))
+        .collect();
     let report = validate_drafts(&input, &four_nights);
-    assert!(has_code(&report, ConflictCode::MaxConsecutiveNights, Severity::Error));
+    assert!(has_code(
+        &report,
+        ConflictCode::MaxConsecutiveNights,
+        Severity::Error
+    ));
 
-    let three_nights: Vec<Assignment> =
-        (7..=9).map(|day| draft("e01", d(2026, 12, day), ShiftKind::Night)).collect();
-    assert!(!has_code(&validate_drafts(&input, &three_nights), ConflictCode::MaxConsecutiveNights, Severity::Error));
+    let three_nights: Vec<Assignment> = (7..=9)
+        .map(|day| draft("e01", d(2026, 12, day), ShiftKind::Night))
+        .collect();
+    assert!(!has_code(
+        &validate_drafts(&input, &three_nights),
+        ConflictCode::MaxConsecutiveNights,
+        Severity::Error
+    ));
 
     // Mo 07.12. – So 13.12.: 7 Frühdienste → 7 Tage am Stück und 7 Dienste in KW 50.
-    let seven_days: Vec<Assignment> =
-        (7..=13).map(|day| draft("e01", d(2026, 12, day), ShiftKind::Early)).collect();
+    let seven_days: Vec<Assignment> = (7..=13)
+        .map(|day| draft("e01", d(2026, 12, day), ShiftKind::Early))
+        .collect();
     let report = validate_drafts(&input, &seven_days);
-    assert!(has_code(&report, ConflictCode::MaxConsecutiveDays, Severity::Error));
-    assert!(has_code(&report, ConflictCode::MaxWeeklyShifts, Severity::Error));
+    assert!(has_code(
+        &report,
+        ConflictCode::MaxConsecutiveDays,
+        Severity::Error
+    ));
+    assert!(has_code(
+        &report,
+        ConflictCode::MaxWeeklyShifts,
+        Severity::Error
+    ));
 
-    let six_days: Vec<Assignment> =
-        (7..=12).map(|day| draft("e01", d(2026, 12, day), ShiftKind::Early)).collect();
+    let six_days: Vec<Assignment> = (7..=12)
+        .map(|day| draft("e01", d(2026, 12, day), ShiftKind::Early))
+        .collect();
     assert!(errors(&validate_drafts(&input, &six_days)).is_empty());
 }
 
 #[test]
 fn consecutive_days_across_month_start_are_counted() {
     let mut input = input(2026, 12, team(1, "Alle Dienste"));
-    input.fixed = (26..=30).map(|day| fixed("e01", d(2026, 11, day), "Früh")).collect();
+    input.fixed = (26..=30)
+        .map(|day| fixed("e01", d(2026, 11, day), "Früh"))
+        .collect();
     let report = validate_drafts(
         &input,
-        &[draft("e01", d(2026, 12, 1), ShiftKind::Early), draft("e01", d(2026, 12, 2), ShiftKind::Early)],
+        &[
+            draft("e01", d(2026, 12, 1), ShiftKind::Early),
+            draft("e01", d(2026, 12, 2), ShiftKind::Early),
+        ],
     );
-    assert!(has_code(&report, ConflictCode::MaxConsecutiveDays, Severity::Error));
+    assert!(has_code(
+        &report,
+        ConflictCode::MaxConsecutiveDays,
+        Severity::Error
+    ));
 }
 
 // ---------------------------------------------------------------------------
@@ -689,24 +939,48 @@ fn consecutive_days_across_month_start_are_counted() {
 fn cap_of_target_plus_8_hours_is_respected_and_validated() {
     // Teilzeit 20 h → Soll 92 h, Obergrenze 100 h → höchstens 12 Dienste.
     let mut employees = team(15, "Alle Dienste");
-    employees.push(employee_with("part", "Alle Dienste", IndividualPermissions::default(), 20.0));
+    employees.push(employee_with(
+        "part",
+        "Alle Dienste",
+        IndividualPermissions::default(),
+        20.0,
+    ));
     let input = input(2026, 12, employees);
 
     let (plan, report) = run(&input);
     assert_no_errors(&report);
-    let part_shifts = plan.assignments.iter().filter(|a| a.employee_id == "part").count();
+    let part_shifts = plan
+        .assignments
+        .iter()
+        .filter(|a| a.employee_id == "part")
+        .count();
     assert!(part_shifts <= 12, "{part_shifts} Dienste");
     for stats in &report.employees {
-        assert!(stats.total_hours <= stats.target.max_total_h + 1e-9, "{}", stats.employee_id);
+        assert!(
+            stats.total_hours <= stats.target.max_total_h + 1e-9,
+            "{}",
+            stats.employee_id
+        );
     }
 
     // Manuell 13 Dienste → Obergrenze überschritten.
-    let small = input_with(vec![employee_with("part", "Alle Dienste", IndividualPermissions::default(), 20.0)]);
+    let small = input_with(vec![employee_with(
+        "part",
+        "Alle Dienste",
+        IndividualPermissions::default(),
+        20.0,
+    )]);
     let days = [1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17];
-    let drafts: Vec<Assignment> =
-        days.iter().map(|&day| draft("part", d(2026, 12, day), ShiftKind::Early)).collect();
+    let drafts: Vec<Assignment> = days
+        .iter()
+        .map(|&day| draft("part", d(2026, 12, day), ShiftKind::Early))
+        .collect();
     let report = validate_drafts(&small, &drafts);
-    assert!(has_code(&report, ConflictCode::CapExceeded, Severity::Error));
+    assert!(has_code(
+        &report,
+        ConflictCode::CapExceeded,
+        Severity::Error
+    ));
 }
 
 fn input_with(employees: Vec<PlanEmployee>) -> PlanningInput {
@@ -717,14 +991,27 @@ fn input_with(employees: Vec<PlanEmployee>) -> PlanningInput {
 fn fixed_hours_above_cap_are_warning_and_block_new_shifts() {
     let mut input = input(2027, 2, team(15, "Alle Dienste"));
     // Februar 2027: Soll 160 h, Obergrenze 168 h = 21 Dienste; fixiert 22 Dienste.
-    let days: Vec<u32> = (1..=28).filter(|day| day % 7 != 0 && *day != 27).take(22).collect();
-    input.fixed = days.iter().map(|&day| fixed("e01", d(2027, 2, day), "Spät")).collect();
+    let days: Vec<u32> = (1..=28)
+        .filter(|day| day % 7 != 0 && *day != 27)
+        .take(22)
+        .collect();
+    input.fixed = days
+        .iter()
+        .map(|&day| fixed("e01", d(2027, 2, day), "Spät"))
+        .collect();
 
     let (plan, report) = run(&input);
     assert!(plan.assignments.iter().all(|a| a.employee_id != "e01"));
-    assert!(!has_code(&report, ConflictCode::CapExceeded, Severity::Error));
-    assert!(report.conflicts.iter().any(|c| c.code == ConflictCode::PreexistingConflict
-        && c.employee_id.as_deref() == Some("e01")));
+    assert!(!has_code(
+        &report,
+        ConflictCode::CapExceeded,
+        Severity::Error
+    ));
+    assert!(report
+        .conflicts
+        .iter()
+        .any(|c| c.code == ConflictCode::PreexistingConflict
+            && c.employee_id.as_deref() == Some("e01")));
 }
 
 // ---------------------------------------------------------------------------
@@ -743,9 +1030,21 @@ fn unknown_employee_outside_month_and_double_assignment_are_errors() {
             draft("e02", d(2026, 12, 3), ShiftKind::Late),
         ],
     );
-    assert!(has_code(&report, ConflictCode::UnknownEmployee, Severity::Error));
-    assert!(has_code(&report, ConflictCode::OutsidePlanningMonth, Severity::Error));
-    assert!(has_code(&report, ConflictCode::DoubleAssignment, Severity::Error));
+    assert!(has_code(
+        &report,
+        ConflictCode::UnknownEmployee,
+        Severity::Error
+    ));
+    assert!(has_code(
+        &report,
+        ConflictCode::OutsidePlanningMonth,
+        Severity::Error
+    ));
+    assert!(has_code(
+        &report,
+        ConflictCode::DoubleAssignment,
+        Severity::Error
+    ));
     assert_eq!(report.status, PlanStatus::Invalid);
 }
 
@@ -753,7 +1052,11 @@ fn unknown_employee_outside_month_and_double_assignment_are_errors() {
 fn profile_violation_in_draft_is_invalid() {
     let input = input(2026, 12, vec![employee("s", "Nur Spät")]);
     let report = validate_drafts(&input, &[draft("s", d(2026, 12, 3), ShiftKind::Day)]);
-    assert!(has_code(&report, ConflictCode::ProfileViolation, Severity::Error));
+    assert!(has_code(
+        &report,
+        ConflictCode::ProfileViolation,
+        Severity::Error
+    ));
 }
 
 #[test]
@@ -765,7 +1068,11 @@ fn unfilled_slot_diagnosis_explains_reasons() {
         .find(|slot| slot.shift == ShiftKind::Night && slot.date == d(2026, 12, 1))
         .unwrap();
     assert_eq!(night.missing, 2);
-    assert!(night.message.contains("keine Berechtigung"), "{}", night.message);
+    assert!(
+        night.message.contains("keine Berechtigung"),
+        "{}",
+        night.message
+    );
 }
 
 #[test]
@@ -773,7 +1080,10 @@ fn generated_draft_only_contains_month_days_and_generated_source() {
     let input = input(2026, 12, team(15, "Alle Dienste"));
     let (plan, _) = run(&input);
     let context = MonthContext::new(2026, 12).unwrap();
-    assert!(plan.assignments.iter().all(|a| context.contains(a.date) && a.source == Source::Generated));
+    assert!(plan
+        .assignments
+        .iter()
+        .all(|a| context.contains(a.date) && a.source == Source::Generated));
 }
 
 /// Entwicklungshilfe: `cargo test print_sample_plan -- --ignored --nocapture`
@@ -790,7 +1100,11 @@ fn print_sample_plan() {
             .month_dates()
             .iter()
             .map(|date| {
-                match plan.assignments.iter().find(|a| a.employee_id == employee.id && a.date == *date) {
+                match plan
+                    .assignments
+                    .iter()
+                    .find(|a| a.employee_id == employee.id && a.date == *date)
+                {
                     Some(a) => match a.shift {
                         ShiftKind::Early => 'F',
                         ShiftKind::Day => 'T',
@@ -801,11 +1115,22 @@ fn print_sample_plan() {
                 }
             })
             .collect();
-        let stats = report.employees.iter().find(|s| s.employee_id == employee.id).unwrap();
-        println!("{:>4} {row}  {:>5.0} h  WE {}", employee.id, stats.total_hours, stats.weekends_worked);
+        let stats = report
+            .employees
+            .iter()
+            .find(|s| s.employee_id == employee.id)
+            .unwrap();
+        println!(
+            "{:>4} {row}  {:>5.0} h  WE {}",
+            employee.id, stats.total_hours, stats.weekends_worked
+        );
     }
     println!("Status {:?}, Kosten {:.0}", report.status, plan.cost);
-    for conflict in report.conflicts.iter().filter(|c| c.severity != Severity::Info) {
+    for conflict in report
+        .conflicts
+        .iter()
+        .filter(|c| c.severity != Severity::Info)
+    {
         println!("{:?} {}", conflict.severity, conflict.message);
     }
 }

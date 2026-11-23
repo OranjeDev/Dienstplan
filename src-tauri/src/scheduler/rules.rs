@@ -120,8 +120,10 @@ impl PlanState {
         let index_of_employee = |id: &str| employees.iter().position(|employee| employee.id == id);
 
         for entry in &input.fixed {
-            let (Some(e), Some(i)) = (index_of_employee(&entry.employee_id), context.index_of(entry.date))
-            else {
+            let (Some(e), Some(i)) = (
+                index_of_employee(&entry.employee_id),
+                context.index_of(entry.date),
+            ) else {
                 continue;
             };
             cells[e][i] = Cell::Fixed(entry.kind.clone());
@@ -131,8 +133,10 @@ impl PlanState {
         }
 
         for wish in &input.wishes {
-            let (Some(e), Some(i)) = (index_of_employee(&wish.employee_id), context.index_of(wish.date))
-            else {
+            let (Some(e), Some(i)) = (
+                index_of_employee(&wish.employee_id),
+                context.index_of(wish.date),
+            ) else {
                 continue;
             };
             match wish.priority {
@@ -213,12 +217,22 @@ impl PlanState {
     pub fn total_missing(&self) -> u32 {
         self.context
             .month_indices()
-            .map(|i| ShiftKind::ALL.iter().map(|kind| self.missing(i, *kind)).sum::<u32>())
+            .map(|i| {
+                ShiftKind::ALL
+                    .iter()
+                    .map(|kind| self.missing(i, *kind))
+                    .sum::<u32>()
+            })
             .sum()
     }
 
     /// Prüft, ob Mitarbeiter `e` an Index `i` die Schicht `kind` neu erhalten darf.
-    pub fn check_assign(&mut self, e: usize, i: usize, kind: ShiftKind) -> Result<(), RejectReason> {
+    pub fn check_assign(
+        &mut self,
+        e: usize,
+        i: usize,
+        kind: ShiftKind,
+    ) -> Result<(), RejectReason> {
         if !self.is_month_index(i) {
             return Err(RejectReason::OutsideMonth);
         }
@@ -266,7 +280,8 @@ impl PlanState {
             }
         }
         if let Some(next) = self.work(e, ii + 1) {
-            let next_start = shift_start_minute(self.context.date_at(i + 1), &config.shift_def(next));
+            let next_start =
+                shift_start_minute(self.context.date_at(i + 1), &config.shift_def(next));
             if next_start - shift_end_minute(date, &def) < config.min_rest_min {
                 return Some(RejectReason::RestTime);
             }

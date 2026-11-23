@@ -193,10 +193,8 @@ fn seed_employees_if_empty(connection: &Connection) -> Result<()> {
     }
 
     let seed_json = include_str!("../../src/data/employees.seed.json");
-    let employees: Vec<SeedEmployee> =
-        serde_json::from_str(seed_json).map_err(|error| {
-            rusqlite::Error::ToSqlConversionFailure(Box::new(error))
-        })?;
+    let employees: Vec<SeedEmployee> = serde_json::from_str(seed_json)
+        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
 
     let transaction = connection.unchecked_transaction()?;
 
@@ -312,13 +310,8 @@ pub fn get_employees_command(app: AppHandle) -> Result<Vec<Employee>, String> {
     get_employees(&app)
 }
 
-
-
 #[tauri::command]
-pub fn create_employee_command(
-    app: AppHandle,
-    employee: Employee,
-) -> Result<Employee, String> {
+pub fn create_employee_command(app: AppHandle, employee: Employee) -> Result<Employee, String> {
     let connection = open_connection(&app)?;
     connection
         .execute(
@@ -354,10 +347,7 @@ pub fn create_employee_command(
 }
 
 #[tauri::command]
-pub fn update_employee_command(
-    app: AppHandle,
-    employee: Employee,
-) -> Result<Employee, String> {
+pub fn update_employee_command(app: AppHandle, employee: Employee) -> Result<Employee, String> {
     let connection = open_connection(&app)?;
     let affected = connection
         .execute(
@@ -401,24 +391,27 @@ pub fn update_employee_command(
         .map_err(|error| format!("Mitarbeiter konnte nicht gespeichert werden: {error}"))?;
 
     if affected == 0 {
-        return Err(format!("Mitarbeiter mit der ID '{}' wurde nicht gefunden.", employee.id));
+        return Err(format!(
+            "Mitarbeiter mit der ID '{}' wurde nicht gefunden.",
+            employee.id
+        ));
     }
 
     Ok(employee)
 }
 
 #[tauri::command]
-pub fn delete_employee_command(
-    app: AppHandle,
-    employee_id: String,
-) -> Result<(), String> {
+pub fn delete_employee_command(app: AppHandle, employee_id: String) -> Result<(), String> {
     let connection = open_connection(&app)?;
     let affected = connection
         .execute("DELETE FROM employees WHERE id = ?1", params![employee_id])
         .map_err(|error| format!("Mitarbeiter konnte nicht gelöscht werden: {error}"))?;
 
     if affected == 0 {
-        return Err(format!("Mitarbeiter mit der ID '{}' wurde nicht gefunden.", employee_id));
+        return Err(format!(
+            "Mitarbeiter mit der ID '{}' wurde nicht gefunden.",
+            employee_id
+        ));
     }
 
     Ok(())
@@ -531,17 +524,17 @@ pub fn update_free_request_command(
         .map_err(|error| format!("Freiwunsch konnte nicht gespeichert werden: {error}"))?;
 
     if affected == 0 {
-        return Err(format!("Freiwunsch mit der ID '{}' wurde nicht gefunden.", request.id));
+        return Err(format!(
+            "Freiwunsch mit der ID '{}' wurde nicht gefunden.",
+            request.id
+        ));
     }
 
     Ok(request)
 }
 
 #[tauri::command]
-pub fn delete_free_request_command(
-    app: AppHandle,
-    request_id: String,
-) -> Result<(), String> {
+pub fn delete_free_request_command(app: AppHandle, request_id: String) -> Result<(), String> {
     let connection = open_connection(&app)?;
 
     let affected = connection
@@ -552,12 +545,14 @@ pub fn delete_free_request_command(
         .map_err(|error| format!("Freiwunsch konnte nicht gelöscht werden: {error}"))?;
 
     if affected == 0 {
-        return Err(format!("Freiwunsch mit der ID '{}' wurde nicht gefunden.", request_id));
+        return Err(format!(
+            "Freiwunsch mit der ID '{}' wurde nicht gefunden.",
+            request_id
+        ));
     }
 
     Ok(())
 }
-
 
 pub fn get_shifts(app: &AppHandle) -> Result<Vec<Shift>, String> {
     let connection = open_connection(app)?;
@@ -603,7 +598,13 @@ pub fn create_shift_command(app: AppHandle, shift: Shift) -> Result<Shift, Strin
             INSERT INTO shifts (id, employee_id, shift_date, shift_type, note)
             VALUES (?1, ?2, ?3, ?4, ?5)
             "#,
-            params![shift.id, shift.employee_id, shift.date, shift.shift_type, shift.note],
+            params![
+                shift.id,
+                shift.employee_id,
+                shift.date,
+                shift.shift_type,
+                shift.note
+            ],
         )
         .map_err(|error| format!("Dienst konnte nicht angelegt werden: {error}"))?;
 
@@ -625,12 +626,21 @@ pub fn update_shift_command(app: AppHandle, shift: Shift) -> Result<Shift, Strin
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = ?5
             "#,
-            params![shift.employee_id, shift.date, shift.shift_type, shift.note, shift.id],
+            params![
+                shift.employee_id,
+                shift.date,
+                shift.shift_type,
+                shift.note,
+                shift.id
+            ],
         )
         .map_err(|error| format!("Dienst konnte nicht gespeichert werden: {error}"))?;
 
     if affected == 0 {
-        return Err(format!("Dienst mit der ID '{}' wurde nicht gefunden.", shift.id));
+        return Err(format!(
+            "Dienst mit der ID '{}' wurde nicht gefunden.",
+            shift.id
+        ));
     }
 
     Ok(shift)
@@ -645,7 +655,10 @@ pub fn delete_shift_command(app: AppHandle, shift_id: String) -> Result<(), Stri
         .map_err(|error| format!("Dienst konnte nicht gelöscht werden: {error}"))?;
 
     if affected == 0 {
-        return Err(format!("Dienst mit der ID '{}' wurde nicht gefunden.", shift_id));
+        return Err(format!(
+            "Dienst mit der ID '{}' wurde nicht gefunden.",
+            shift_id
+        ));
     }
 
     Ok(())

@@ -77,7 +77,10 @@ pub async fn list_schedule_drafts_command(
 }
 
 #[tauri::command]
-pub async fn get_schedule_draft_command(app: AppHandle, draft_id: String) -> Result<DraftDetail, String> {
+pub async fn get_schedule_draft_command(
+    app: AppHandle,
+    draft_id: String,
+) -> Result<DraftDetail, String> {
     blocking(move || {
         let connection = open_connection(&app)?;
         repository::get_draft(&connection, &draft_id)
@@ -99,7 +102,8 @@ pub async fn update_draft_assignment_command(
         let shift = match shift_type.as_deref() {
             None | Some("") => None,
             Some(label) => Some(
-                ShiftKind::from_label(label).ok_or_else(|| format!("Ungültiger Diensttyp: {label}"))?,
+                ShiftKind::from_label(label)
+                    .ok_or_else(|| format!("Ungültiger Diensttyp: {label}"))?,
             ),
         };
         let connection = open_connection(&app)?;
@@ -109,7 +113,10 @@ pub async fn update_draft_assignment_command(
 }
 
 #[tauri::command]
-pub async fn validate_schedule_draft_command(app: AppHandle, draft_id: String) -> Result<DraftReport, String> {
+pub async fn validate_schedule_draft_command(
+    app: AppHandle,
+    draft_id: String,
+) -> Result<DraftReport, String> {
     blocking(move || {
         let connection = open_connection(&app)?;
         repository::validate_draft(&connection, &draft_id)
@@ -119,7 +126,10 @@ pub async fn validate_schedule_draft_command(app: AppHandle, draft_id: String) -
 
 /// „Erneut prüfen“.
 #[tauri::command]
-pub async fn revalidate_schedule_draft_command(app: AppHandle, draft_id: String) -> Result<DraftDetail, String> {
+pub async fn revalidate_schedule_draft_command(
+    app: AppHandle,
+    draft_id: String,
+) -> Result<DraftDetail, String> {
     blocking(move || {
         let mut connection = open_connection(&app)?;
         repository::revalidate_draft(&mut connection, &draft_id)
@@ -143,7 +153,10 @@ pub async fn apply_schedule_draft_command(
 
 /// „Verwerfen“.
 #[tauri::command]
-pub async fn discard_schedule_draft_command(app: AppHandle, draft_id: String) -> Result<DraftSummary, String> {
+pub async fn discard_schedule_draft_command(
+    app: AppHandle,
+    draft_id: String,
+) -> Result<DraftSummary, String> {
     blocking(move || {
         let connection = open_connection(&app)?;
         repository::discard_draft(&connection, &draft_id)

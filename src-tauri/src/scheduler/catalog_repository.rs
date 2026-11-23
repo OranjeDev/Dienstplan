@@ -85,7 +85,10 @@ pub fn load_positions(connection: &Connection) -> Result<Vec<Position>, String> 
 }
 
 pub fn load_catalog(connection: &Connection) -> Result<PlanningCatalog, String> {
-    Ok(PlanningCatalog { shifts: load_shifts(connection)?, positions: load_positions(connection)? })
+    Ok(PlanningCatalog {
+        shifts: load_shifts(connection)?,
+        positions: load_positions(connection)?,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -105,7 +108,9 @@ pub fn mark_open_drafts_stale(connection: &Connection) -> Result<usize, String> 
             "#,
             [],
         )
-        .map_err(db_error("Entwürfe konnten nicht als veraltet markiert werden"))
+        .map_err(db_error(
+            "Entwürfe konnten nicht als veraltet markiert werden",
+        ))
 }
 
 // ---------------------------------------------------------------------------
@@ -113,7 +118,10 @@ pub fn mark_open_drafts_stale(connection: &Connection) -> Result<usize, String> 
 // ---------------------------------------------------------------------------
 
 /// Legt eine Schicht an (ID wird erzeugt, falls leer).
-pub fn create_shift(connection: &Connection, mut shift: ShiftDefinition) -> Result<ShiftDefinition, String> {
+pub fn create_shift(
+    connection: &Connection,
+    mut shift: ShiftDefinition,
+) -> Result<ShiftDefinition, String> {
     shift.name = shift.name.trim().to_string();
     shift.check()?;
     if shift.id.trim().is_empty() {
@@ -144,7 +152,10 @@ pub fn create_shift(connection: &Connection, mut shift: ShiftDefinition) -> Resu
 
 /// Ändert Name, Farbe, Zeiten, Arbeitstage, Nachtregeln, Aktiv-Status, Sortierung.
 /// Bestehende Dienste behalten ihre gespeicherten Zeiten (E10/E11).
-pub fn update_shift(connection: &Connection, mut shift: ShiftDefinition) -> Result<ShiftDefinition, String> {
+pub fn update_shift(
+    connection: &Connection,
+    mut shift: ShiftDefinition,
+) -> Result<ShiftDefinition, String> {
     shift.name = shift.name.trim().to_string();
     shift.check()?;
     let affected = connection
@@ -175,7 +186,11 @@ pub fn update_shift(connection: &Connection, mut shift: ShiftDefinition) -> Resu
     find_shift(connection, &shift.id)
 }
 
-pub fn set_shift_active(connection: &Connection, shift_id: &str, active: bool) -> Result<ShiftDefinition, String> {
+pub fn set_shift_active(
+    connection: &Connection,
+    shift_id: &str,
+    active: bool,
+) -> Result<ShiftDefinition, String> {
     let mut shift = find_shift(connection, shift_id)?;
     shift.active = active;
     update_shift(connection, shift)
@@ -185,7 +200,11 @@ pub fn set_shift_active(connection: &Connection, shift_id: &str, active: bool) -
 pub fn delete_shift(connection: &Connection, shift_id: &str) -> Result<(), String> {
     let shift = find_shift(connection, shift_id)?;
     let positions: i64 = connection
-        .query_row("SELECT COUNT(*) FROM positions WHERE shift_id = ?1", params![shift_id], |row| row.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM positions WHERE shift_id = ?1",
+            params![shift_id],
+            |row| row.get(0),
+        )
         .map_err(db_error("Abhängigkeiten konnten nicht geprüft werden"))?;
     if positions > 0 {
         return Err(format!(
@@ -195,7 +214,10 @@ pub fn delete_shift(connection: &Connection, shift_id: &str) -> Result<(), Strin
         ));
     }
     connection
-        .execute("DELETE FROM shift_definitions WHERE id = ?1", params![shift_id])
+        .execute(
+            "DELETE FROM shift_definitions WHERE id = ?1",
+            params![shift_id],
+        )
         .map_err(db_error("Schicht konnte nicht gelöscht werden"))?;
     mark_open_drafts_stale(connection)?;
     Ok(())
@@ -214,7 +236,8 @@ pub fn find_shift(connection: &Connection, shift_id: &str) -> Result<ShiftDefini
 
 fn check_position(connection: &Connection, position: &Position) -> Result<(), String> {
     position.check()?;
-    find_shift(connection, &position.shift_id).map_err(|_| "Die zugeordnete Schicht existiert nicht.".to_string())?;
+    find_shift(connection, &position.shift_id)
+        .map_err(|_| "Die zugeordnete Schicht existiert nicht.".to_string())?;
     let duplicate: Option<String> = connection
         .query_row(
             "SELECT id FROM positions WHERE code = ?1 COLLATE NOCASE AND id <> ?2",
@@ -224,18 +247,27 @@ fn check_position(connection: &Connection, position: &Position) -> Result<(), St
         .optional()
         .map_err(db_error("Kürzel konnte nicht geprüft werden"))?;
     if duplicate.is_some() {
-        return Err(format!("Das Kürzel „{}“ ist bereits vergeben.", position.code.trim()));
+        return Err(format!(
+            "Das Kürzel „{}“ ist bereits vergeben.",
+            position.code.trim()
+        ));
     }
     Ok(())
 }
 
 fn normalized_color(color: &Option<String>) -> Option<String> {
-    color.as_ref().map(|value| value.trim().to_lowercase()).filter(|value| !value.is_empty())
+    color
+        .as_ref()
+        .map(|value| value.trim().to_lowercase())
+        .filter(|value| !value.is_empty())
 }
 
 /// Legt eine Position an. Für bestehende Mitarbeiter wird **keine**
 /// Berechtigung angelegt – sie gilt damit als „Nein“ (E7).
-pub fn create_position(connection: &Connection, mut position: Position) -> Result<Position, String> {
+pub fn create_position(
+    connection: &Connection,
+    mut position: Position,
+) -> Result<Position, String> {
     position.code = position.code.trim().to_string();
     position.name = position.name.trim().to_string();
     if position.id.trim().is_empty() {
@@ -266,7 +298,10 @@ pub fn create_position(connection: &Connection, mut position: Position) -> Resul
 
 /// Ändert Kürzel, Name, Schicht, Farbe, Bedarf, Aktiv-Status, Sortierung.
 /// Gespeicherte Berechtigungen bleiben erhalten.
-pub fn update_position(connection: &Connection, mut position: Position) -> Result<Position, String> {
+pub fn update_position(
+    connection: &Connection,
+    mut position: Position,
+) -> Result<Position, String> {
     position.code = position.code.trim().to_string();
     position.name = position.name.trim().to_string();
     find_position(connection, &position.id)?;
@@ -295,7 +330,11 @@ pub fn update_position(connection: &Connection, mut position: Position) -> Resul
     find_position(connection, &position.id)
 }
 
-pub fn set_position_active(connection: &Connection, position_id: &str, active: bool) -> Result<Position, String> {
+pub fn set_position_active(
+    connection: &Connection,
+    position_id: &str,
+    active: bool,
+) -> Result<Position, String> {
     let mut position = find_position(connection, position_id)?;
     position.active = active;
     update_position(connection, position)
@@ -315,7 +354,10 @@ impl PositionDependencies {
     }
 }
 
-pub fn position_dependencies(connection: &Connection, position_id: &str) -> Result<PositionDependencies, String> {
+pub fn position_dependencies(
+    connection: &Connection,
+    position_id: &str,
+) -> Result<PositionDependencies, String> {
     let count = |sql: &str| -> Result<u32, String> {
         connection
             .query_row(sql, params![position_id], |row| row.get::<_, i64>(0))
@@ -324,8 +366,12 @@ pub fn position_dependencies(connection: &Connection, position_id: &str) -> Resu
     };
     Ok(PositionDependencies {
         shifts: count("SELECT COUNT(*) FROM shifts WHERE position_id = ?1")?,
-        draft_assignments: count("SELECT COUNT(*) FROM schedule_draft_assignments WHERE position_id = ?1")?,
-        permissions: count("SELECT COUNT(*) FROM employee_position_permissions WHERE position_id = ?1")?,
+        draft_assignments: count(
+            "SELECT COUNT(*) FROM schedule_draft_assignments WHERE position_id = ?1",
+        )?,
+        permissions: count(
+            "SELECT COUNT(*) FROM employee_position_permissions WHERE position_id = ?1",
+        )?,
     })
 }
 
@@ -403,7 +449,11 @@ pub fn catalog_overview(connection: &Connection) -> Result<CatalogOverview, Stri
             duration_min: shift.duration_min(),
             crosses_midnight: shift.crosses_midnight(),
             demand: catalog.shift_demand(&shift.id),
-            position_count: catalog.positions.iter().filter(|p| p.shift_id == shift.id).count() as u32,
+            position_count: catalog
+                .positions
+                .iter()
+                .filter(|p| p.shift_id == shift.id)
+                .count() as u32,
             workdays_label: shift.workdays.label(),
             shift: shift.clone(),
         })
@@ -449,7 +499,8 @@ impl PositionInput {
         if self.demand < 0 {
             return Err("Der Personalbedarf darf nicht negativ sein.".into());
         }
-        let demand = u32::try_from(self.demand).map_err(|_| "Der Personalbedarf ist zu groß.".to_string())?;
+        let demand = u32::try_from(self.demand)
+            .map_err(|_| "Der Personalbedarf ist zu groß.".to_string())?;
         Ok(Position {
             id: self.id,
             code: self.code,
@@ -476,7 +527,11 @@ pub fn load_permissions(connection: &Connection) -> Result<Vec<PositionPermissio
         .map_err(db_error("Berechtigungen konnten nicht geladen werden"))?;
     let rows = statement
         .query_map([], |row| {
-            Ok(PositionPermission { employee_id: row.get(0)?, position_id: row.get(1)?, allowed: row.get(2)? })
+            Ok(PositionPermission {
+                employee_id: row.get(0)?,
+                position_id: row.get(1)?,
+                allowed: row.get(2)?,
+            })
         })
         .map_err(db_error("Berechtigungen konnten nicht geladen werden"))?;
     rows.collect::<Result<Vec<_>, _>>()
@@ -484,7 +539,10 @@ pub fn load_permissions(connection: &Connection) -> Result<Vec<PositionPermissio
 }
 
 /// IDs der Positionen, für die ein Mitarbeiter berechtigt ist.
-pub fn allowed_position_ids(connection: &Connection, employee_id: &str) -> Result<Vec<String>, String> {
+pub fn allowed_position_ids(
+    connection: &Connection,
+    employee_id: &str,
+) -> Result<Vec<String>, String> {
     Ok(load_permissions(connection)?
         .into_iter()
         .filter(|permission| permission.employee_id == employee_id && permission.allowed)
@@ -492,13 +550,23 @@ pub fn allowed_position_ids(connection: &Connection, employee_id: &str) -> Resul
         .collect())
 }
 
-fn set_permission_inner(connection: &Connection, permission: &PositionPermission) -> Result<(), String> {
+fn set_permission_inner(
+    connection: &Connection,
+    permission: &PositionPermission,
+) -> Result<(), String> {
     let employee: Option<String> = connection
-        .query_row("SELECT id FROM employees WHERE id = ?1", params![permission.employee_id], |row| row.get(0))
+        .query_row(
+            "SELECT id FROM employees WHERE id = ?1",
+            params![permission.employee_id],
+            |row| row.get(0),
+        )
         .optional()
         .map_err(db_error("Mitarbeiter konnte nicht geprüft werden"))?;
     if employee.is_none() {
-        return Err(format!("Mitarbeiter '{}' wurde nicht gefunden.", permission.employee_id));
+        return Err(format!(
+            "Mitarbeiter '{}' wurde nicht gefunden.",
+            permission.employee_id
+        ));
     }
     let position = find_position(connection, &permission.position_id)?;
     if permission.allowed {
@@ -525,12 +593,18 @@ fn set_permission_inner(connection: &Connection, permission: &PositionPermission
 }
 
 /// Setzt eine einzelne Berechtigung (Ja/Nein).
-pub fn set_permission(connection: &Connection, permission: &PositionPermission) -> Result<(), String> {
+pub fn set_permission(
+    connection: &Connection,
+    permission: &PositionPermission,
+) -> Result<(), String> {
     set_permission_inner(connection, permission)
 }
 
 /// Setzt mehrere Berechtigungen (Berechtigungsmatrix) – ganz oder gar nicht.
-pub fn set_permissions(connection: &mut Connection, permissions: &[PositionPermission]) -> Result<usize, String> {
+pub fn set_permissions(
+    connection: &mut Connection,
+    permissions: &[PositionPermission],
+) -> Result<usize, String> {
     let transaction = connection
         .transaction()
         .map_err(db_error("Berechtigungen konnten nicht gespeichert werden"))?;
@@ -652,15 +726,25 @@ pub fn permission_matrix(connection: &Connection) -> Result<PermissionMatrix, St
                 .iter()
                 .filter(|position| position.assignable)
                 .filter(|position| {
-                    allowed
-                        .iter()
-                        .any(|permission| permission.employee_id == employee.id && permission.position_id == position.id)
+                    allowed.iter().any(|permission| {
+                        permission.employee_id == employee.id
+                            && permission.position_id == position.id
+                    })
                 })
                 .map(|position| position.code.clone())
                 .collect();
-            EmployeePermissionSummary { employee_id: employee.id.clone(), count: codes.len() as u32, codes }
+            EmployeePermissionSummary {
+                employee_id: employee.id.clone(),
+                count: codes.len() as u32,
+                codes,
+            }
         })
         .collect();
 
-    Ok(PermissionMatrix { employees, positions, allowed, summaries })
+    Ok(PermissionMatrix {
+        employees,
+        positions,
+        allowed,
+        summaries,
+    })
 }

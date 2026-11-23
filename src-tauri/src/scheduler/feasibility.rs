@@ -97,19 +97,27 @@ pub fn check_feasibility(input: &PlanningInput) -> Result<FeasibilityReport, Str
         .collect();
 
     for item in &excluded {
-        let note = if item.note.is_empty() { String::new() } else { format!(" ({})", item.note) };
+        let note = if item.note.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", item.note)
+        };
         conflicts.push(
             Conflict::new(
                 ConflictCode::ExcludedInfo,
                 Severity::Info,
-                format!("{} ist von der automatischen Planung ausgeschlossen{note}.", item.name),
+                format!(
+                    "{} ist von der automatischen Planung ausgeschlossen{note}.",
+                    item.name
+                ),
             )
             .employee(&item.employee_id),
         );
     }
     for &e in &plannable {
         let employee = &state.employees[e];
-        if !KNOWN_PROFILES.contains(&employee.shift_profile.as_str()) || employee.allowed.is_empty() {
+        if !KNOWN_PROFILES.contains(&employee.shift_profile.as_str()) || employee.allowed.is_empty()
+        {
             conflicts.push(
                 Conflict::new(
                     ConflictCode::UnknownProfile,
@@ -129,15 +137,23 @@ pub fn check_feasibility(input: &PlanningInput) -> Result<FeasibilityReport, Str
     let mut guaranteed_gaps = Vec::new();
     for kind in ShiftKind::ALL {
         let demand = config.demand(kind);
-        let eligible = plannable.iter().filter(|&&e| state.employees[e].allowed.contains(kind)).count() as u32;
-        let required: u32 = context.month_dates().iter().map(|date| config.demand_on(kind, *date)).sum();
+        let eligible = plannable
+            .iter()
+            .filter(|&&e| state.employees[e].allowed.contains(kind))
+            .count() as u32;
+        let required: u32 = context
+            .month_dates()
+            .iter()
+            .map(|date| config.demand_on(kind, *date))
+            .sum();
         let mut open = 0;
         for i in context.month_indices() {
             let missing = state.missing(i, kind);
             open += missing;
             if missing > 0 {
-                let candidates =
-                    (0..state.employees.len()).filter(|&e| state.check_assign(e, i, kind).is_ok()).count() as u32;
+                let candidates = (0..state.employees.len())
+                    .filter(|&e| state.check_assign(e, i, kind).is_ok())
+                    .count() as u32;
                 if candidates < missing {
                     guaranteed_gaps.push(GuaranteedGap {
                         date: context.date_at(i),
@@ -153,7 +169,10 @@ pub fn check_feasibility(input: &PlanningInput) -> Result<FeasibilityReport, Str
                 Conflict::new(
                     ConflictCode::NoEligibleEmployees,
                     Severity::Warning,
-                    format!("Kein planbarer Mitarbeiter ist für {} berechtigt.", kind.label()),
+                    format!(
+                        "Kein planbarer Mitarbeiter ist für {} berechtigt.",
+                        kind.label()
+                    ),
                 )
                 .shift(kind),
             );
@@ -188,13 +207,18 @@ pub fn check_feasibility(input: &PlanningInput) -> Result<FeasibilityReport, Str
 
     // Tageskapazität: freie planbare Mitarbeiter vs. offene Stellen des Tages.
     for i in context.month_indices() {
-        let open_today: u32 = ShiftKind::ALL.iter().map(|kind| state.missing(i, *kind)).sum();
+        let open_today: u32 = ShiftKind::ALL
+            .iter()
+            .map(|kind| state.missing(i, *kind))
+            .sum();
         if open_today == 0 {
             continue;
         }
         let available = plannable
             .iter()
-            .filter(|&&e| state.cells[e][i] == Cell::Empty && !state.employees[e].allowed.is_empty())
+            .filter(|&&e| {
+                state.cells[e][i] == Cell::Empty && !state.employees[e].allowed.is_empty()
+            })
             .count() as u32;
         if available < open_today {
             let date = context.date_at(i);
@@ -219,7 +243,8 @@ pub fn check_feasibility(input: &PlanningInput) -> Result<FeasibilityReport, Str
         .filter(|&&e| state.employees[e].allowed.contains(ShiftKind::Night))
         .map(|&e| {
             let cycle = config.max_consecutive_nights + config.free_days_after_night_block;
-            let by_rule = (context.days_in_month as u32 * config.max_consecutive_nights).div_ceil(cycle.max(1));
+            let by_rule = (context.days_in_month as u32 * config.max_consecutive_nights)
+                .div_ceil(cycle.max(1));
             by_rule.min(state.max_new[e])
         })
         .sum();
@@ -238,7 +263,10 @@ pub fn check_feasibility(input: &PlanningInput) -> Result<FeasibilityReport, Str
     let open_slots: u32 = shifts.iter().map(|s| s.open_slots).sum();
     let required_slots: u32 = shifts.iter().map(|s| s.required_slots).sum();
     let distributable = open_slots as f64 * shift_hours;
-    let remaining_target: f64 = plannable.iter().map(|&e| state.targets[e].remaining_target_h).sum();
+    let remaining_target: f64 = plannable
+        .iter()
+        .map(|&e| state.targets[e].remaining_target_h)
+        .sum();
     let cap_hours: f64 = plannable
         .iter()
         .map(|&e| state.max_new[e] as f64 * shift_hours)
@@ -313,7 +341,11 @@ pub fn check_feasibility(input: &PlanningInput) -> Result<FeasibilityReport, Str
             }
         }
     }
-    for entry in input.fixed.iter().filter(|entry| context.contains(entry.date)) {
+    for entry in input
+        .fixed
+        .iter()
+        .filter(|entry| context.contains(entry.date))
+    {
         if let EntryKind::Unknown(label) = &entry.kind {
             conflicts.push(
                 Conflict::new(
@@ -333,14 +365,20 @@ pub fn check_feasibility(input: &PlanningInput) -> Result<FeasibilityReport, Str
         "Feiertage werden bei der Sollberechnung nicht berücksichtigt (keine Feiertagsverwaltung).",
     ));
 
-    let absence_days: u32 = plannable.iter().map(|&e| state.targets[e].absence_days).sum();
+    let absence_days: u32 = plannable
+        .iter()
+        .map(|&e| state.targets[e].absence_days)
+        .sum();
     let blocked_days = plannable
         .iter()
         .map(|&e| {
             context
                 .month_indices()
                 .filter(|&i| {
-                    matches!(state.cells[e][i], Cell::Blocked | Cell::Fixed(EntryKind::Free))
+                    matches!(
+                        state.cells[e][i],
+                        Cell::Blocked | Cell::Fixed(EntryKind::Free)
+                    )
                 })
                 .count() as u32
         })
@@ -350,7 +388,9 @@ pub fn check_feasibility(input: &PlanningInput) -> Result<FeasibilityReport, Str
         && !conflicts.iter().any(|c| {
             matches!(
                 c.code,
-                ConflictCode::DayCapacityShortage | ConflictCode::NightPoolShortage | ConflictCode::NoEligibleEmployees
+                ConflictCode::DayCapacityShortage
+                    | ConflictCode::NightPoolShortage
+                    | ConflictCode::NoEligibleEmployees
             )
         });
 
@@ -374,7 +414,12 @@ pub fn check_feasibility(input: &PlanningInput) -> Result<FeasibilityReport, Str
         absence_days,
         absence_credit_hours: round2(absence_days as f64 * config.absence_credit_h),
         blocked_days,
-        fixed_work_hours: round2(plannable.iter().map(|&e| state.targets[e].fixed_work_h).sum()),
+        fixed_work_hours: round2(
+            plannable
+                .iter()
+                .map(|&e| state.targets[e].fixed_work_h)
+                .sum(),
+        ),
         guaranteed_gaps,
         looks_feasible,
         conflicts,

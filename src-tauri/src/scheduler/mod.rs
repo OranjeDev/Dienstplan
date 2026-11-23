@@ -41,19 +41,19 @@ pub mod targets;
 pub mod validate;
 
 #[cfg(test)]
-mod repository_tests;
-#[cfg(test)]
 mod catalog_repository_tests;
-#[cfg(test)]
-mod transitional_tests;
 #[cfg(test)]
 mod permission_tests;
 #[cfg(test)]
-mod position_validate_tests;
-#[cfg(test)]
 mod position_repository_tests;
 #[cfg(test)]
+mod position_validate_tests;
+#[cfg(test)]
+mod repository_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod transitional_tests;
 
 /// Version der Planungslogik; wird in Entwürfen gespeichert.
 pub const GENERATOR_VERSION: &str = "1.0.0";
@@ -84,7 +84,9 @@ pub fn ensure_generation_allowed() -> Result<(), String> {
 #[cfg(test)]
 mod lock_tests {
     use super::catalog::{PLANNING_MODEL_LEGACY, PLANNING_MODEL_POSITIONS};
-    use super::repository::{is_editable_planning_model, GENERATED_PLANNING_MODEL, PLANNING_MODEL_TRANSITIONAL};
+    use super::repository::{
+        is_editable_planning_model, GENERATED_PLANNING_MODEL, PLANNING_MODEL_TRANSITIONAL,
+    };
 
     #[test]
     fn transitional_generation_is_allowed_and_only_produces_model_3() {

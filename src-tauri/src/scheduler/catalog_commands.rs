@@ -36,13 +36,25 @@ pub async fn get_catalog_overview_command(app: AppHandle) -> Result<CatalogOverv
 }
 
 #[tauri::command]
-pub async fn create_shift_definition_command(app: AppHandle, shift: ShiftDefinition) -> Result<CatalogOverview, String> {
-    change(app, move |connection| repo::create_shift(connection, shift).map(|_| ())).await
+pub async fn create_shift_definition_command(
+    app: AppHandle,
+    shift: ShiftDefinition,
+) -> Result<CatalogOverview, String> {
+    change(app, move |connection| {
+        repo::create_shift(connection, shift).map(|_| ())
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn update_shift_definition_command(app: AppHandle, shift: ShiftDefinition) -> Result<CatalogOverview, String> {
-    change(app, move |connection| repo::update_shift(connection, shift).map(|_| ())).await
+pub async fn update_shift_definition_command(
+    app: AppHandle,
+    shift: ShiftDefinition,
+) -> Result<CatalogOverview, String> {
+    change(app, move |connection| {
+        repo::update_shift(connection, shift).map(|_| ())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -51,22 +63,43 @@ pub async fn set_shift_definition_active_command(
     shift_id: String,
     active: bool,
 ) -> Result<CatalogOverview, String> {
-    change(app, move |connection| repo::set_shift_active(connection, &shift_id, active).map(|_| ())).await
+    change(app, move |connection| {
+        repo::set_shift_active(connection, &shift_id, active).map(|_| ())
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn delete_shift_definition_command(app: AppHandle, shift_id: String) -> Result<CatalogOverview, String> {
-    change(app, move |connection| repo::delete_shift(connection, &shift_id)).await
+pub async fn delete_shift_definition_command(
+    app: AppHandle,
+    shift_id: String,
+) -> Result<CatalogOverview, String> {
+    change(app, move |connection| {
+        repo::delete_shift(connection, &shift_id)
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn create_position_command(app: AppHandle, position: PositionInput) -> Result<CatalogOverview, String> {
-    change(app, move |connection| repo::create_position(connection, position.into_position()?).map(|_| ())).await
+pub async fn create_position_command(
+    app: AppHandle,
+    position: PositionInput,
+) -> Result<CatalogOverview, String> {
+    change(app, move |connection| {
+        repo::create_position(connection, position.into_position()?).map(|_| ())
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn update_position_command(app: AppHandle, position: PositionInput) -> Result<CatalogOverview, String> {
-    change(app, move |connection| repo::update_position(connection, position.into_position()?).map(|_| ())).await
+pub async fn update_position_command(
+    app: AppHandle,
+    position: PositionInput,
+) -> Result<CatalogOverview, String> {
+    change(app, move |connection| {
+        repo::update_position(connection, position.into_position()?).map(|_| ())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -75,10 +108,19 @@ pub async fn set_position_active_command(
     position_id: String,
     active: bool,
 ) -> Result<CatalogOverview, String> {
-    change(app, move |connection| repo::set_position_active(connection, &position_id, active).map(|_| ())).await
+    change(app, move |connection| {
+        repo::set_position_active(connection, &position_id, active).map(|_| ())
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn delete_position_command(app: AppHandle, position_id: String) -> Result<CatalogOverview, String> {
-    change(app, move |connection| repo::delete_position(connection, &position_id)).await
+pub async fn delete_position_command(
+    app: AppHandle,
+    position_id: String,
+) -> Result<CatalogOverview, String> {
+    change(app, move |connection| {
+        repo::delete_position(connection, &position_id)
+    })
+    .await
 }

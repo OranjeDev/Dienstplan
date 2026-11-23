@@ -41,7 +41,11 @@ pub fn generate(
     progress: &mut dyn FnMut(Progress),
 ) -> Result<GeneratedPlan, String> {
     let mut report = |phase: &str, percent: u8, message: String| {
-        progress(Progress { phase: phase.to_string(), percent, message })
+        progress(Progress {
+            phase: phase.to_string(),
+            percent,
+            message,
+        })
     };
 
     report("laden", 5, "Planungsdaten vorbereiten".into());
@@ -98,7 +102,10 @@ pub fn diagnose_assignments(
     let mut state = PlanState::new(input)?;
     for assignment in assignments {
         let (Some(e), Some(i)) = (
-            state.employees.iter().position(|employee| employee.id == assignment.employee_id),
+            state
+                .employees
+                .iter()
+                .position(|employee| employee.id == assignment.employee_id),
             state.context.index_of(assignment.date),
         ) else {
             continue;
@@ -114,14 +121,22 @@ pub fn diagnose_assignments(
 // Konstruktion
 // ---------------------------------------------------------------------------
 
-fn construct(state: &mut PlanState, rng: &mut ChaCha8Rng, report: &mut dyn FnMut(&str, u8, String)) {
+fn construct(
+    state: &mut PlanState,
+    rng: &mut ChaCha8Rng,
+    report: &mut dyn FnMut(&str, u8, String),
+) {
     let mut evaluator = Evaluator::new(state);
     let month: Vec<usize> = state.context.month_indices().collect();
     let days = month.len().max(1);
 
     for (position, &i) in month.iter().enumerate() {
         let percent = 10 + (position * 45 / days) as u8;
-        report("konstruktion", percent, format!("Tag {} von {}", position + 1, days));
+        report(
+            "konstruktion",
+            percent,
+            format!("Tag {} von {}", position + 1, days),
+        );
 
         let mut stuck = [false; 4];
         loop {
@@ -136,7 +151,10 @@ fn construct(state: &mut PlanState, rng: &mut ChaCha8Rng, report: &mut dyn FnMut
                     .filter(|&e| state.check_assign(e, i, kind).is_ok())
                     .collect();
                 let scarcity = candidates.len() as f64 / missing as f64;
-                if best_shift.as_ref().is_none_or(|(_, _, best)| scarcity < *best) {
+                if best_shift
+                    .as_ref()
+                    .is_none_or(|(_, _, best)| scarcity < *best)
+                {
                     best_shift = Some((kind, candidates, scarcity));
                 }
             }
@@ -202,8 +220,12 @@ impl Change {
             if state.planned[e] > state.max_new[e] {
                 return false;
             }
-            let indices: Vec<usize> =
-                self.log.iter().filter(|(x, _, _)| *x == e).map(|(_, i, _)| *i).collect();
+            let indices: Vec<usize> = self
+                .log
+                .iter()
+                .filter(|(x, _, _)| *x == e)
+                .map(|(_, i, _)| *i)
+                .collect();
             let lo = *indices.iter().min().unwrap() as isize - 7;
             let hi = *indices.iter().max().unwrap() as isize + 7;
             if !state.range_ok(e, lo, hi) {
@@ -212,7 +234,10 @@ impl Change {
             for &i in &indices {
                 if let Cell::Assigned(kind, _) = state.cells[e][i] {
                     let employee = &state.employees[e];
-                    if !employee.is_plannable() || !employee.allowed.contains(kind) || !state.is_month_index(i) {
+                    if !employee.is_plannable()
+                        || !employee.allowed.contains(kind)
+                        || !state.is_month_index(i)
+                    {
                         return false;
                     }
                 }
@@ -256,7 +281,11 @@ fn improve(
     while iteration < max_iterations {
         if iteration % 500 == 0 {
             let percent = 55 + (iteration as u64 * 40 / max_iterations.max(1) as u64) as u8;
-            report("optimierung", percent, format!("Iteration {iteration} von {max_iterations}"));
+            report(
+                "optimierung",
+                percent,
+                format!("Iteration {iteration} von {max_iterations}"),
+            );
             if started.elapsed() > budget {
                 stopped = true;
                 break;
@@ -332,7 +361,11 @@ fn restore_cells(state: &mut PlanState, cells: Vec<Vec<Cell>>) {
     }
 }
 
-fn random_assigned(state: &PlanState, rng: &mut ChaCha8Rng, month: &[usize]) -> Option<(usize, usize, ShiftKind)> {
+fn random_assigned(
+    state: &PlanState,
+    rng: &mut ChaCha8Rng,
+    month: &[usize],
+) -> Option<(usize, usize, ShiftKind)> {
     for _ in 0..20 {
         let e = rng.random_range(0..state.employees.len());
         let i = month[rng.random_range(0..month.len())];
@@ -349,7 +382,9 @@ fn violated_soft_wishes(state: &PlanState, month: &[usize]) -> Vec<(usize, usize
     let mut cells = Vec::new();
     for e in 0..state.employees.len() {
         for &i in month {
-            if let (Cell::Assigned(kind, Source::Generated), Some(_)) = (&state.cells[e][i], state.soft_wishes[e][i]) {
+            if let (Cell::Assigned(kind, Source::Generated), Some(_)) =
+                (&state.cells[e][i], state.soft_wishes[e][i])
+            {
                 cells.push((e, i, *kind));
             }
         }
@@ -379,7 +414,12 @@ fn wish_move(
     true
 }
 
-fn move_move(state: &mut PlanState, rng: &mut ChaCha8Rng, month: &[usize], change: &mut Change) -> bool {
+fn move_move(
+    state: &mut PlanState,
+    rng: &mut ChaCha8Rng,
+    month: &[usize],
+    change: &mut Change,
+) -> bool {
     let Some((e, i, kind)) = random_assigned(state, rng, month) else {
         return false;
     };
@@ -393,7 +433,12 @@ fn move_move(state: &mut PlanState, rng: &mut ChaCha8Rng, month: &[usize], chang
 }
 
 /// Zwei Mitarbeiter tauschen am selben Tag ihre Schichten (oder Dienst ↔ frei).
-fn swap_move(state: &mut PlanState, rng: &mut ChaCha8Rng, month: &[usize], change: &mut Change) -> bool {
+fn swap_move(
+    state: &mut PlanState,
+    rng: &mut ChaCha8Rng,
+    month: &[usize],
+    change: &mut Change,
+) -> bool {
     let Some((e, i, kind)) = random_assigned(state, rng, month) else {
         return false;
     };
@@ -412,7 +457,12 @@ fn swap_move(state: &mut PlanState, rng: &mut ChaCha8Rng, month: &[usize], chang
 }
 
 /// Zwei Mitarbeiter tauschen ihre Dienste an 2–3 aufeinanderfolgenden Tagen.
-fn block_swap_move(state: &mut PlanState, rng: &mut ChaCha8Rng, month: &[usize], change: &mut Change) -> bool {
+fn block_swap_move(
+    state: &mut PlanState,
+    rng: &mut ChaCha8Rng,
+    month: &[usize],
+    change: &mut Change,
+) -> bool {
     let e = rng.random_range(0..state.employees.len());
     let f = rng.random_range(0..state.employees.len());
     if e == f {
@@ -425,11 +475,18 @@ fn block_swap_move(state: &mut PlanState, rng: &mut ChaCha8Rng, month: &[usize],
     let start = month[rng.random_range(0..=month.len() - length)];
     let range = start..start + length;
 
-    let swappable = |cell: &Cell| matches!(cell, Cell::Empty | Cell::Assigned(_, Source::Generated));
-    if !range.clone().all(|i| swappable(&state.cells[e][i]) && swappable(&state.cells[f][i])) {
+    let swappable =
+        |cell: &Cell| matches!(cell, Cell::Empty | Cell::Assigned(_, Source::Generated));
+    if !range
+        .clone()
+        .all(|i| swappable(&state.cells[e][i]) && swappable(&state.cells[f][i]))
+    {
         return false;
     }
-    if range.clone().all(|i| state.cells[e][i] == state.cells[f][i]) {
+    if range
+        .clone()
+        .all(|i| state.cells[e][i] == state.cells[f][i])
+    {
         return false;
     }
     for i in range {
@@ -450,7 +507,12 @@ fn block_swap_move(state: &mut PlanState, rng: &mut ChaCha8Rng, month: &[usize],
 }
 
 /// Offene Stelle besetzen, ggf. über eine Verdrängungskette der Tiefe 1.
-fn repair_move(state: &mut PlanState, rng: &mut ChaCha8Rng, month: &[usize], change: &mut Change) -> bool {
+fn repair_move(
+    state: &mut PlanState,
+    rng: &mut ChaCha8Rng,
+    month: &[usize],
+    change: &mut Change,
+) -> bool {
     let open: Vec<(usize, ShiftKind)> = month
         .iter()
         .flat_map(|&i| ShiftKind::ALL.iter().map(move |kind| (i, *kind)))
@@ -474,7 +536,10 @@ fn repair_move(state: &mut PlanState, rng: &mut ChaCha8Rng, month: &[usize], cha
     // Verdrängung: f gibt einen nahen eigenen Dienst ab, der neu vergeben wird.
     for &f in &employees {
         let employee = &state.employees[f];
-        if !employee.is_plannable() || !employee.allowed.contains(kind) || state.cells[f][i] != Cell::Empty {
+        if !employee.is_plannable()
+            || !employee.allowed.contains(kind)
+            || state.cells[f][i] != Cell::Empty
+        {
             continue;
         }
         let mut nearby: Vec<usize> = month
@@ -486,12 +551,15 @@ fn repair_move(state: &mut PlanState, rng: &mut ChaCha8Rng, month: &[usize], cha
         nearby.shuffle(rng);
 
         for j in nearby {
-            let Cell::Assigned(released, _) = state.cells[f][j] else { continue };
+            let Cell::Assigned(released, _) = state.cells[f][j] else {
+                continue;
+            };
             change.set(state, f, j, Cell::Empty);
             if state.check_assign(f, i, kind).is_ok() {
                 change.set(state, f, i, Cell::Assigned(kind, Source::Generated));
                 // Freigewordene Stelle neu vergeben, falls möglich.
-                let mut others: Vec<usize> = (0..state.employees.len()).filter(|&g| g != f).collect();
+                let mut others: Vec<usize> =
+                    (0..state.employees.len()).filter(|&g| g != f).collect();
                 others.shuffle(rng);
                 for g in others {
                     if state.check_assign(g, j, released).is_ok() {

@@ -128,7 +128,10 @@ impl ShiftDefinition {
             return Err("Die Schicht benötigt einen Namen.".into());
         }
         if !is_valid_color(&self.color) {
-            return Err(format!("Ungültige Schichtfarbe „{}“ (erwartet #rrggbb).", self.color));
+            return Err(format!(
+                "Ungültige Schichtfarbe „{}“ (erwartet #rrggbb).",
+                self.color
+            ));
         }
         for (label, value) in [("Beginn", self.start_min), ("Ende", self.end_min)] {
             if !(0..MINUTES_PER_DAY).contains(&value) {
@@ -165,7 +168,10 @@ pub struct Position {
 impl Position {
     /// Positionsfarbe hat Vorrang, sonst Schichtfarbe (E5).
     pub fn effective_color<'a>(&'a self, shift: &'a ShiftDefinition) -> &'a str {
-        self.color.as_deref().filter(|color| !color.is_empty()).unwrap_or(&shift.color)
+        self.color
+            .as_deref()
+            .filter(|color| !color.is_empty())
+            .unwrap_or(&shift.color)
     }
 
     pub fn check(&self) -> Result<(), String> {
@@ -174,14 +180,18 @@ impl Position {
             return Err("Die Position benötigt ein Kürzel.".into());
         }
         if code.len() > 12 || code.chars().any(char::is_whitespace) {
-            return Err("Das Kürzel darf höchstens 12 Zeichen und keine Leerzeichen enthalten.".into());
+            return Err(
+                "Das Kürzel darf höchstens 12 Zeichen und keine Leerzeichen enthalten.".into(),
+            );
         }
         if self.shift_id.trim().is_empty() {
             return Err("Die Position muss einer Schicht zugeordnet sein.".into());
         }
         if let Some(color) = &self.color {
             if !color.is_empty() && !is_valid_color(color) {
-                return Err(format!("Ungültige Positionsfarbe „{color}“ (erwartet #rrggbb)."));
+                return Err(format!(
+                    "Ungültige Positionsfarbe „{color}“ (erwartet #rrggbb)."
+                ));
             }
         }
         Ok(())
@@ -245,7 +255,9 @@ impl PlanningCatalog {
     }
 
     pub fn position_by_code(&self, code: &str) -> Option<&Position> {
-        self.positions.iter().find(|position| position.code.eq_ignore_ascii_case(code))
+        self.positions
+            .iter()
+            .find(|position| position.code.eq_ignore_ascii_case(code))
     }
 
     pub fn shift_of(&self, position: &Position) -> Option<&ShiftDefinition> {
@@ -261,8 +273,14 @@ impl PlanningCatalog {
     pub fn ordered_positions(&self) -> Vec<&Position> {
         let mut positions: Vec<&Position> = self.positions.iter().collect();
         positions.sort_by_key(|position| {
-            let shift_order = self.shift_of(position).map_or(i64::MAX, |shift| shift.sort_order);
-            (shift_order, position.sort_order, position.code.to_lowercase())
+            let shift_order = self
+                .shift_of(position)
+                .map_or(i64::MAX, |shift| shift.sort_order);
+            (
+                shift_order,
+                position.sort_order,
+                position.code.to_lowercase(),
+            )
         });
         positions
     }
@@ -285,7 +303,10 @@ impl PlanningCatalog {
 
     /// Tagesbedarf = Summe aller Positionsbedarfe (keine Doppelzählung, E2).
     pub fn daily_demand(&self, date: NaiveDate) -> u32 {
-        self.positions.iter().map(|position| self.demand_on(position, date)).sum()
+        self.positions
+            .iter()
+            .map(|position| self.demand_on(position, date))
+            .sum()
     }
 
     /// Bedarf einer Schicht je Arbeitstag = Summe ihrer aktiven Positionen (E2).
@@ -310,13 +331,19 @@ impl PlanningCatalog {
                 problems.push(format!("Position „{}“: {message}", position.code));
             }
             if self.shift(&position.shift_id).is_none() {
-                problems.push(format!("Position „{}“ verweist auf eine unbekannte Schicht.", position.code));
+                problems.push(format!(
+                    "Position „{}“ verweist auf eine unbekannte Schicht.",
+                    position.code
+                ));
             }
             if self.positions[..index]
                 .iter()
                 .any(|other| other.code.trim().eq_ignore_ascii_case(position.code.trim()))
             {
-                problems.push(format!("Das Kürzel „{}“ ist mehrfach vergeben.", position.code));
+                problems.push(format!(
+                    "Das Kürzel „{}“ ist mehrfach vergeben.",
+                    position.code
+                ));
             }
         }
         problems
@@ -410,7 +437,10 @@ mod tests {
         assert!(Workdays::MONDAY_TO_FRIDAY.contains(Weekday::Fri));
         assert!(!Workdays::MONDAY_TO_FRIDAY.contains(Weekday::Sat));
         assert!(!Workdays::MONDAY_TO_FRIDAY.contains(Weekday::Sun));
-        assert_eq!(Workdays::of(&[Weekday::Mon, Weekday::Wed]).label(), "Mo, Mi");
+        assert_eq!(
+            Workdays::of(&[Weekday::Mon, Weekday::Wed]).label(),
+            "Mo, Mi"
+        );
         assert_eq!(Workdays::MONDAY_TO_FRIDAY.label(), "Mo–Fr");
         assert_eq!(Workdays::ALL.label(), "Mo–So");
     }
@@ -484,7 +514,11 @@ mod tests {
     #[test]
     fn ordering_and_snapshot() {
         let catalog = catalog();
-        let codes: Vec<&str> = catalog.ordered_positions().iter().map(|p| p.code.as_str()).collect();
+        let codes: Vec<&str> = catalog
+            .ordered_positions()
+            .iter()
+            .map(|p| p.code.as_str())
+            .collect();
         assert_eq!(codes, vec!["A1", "A2", "N1", "N2", "W1"]);
         let night = catalog.position_by_code("N2").unwrap();
         let snapshot = PositionSnapshot::of(night, catalog.shift_of(night).unwrap());

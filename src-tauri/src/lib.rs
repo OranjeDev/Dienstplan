@@ -13,8 +13,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            database::initialize_database(&app.handle())
-                .map_err(|error| Box::<dyn std::error::Error>::from(error))?;
+            database::initialize_database(app.handle())
+                .map_err(Box::<dyn std::error::Error>::from)?;
 
             Ok(())
         })

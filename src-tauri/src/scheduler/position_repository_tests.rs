@@ -14,11 +14,19 @@ use rusqlite::{params, Connection};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn database(name: &str) -> Connection {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("dienstplan-position-repo-{name}-{}-{nanos}", std::process::id()));
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!(
+        "dienstplan-position-repo-{name}-{}-{nanos}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let mut connection = Connection::open(dir.join("test.db")).unwrap();
-    connection.pragma_update(None, "foreign_keys", "ON").unwrap();
+    connection
+        .pragma_update(None, "foreign_keys", "ON")
+        .unwrap();
     create_schema(&connection).unwrap();
     run_migrations(&mut connection, &dir.join("backups")).unwrap();
     for n in 1..=16 {
@@ -34,13 +42,23 @@ fn database(name: &str) -> Connection {
 }
 
 fn position_id(connection: &Connection, code: &str) -> String {
-    connection.query_row("SELECT id FROM positions WHERE code = ?1", params![code], |row| row.get(0)).unwrap()
+    connection
+        .query_row(
+            "SELECT id FROM positions WHERE code = ?1",
+            params![code],
+            |row| row.get(0),
+        )
+        .unwrap()
 }
 
 fn permit(connection: &Connection, employee: &str, code: &str) {
     catalog_repo::set_permission(
         connection,
-        &PositionPermission { employee_id: employee.into(), position_id: position_id(connection, code), allowed: true },
+        &PositionPermission {
+            employee_id: employee.into(),
+            position_id: position_id(connection, code),
+            allowed: true,
+        },
     )
     .unwrap();
 }
@@ -48,7 +66,8 @@ fn permit(connection: &Connection, employee: &str, code: &str) {
 /// Legt einen Modell-2-Entwurf für 12/2026 mit den angegebenen Diensten an.
 fn insert_position_draft(connection: &Connection, id: &str, assignments: &[(&str, &str, &str)]) {
     let context = MonthContext::new(2026, 12).unwrap();
-    let fingerprint = fingerprint_for_model(connection, &context, PLANNING_MODEL_POSITIONS).unwrap();
+    let fingerprint =
+        fingerprint_for_model(connection, &context, PLANNING_MODEL_POSITIONS).unwrap();
     connection
         .execute(
             "INSERT INTO schedule_drafts (id, plan_year, plan_month, generator_version, seed, config_json, \
@@ -58,7 +77,11 @@ fn insert_position_draft(connection: &Connection, id: &str, assignments: &[(&str
         .unwrap();
     for (index, (employee, date, code)) in assignments.iter().enumerate() {
         let position: Option<String> = connection
-            .query_row("SELECT id FROM positions WHERE code = ?1", params![code], |row| row.get(0))
+            .query_row(
+                "SELECT id FROM positions WHERE code = ?1",
+                params![code],
+                |row| row.get(0),
+            )
             .ok();
         connection
             .execute(
@@ -71,30 +94,48 @@ fn insert_position_draft(connection: &Connection, id: &str, assignments: &[(&str
 }
 
 fn shifts_count(connection: &Connection) -> i64 {
-    connection.query_row("SELECT COUNT(*) FROM shifts", [], |row| row.get(0)).unwrap()
+    connection
+        .query_row("SELECT COUNT(*) FROM shifts", [], |row| row.get(0))
+        .unwrap()
 }
 
 #[test]
 fn position_draft_is_validated_with_position_rules() {
     let connection = database("validate");
     permit(&connection, "e01", "LF");
-    insert_position_draft(&connection, "p", &[("e01", "2026-12-07", "LF"), ("e02", "2026-12-07", "LS")]);
+    insert_position_draft(
+        &connection,
+        "p",
+        &[("e01", "2026-12-07", "LF"), ("e02", "2026-12-07", "LS")],
+    );
 
     let detail = get_draft(&connection, "p").unwrap();
     assert_eq!(detail.draft.planning_model, PLANNING_MODEL_POSITIONS);
-    assert!(detail.assignments.is_empty(), "keine Schichttyp-Zuweisungen");
+    assert!(
+        detail.assignments.is_empty(),
+        "keine Schichttyp-Zuweisungen"
+    );
     assert_eq!(detail.position_assignments.len(), 2);
     let report = detail.report.position.expect("positionsbasierter Bericht");
-    assert!(report.conflicts.iter().any(|c| c.code == ConflictCode::PositionNotPermitted
-        && c.employee_id.as_deref() == Some("e02")));
+    assert!(report
+        .conflicts
+        .iter()
+        .any(|c| c.code == ConflictCode::PositionNotPermitted
+            && c.employee_id.as_deref() == Some("e02")));
     assert_eq!(detail.report.plan.status, PlanStatus::Invalid);
     // Dezember 2026: 8 Positionen × 31 + IK3 an 23 Werktagen.
     assert_eq!(report.summary.required_slots, 8 * 31 + 23);
 
     // Bearbeiten über die alte Schichttyp-Funktion ist für Modell 2 gesperrt.
-    assert!(update_draft_assignment(&connection, "p", "e01", chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap(), None)
-        .unwrap_err()
-        .contains("Schritt 7"));
+    assert!(update_draft_assignment(
+        &connection,
+        "p",
+        "e01",
+        chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap(),
+        None
+    )
+    .unwrap_err()
+    .contains("Schritt 7"));
 }
 
 #[test]
@@ -107,7 +148,10 @@ fn catalog_permission_and_employee_changes_make_position_drafts_stale() {
     // Berechtigungsänderung.
     permit(&connection, "e05", "IK3");
     assert!(get_draft(&connection, "p").unwrap().draft.is_stale);
-    assert_eq!(apply_draft(&mut connection, "p", true).unwrap().outcome, ApplyOutcome::Stale);
+    assert_eq!(
+        apply_draft(&mut connection, "p", true).unwrap().outcome,
+        ApplyOutcome::Stale
+    );
 
     // „Erneut prüfen“ → aktuell.
     let rechecked = revalidate_draft(&mut connection, "p").unwrap();
@@ -115,12 +159,21 @@ fn catalog_permission_and_employee_changes_make_position_drafts_stale() {
     assert!(rechecked.report.position.is_some());
 
     // Mitarbeiteränderung (Wochenstunden).
-    connection.execute("UPDATE employees SET weekly_hours = 30 WHERE id = 'e03'", []).unwrap();
+    connection
+        .execute(
+            "UPDATE employees SET weekly_hours = 30 WHERE id = 'e03'",
+            [],
+        )
+        .unwrap();
     assert!(get_draft(&connection, "p").unwrap().draft.is_stale);
     revalidate_draft(&mut connection, "p").unwrap();
 
     // Katalogänderung (Schichtzeit).
-    let mut night = catalog_repo::load_shifts(&connection).unwrap().into_iter().find(|s| s.name == "Nacht").unwrap();
+    let mut night = catalog_repo::load_shifts(&connection)
+        .unwrap()
+        .into_iter()
+        .find(|s| s.name == "Nacht")
+        .unwrap();
     night.end_min = 7 * 60;
     catalog_repo::update_shift(&connection, night).unwrap();
     assert!(get_draft(&connection, "p").unwrap().draft.is_stale);
@@ -130,7 +183,10 @@ fn catalog_permission_and_employee_changes_make_position_drafts_stale() {
 fn transitional_draft_fingerprint_is_unchanged_by_permissions() {
     let mut connection = database("model3");
     let transitional = generate_draft(&mut connection, 2026, 12, 9, &mut |_| {}).unwrap();
-    assert_eq!(transitional.draft.planning_model, PLANNING_MODEL_TRANSITIONAL);
+    assert_eq!(
+        transitional.draft.planning_model,
+        PLANNING_MODEL_TRANSITIONAL
+    );
     let context = MonthContext::new(2026, 12).unwrap();
     assert_eq!(
         fingerprint_for_model(&connection, &context, PLANNING_MODEL_TRANSITIONAL).unwrap(),
@@ -140,7 +196,12 @@ fn transitional_draft_fingerprint_is_unchanged_by_permissions() {
 
     // Berechtigungen und Wochenstunden ändern → Modell-3-Entwurf bleibt aktuell.
     permit(&connection, "e01", "LF");
-    connection.execute("UPDATE employees SET weekly_hours = 39 WHERE id = 'e02'", []).unwrap();
+    connection
+        .execute(
+            "UPDATE employees SET weekly_hours = 39 WHERE id = 'e02'",
+            [],
+        )
+        .unwrap();
     let reopened = get_draft(&connection, &transitional.draft.id).unwrap();
     assert!(!reopened.draft.is_stale);
     assert!(reopened.report.position.is_none());
@@ -161,7 +222,9 @@ fn invalid_and_incomplete_position_drafts_are_handled_on_apply() {
     let result = apply_draft(&mut connection, "invalid", true).unwrap();
     assert_eq!(result.outcome, ApplyOutcome::Invalid);
     assert_eq!(shifts_count(&connection), before);
-    connection.execute("DELETE FROM schedule_drafts WHERE id = 'invalid'", []).unwrap();
+    connection
+        .execute("DELETE FROM schedule_drafts WHERE id = 'invalid'", [])
+        .unwrap();
 
     // Unvollständig: gültige Einzeldienste.
     permit(&connection, "e01", "LF");
@@ -171,7 +234,11 @@ fn invalid_and_incomplete_position_drafts_are_handled_on_apply() {
     insert_position_draft(
         &connection,
         "incomplete",
-        &[("e01", "2026-12-07", "LF"), ("e02", "2026-12-07", "IK3"), ("e03", "2026-12-08", "LN")],
+        &[
+            ("e01", "2026-12-07", "LF"),
+            ("e02", "2026-12-07", "IK3"),
+            ("e03", "2026-12-08", "LN"),
+        ],
     );
     let result = apply_draft(&mut connection, "incomplete", false).unwrap();
     assert_eq!(result.outcome, ApplyOutcome::IncompleteNotAcknowledged);
@@ -220,11 +287,18 @@ fn manipulated_position_draft_rows_are_rejected() {
         .unwrap();
     let report = validate_draft(&connection, "m").unwrap();
     let position = report.position.unwrap();
-    let unknown = position.conflicts.iter().filter(|c| c.code == ConflictCode::UnknownPosition && c.severity == Severity::Error).count();
+    let unknown = position
+        .conflicts
+        .iter()
+        .filter(|c| c.code == ConflictCode::UnknownPosition && c.severity == Severity::Error)
+        .count();
     assert_eq!(unknown, 2);
     let before = shifts_count(&connection);
     revalidate_draft(&mut connection, "m").unwrap();
-    assert_eq!(apply_draft(&mut connection, "m", true).unwrap().outcome, ApplyOutcome::Invalid);
+    assert_eq!(
+        apply_draft(&mut connection, "m", true).unwrap().outcome,
+        ApplyOutcome::Invalid
+    );
     assert_eq!(shifts_count(&connection), before);
 }
 
@@ -246,11 +320,27 @@ fn legacy_production_entries_are_flagged_in_position_drafts() {
         )
         .unwrap();
     insert_position_draft(&connection, "p", &[]);
-    let report = get_draft(&connection, "p").unwrap().report.position.unwrap();
-    let legacy = report.conflicts.iter().filter(|c| c.code == ConflictCode::LegacyEntryWithoutPosition).count();
+    let report = get_draft(&connection, "p")
+        .unwrap()
+        .report
+        .position
+        .unwrap();
+    let legacy = report
+        .conflicts
+        .iter()
+        .filter(|c| c.code == ConflictCode::LegacyEntryWithoutPosition)
+        .count();
     assert_eq!(legacy, 2);
-    let lf = report.coverage.iter().find(|c| c.date.to_string() == "2026-12-07" && c.code == "LF").unwrap();
+    let lf = report
+        .coverage
+        .iter()
+        .find(|c| c.date.to_string() == "2026-12-07" && c.code == "LF")
+        .unwrap();
     assert_eq!(lf.assigned, 0, "Altdienst zählt nicht zur Position");
-    let e05 = report.employees.iter().find(|s| s.employee_id == "e05").unwrap();
+    let e05 = report
+        .employees
+        .iter()
+        .find(|s| s.employee_id == "e05")
+        .unwrap();
     assert_eq!(e05.target.fixed_work_h, 8.0, "Zeiten des alten Schichttyps");
 }
