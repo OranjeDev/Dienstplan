@@ -120,3 +120,75 @@ export type PositionInput = {
   active: boolean
   sortOrder: number
 }
+
+// ---------------------------------------------------------------------------
+// Einsatzberechtigungen und Matrix (Phase 6, Schritt 4)
+// ---------------------------------------------------------------------------
+
+export type MatrixEmployee = {
+  id: string
+  name: string
+  active: boolean
+  excluded: boolean
+  /** Altes Schichtprofil – nur Anzeige, ohne Einfluss auf Positionsberechtigungen */
+  shiftProfile: string
+}
+
+export type MatrixPosition = {
+  id: string
+  code: string
+  name: string
+  shiftId: string
+  shiftName: string
+  shiftColor: string
+  effectiveColor: string
+  /** Position und Schicht aktiv – nur dann darf neu freigegeben werden */
+  assignable: boolean
+}
+
+export type EmployeePermissionSummary = {
+  employeeId: string
+  /** Anzahl gültiger Berechtigungen (nur aktive Positionen) */
+  count: number
+  codes: string[]
+}
+
+export type PermissionMatrix = {
+  employees: MatrixEmployee[]
+  positions: MatrixPosition[]
+  /** Nur „Ja“-Einträge; fehlende Kombination = „Nein“ */
+  allowed: PositionPermission[]
+  summaries: EmployeePermissionSummary[]
+}
+
+/** Gruppiert Spalten nach Schicht (Reihenfolge wie geliefert). */
+export function groupPositionsByShift(positions: MatrixPosition[]) {
+  const groups: { shiftId: string; shiftName: string; shiftColor: string; positions: MatrixPosition[] }[] = []
+  for (const position of positions) {
+    let group = groups.find((item) => item.shiftId === position.shiftId)
+    if (!group) {
+      group = { shiftId: position.shiftId, shiftName: position.shiftName, shiftColor: position.shiftColor, positions: [] }
+      groups.push(group)
+    }
+    group.positions.push(position)
+  }
+  return groups
+}
+
+export function isAllowed(matrix: PermissionMatrix, employeeId: string, positionId: string) {
+  return matrix.allowed.some((item) => item.employeeId === employeeId && item.positionId === positionId)
+}
+
+/**
+ * Sichtbare Spalten: aktive Positionen sowie inaktive Positionen, für die
+ * noch Berechtigungen gespeichert sind (gekennzeichnet).
+ */
+export function visiblePositions(matrix: PermissionMatrix, employeeId?: string) {
+  return matrix.positions.filter(
+    (position) =>
+      position.assignable ||
+      matrix.allowed.some(
+        (item) => item.positionId === position.id && (employeeId === undefined || item.employeeId === employeeId),
+      ),
+  )
+}

@@ -1,0 +1,326 @@
+/* =========================================================
+   DIENSTPLAN – EINSATZBERECHTIGUNGEN
+   Matrix und Abschnitt im Mitarbeiterformular.
+   ========================================================= */
+
+.perm-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.perm-page .employee-page-header {
+  margin-bottom: 2px;
+}
+
+.perm-page .eyebrow {
+  color: #a66c0b;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.perm-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.perm-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #4f4941;
+  font-size: 12px;
+}
+
+.perm-filter input {
+  accent-color: #d89b27;
+}
+
+.perm-status {
+  color: #6e675f;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.perm-status.saving {
+  color: #a66c0b;
+}
+
+.perm-status.saved {
+  color: #4f7647;
+}
+
+.perm-status.error {
+  color: #b24b42;
+}
+
+.perm-card {
+  border: 1px solid #d6d0c5;
+  border-radius: 9px;
+  background: #faf8f3;
+  box-shadow: 0 3px 12px rgba(54, 48, 39, 0.06);
+  overflow: hidden;
+}
+
+.perm-scroll {
+  overflow: auto;
+  max-height: calc(100vh - 230px);
+}
+
+.perm-matrix {
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 100%;
+  font-size: 12px;
+}
+
+.perm-matrix th,
+.perm-matrix td {
+  border-bottom: 1px solid #e5e0d8;
+  border-right: 1px solid #efeae2;
+  text-align: center;
+}
+
+.perm-matrix thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #f5f2eb;
+  color: #403a33;
+}
+
+.perm-matrix thead tr:nth-child(2) th {
+  top: 33px;
+}
+
+.perm-group-head {
+  height: 33px;
+  padding: 0 8px;
+  border-bottom: 3px solid #d6d0c5 !important;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.perm-code-head {
+  min-width: 62px;
+  padding: 6px 4px;
+  vertical-align: middle;
+}
+
+.perm-matrix .group-start {
+  border-left: 2px solid #d6d0c5;
+}
+
+.perm-total-head {
+  min-width: 70px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.perm-sticky {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #f8f5ee;
+  text-align: left !important;
+}
+
+.perm-matrix thead .perm-corner {
+  z-index: 3;
+  min-width: 210px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.perm-employee {
+  padding: 6px 12px;
+  border-right: 1px solid #d8d2c8 !important;
+}
+
+.perm-employee strong {
+  display: block;
+  color: #39342e;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.perm-employee small {
+  color: #8a8278;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.perm-matrix tbody tr:hover td,
+.perm-matrix tbody tr:hover .perm-employee {
+  filter: brightness(0.98);
+}
+
+.perm-matrix tbody tr.inactive .perm-employee strong,
+.perm-matrix tbody tr.inactive td {
+  opacity: 0.6;
+}
+
+.perm-cell {
+  width: 100%;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #b8b0a4;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.perm-cell.yes {
+  color: #2f6b3a;
+  background: rgba(130, 190, 140, 0.35);
+}
+
+.perm-cell:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 2px #e9a11c;
+}
+
+.perm-cell:focus-visible {
+  outline: 2px solid #4a91ed;
+  outline-offset: -2px;
+}
+
+.perm-cell:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.perm-total {
+  padding: 0 8px;
+  background: #f8f5ee;
+  color: #403a33;
+  font-weight: 800;
+}
+
+.perm-code {
+  display: inline-flex;
+  justify-content: center;
+  min-width: 40px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  color: #302c27;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.perm-inactive {
+  display: block;
+  margin-top: 2px;
+  color: #b24b42;
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+/* ---------- Abschnitt im Mitarbeiterformular ---------- */
+
+.perm-section {
+  margin: 2px 0 14px;
+  padding: 11px;
+  border: 1px solid #e0d9cf;
+  border-radius: 7px;
+  background: #f4f1ea;
+  color: #5d564e;
+  font-size: 11px;
+}
+
+.perm-section.perm-error {
+  color: #b24b42;
+}
+
+.perm-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.perm-count {
+  color: #4f7647;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.perm-hint {
+  display: block;
+  margin-bottom: 8px;
+  color: #8a8278;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.perm-group {
+  margin-top: 8px;
+  padding-left: 8px;
+  border-left: 4px solid #d6d0c5;
+}
+
+.perm-group-name {
+  margin-bottom: 2px;
+  color: #625b52;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.perm-row span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.perm-row.inactive {
+  opacity: 0.7;
+}
+
+.perm-name {
+  color: #8a8278;
+  font-size: 10px;
+}
+
+.perm-toggle {
+  gap: 8px !important;
+}
+
+.perm-yes {
+  color: #2f6b3a;
+  font-weight: 800;
+}
+
+.perm-no {
+  color: #8a8278;
+}
+
+.perm-section .perm-status {
+  display: block;
+  margin-top: 8px;
+  font-size: 10px;
+}
+
+.employee-perm-count {
+  display: inline-flex;
+  min-width: 22px;
+  justify-content: center;
+  padding: 2px 6px;
+  border-radius: 9px;
+  background: #e7e2da;
+  color: #625b52;
+  font-weight: 800;
+}
+
+.employee-perm-count.has {
+  background: #d9ead4;
+  color: #4f7647;
+}

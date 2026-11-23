@@ -9,6 +9,7 @@ import FreeRequests, {
 } from "./components/FreeRequests"
 import ScheduleGenerator from "./components/ScheduleGenerator"
 import ShiftPositionManagement from "./components/ShiftPositionManagement"
+import PermissionMatrixView from "./components/PermissionMatrixView"
 import {
   SHIFT_COLORS,
   SHIFT_DEMAND,
@@ -29,7 +30,7 @@ type Shift = {
 
 const WORKTIME_WARNING_RATIO = 0.9
 
-type View = "schedule" | "employees" | "requests" | "generator" | "catalog"
+type View = "schedule" | "employees" | "requests" | "generator" | "catalog" | "permissions"
 
 function App() {
   const [view, setView] = useState<View>("schedule")
@@ -427,8 +428,13 @@ function App() {
         onUpdate={updateEmployee}
         onDelete={deleteEmployee}
         onBack={() => setView("schedule")}
+        onOpenMatrix={() => setView("permissions")}
       />
     )
+  }
+
+  if (view === "permissions") {
+    return <PermissionMatrixView onBack={() => setView("employees")} />
   }
 
   if (view === "catalog") {
@@ -509,6 +515,14 @@ function App() {
           >
             <span className="nav-icon">◧</span>
             Schichten &amp; Positionen
+          </button>
+
+          <button
+            className={`nav-button ${isActive("permissions") ? "active" : ""}`}
+            onClick={() => setView("permissions")}
+          >
+            <span className="nav-icon">▦</span>
+            Berechtigungsmatrix
           </button>
         </nav>
 

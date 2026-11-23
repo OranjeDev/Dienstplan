@@ -1,5 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "./EmployeeManagement.css";
+import "./PermissionMatrixView.css";
+import EmployeePermissions from "./permissions/EmployeePermissions";
+import { usePermissionMatrix } from "./permissions/usePermissionMatrix";
 
 export type ShiftProfile =
   | "Alle Dienste"
@@ -47,6 +50,8 @@ type Props = {
   onUpdate: (employee: Employee) => void;
   onDelete: (id: string) => void;
   onBack: () => void;
+  /** Öffnet die zentrale Berechtigungsmatrix. */
+  onOpenMatrix?: () => void;
 };
 
 const profiles: ShiftProfile[] = [
@@ -93,10 +98,21 @@ function EmployeeManagement({
   onUpdate,
   onDelete,
   onBack,
+  onOpenMatrix,
 }: Props) {
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Employee | null>(null);
   const [form, setForm] = useState(emptyForm);
+  const permissions = usePermissionMatrix();
+  const { reload: reloadPermissions } = permissions;
+
+  // Mitarbeiter angelegt oder gelöscht → Übersicht der Berechtigungen neu laden.
+  useEffect(() => {
+    void reloadPermissions();
+  }, [employees.length, reloadPermissions]);
+
+  const permissionSummary = (employeeId: string) =>
+    permissions.matrix?.summaries.find((summary) => summary.employeeId === employeeId);
 
   const filteredEmployees = employees.filter((employee) => {
     const value = `${employee.firstName} ${employee.lastName} ${employee.personnelNumber}`.toLowerCase();
@@ -185,6 +201,11 @@ function EmployeeManagement({
           <button className="secondary-button" onClick={onBack}>
             ← Dienstplan
           </button>
+          {onOpenMatrix && (
+            <button className="secondary-button" onClick={onOpenMatrix}>
+              Berechtigungsmatrix
+            </button>
+          )}
           <button className="primary-button" onClick={openNew}>
             ＋ Mitarbeiter
           </button>
@@ -230,6 +251,7 @@ function EmployeeManagement({
                 <span>Name</span>
                 <span>Personal-Nr.</span>
                 <span>Dienstprofil</span>
+                <span title="Anzahl der Einsatzberechtigungen auf aktiven Positionen">Positionen</span>
                 <span>Stunden</span>
                 <span>Status</span>
                 <span />
@@ -252,6 +274,24 @@ function EmployeeManagement({
 
                   <span>{employee.personnelNumber || "—"}</span>
                   <span>{employee.shiftProfile}</span>
+                  <span>
+                    {(() => {
+                      const summary = permissionSummary(employee.id);
+                      const count = summary?.count ?? 0;
+                      return (
+                        <span
+                          className={`employee-perm-count ${count > 0 ? "has" : ""}`}
+                          title={
+                            summary && summary.codes.length > 0
+                              ? `Berechtigt: ${summary.codes.join(", ")}`
+                              : "Keine Einsatzberechtigung"
+                          }
+                        >
+                          {permissions.matrix ? count : "…"}
+                        </span>
+                      );
+                    })()}
+                  </span>
                   <span>{employee.weeklyHours} h</span>
                   <span>
                     <span
@@ -474,6 +514,26 @@ function EmployeeManagement({
                   }
                 />
               </label>
+            </div>
+          )}
+
+          {editing ? (
+            <EmployeePermissions
+              employeeId={editing.id}
+              matrix={permissions.matrix}
+              loadError={permissions.loadError}
+              saveState={permissions.saveState}
+              isPending={permissions.isPending}
+              onToggle={(employeeId, positionId, allowed) =>
+                void permissions.toggle(employeeId, positionId, allowed)
+              }
+            />
+          ) : (
+            <div className="perm-section">
+              <div className="field-title">Einsatzberechtigungen</div>
+              <small className="perm-hint">
+                Nach dem Anlegen festlegbar. Neue Mitarbeiter haben zunächst keine Berechtigung (alle Positionen „Nein“).
+              </small>
             </div>
           )}
 

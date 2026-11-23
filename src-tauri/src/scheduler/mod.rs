@@ -14,6 +14,7 @@
 //! - [`catalog_repository`] SQLite: Schichten, Positionen, Einsatzberechtigungen
 //! - [`commands`]    Tauri-Kommandos (Generator)
 //! - [`catalog_commands`] Tauri-Kommandos (Schicht- und Positionsverwaltung)
+//! - [`permission_commands`] Tauri-Kommandos (Einsatzberechtigungen, Matrix)
 //!
 //! Die Planungsmodule (`model` bis `validate`) enthalten keine Tauri- oder
 //! SQLite-Abhängigkeiten und sind vollständig per `cargo test` prüfbar.
@@ -30,6 +31,7 @@ pub mod commands;
 pub mod feasibility;
 pub mod generator;
 pub mod model;
+pub mod permission_commands;
 pub mod repository;
 pub mod rules;
 pub mod scoring;
@@ -42,6 +44,8 @@ mod repository_tests;
 mod catalog_repository_tests;
 #[cfg(test)]
 mod transitional_tests;
+#[cfg(test)]
+mod permission_tests;
 #[cfg(test)]
 mod tests;
 

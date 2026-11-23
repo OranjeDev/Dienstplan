@@ -542,3 +542,125 @@ pub fn set_permissions(connection: &mut Connection, permissions: &[PositionPermi
         .map_err(db_error("Berechtigungen konnten nicht gespeichert werden"))?;
     Ok(permissions.len())
 }
+
+// ---------------------------------------------------------------------------
+// Berechtigungsmatrix und Übersicht (Phase 6, Schritt 4)
+// ---------------------------------------------------------------------------
+
+/// Mitarbeiter in der Berechtigungsmatrix. Das alte Schichtprofil wird nur
+/// angezeigt; es hat keinen Einfluss auf die Positionsberechtigung (E6).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MatrixEmployee {
+    pub id: String,
+    pub name: String,
+    pub active: bool,
+    pub excluded: bool,
+    pub shift_profile: String,
+}
+
+/// Spalte der Matrix (alle Positionen; die Oberfläche blendet inaktive
+/// Positionen nur ein, wenn dafür noch Berechtigungen gespeichert sind).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MatrixPosition {
+    pub id: String,
+    pub code: String,
+    pub name: String,
+    pub shift_id: String,
+    pub shift_name: String,
+    pub shift_color: String,
+    pub effective_color: String,
+    /// Position und Schicht aktiv – nur dann darf neu freigegeben werden.
+    pub assignable: bool,
+}
+
+/// Anzahl und Kürzel der gültigen Berechtigungen eines Mitarbeiters
+/// (nur Positionen, die aktiv und damit planbar sind).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmployeePermissionSummary {
+    pub employee_id: String,
+    pub count: u32,
+    pub codes: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionMatrix {
+    pub employees: Vec<MatrixEmployee>,
+    pub positions: Vec<MatrixPosition>,
+    /// Nur Einträge mit „Ja“; fehlende Kombination = „Nein“.
+    pub allowed: Vec<PositionPermission>,
+    pub summaries: Vec<EmployeePermissionSummary>,
+}
+
+/// Liest die vollständige Berechtigungsmatrix (nur lesend).
+pub fn permission_matrix(connection: &Connection) -> Result<PermissionMatrix, String> {
+    let catalog = load_catalog(connection)?;
+
+    let mut statement = connection
+        .prepare(
+            r#"
+            SELECT id, TRIM(first_name || ' ' || last_name), active, exclude_from_auto_planning, shift_profile
+            FROM employees
+            ORDER BY active DESC, last_name COLLATE NOCASE, first_name COLLATE NOCASE
+            "#,
+        )
+        .map_err(db_error("Mitarbeiter konnten nicht geladen werden"))?;
+    let employees = statement
+        .query_map([], |row| {
+            Ok(MatrixEmployee {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                active: row.get(2)?,
+                excluded: row.get(3)?,
+                shift_profile: row.get(4)?,
+            })
+        })
+        .map_err(db_error("Mitarbeiter konnten nicht geladen werden"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(db_error("Mitarbeiter konnten nicht verarbeitet werden"))?;
+
+    let positions: Vec<MatrixPosition> = catalog
+        .ordered_positions()
+        .into_iter()
+        .filter_map(|position| {
+            let shift = catalog.shift_of(position)?;
+            Some(MatrixPosition {
+                id: position.id.clone(),
+                code: position.code.clone(),
+                name: position.name.clone(),
+                shift_id: shift.id.clone(),
+                shift_name: shift.name.clone(),
+                shift_color: shift.color.clone(),
+                effective_color: position.effective_color(shift).to_string(),
+                assignable: catalog.is_plannable(position),
+            })
+        })
+        .collect();
+
+    let allowed: Vec<PositionPermission> = load_permissions(connection)?
+        .into_iter()
+        .filter(|permission| permission.allowed)
+        .collect();
+
+    let summaries = employees
+        .iter()
+        .map(|employee| {
+            let codes: Vec<String> = positions
+                .iter()
+                .filter(|position| position.assignable)
+                .filter(|position| {
+                    allowed
+                        .iter()
+                        .any(|permission| permission.employee_id == employee.id && permission.position_id == position.id)
+                })
+                .map(|position| position.code.clone())
+                .collect();
+            EmployeePermissionSummary { employee_id: employee.id.clone(), count: codes.len() as u32, codes }
+        })
+        .collect();
+
+    Ok(PermissionMatrix { employees, positions, allowed, summaries })
+}

@@ -50,7 +50,10 @@ pub fn run() {
             scheduler::catalog_commands::create_position_command,
             scheduler::catalog_commands::update_position_command,
             scheduler::catalog_commands::set_position_active_command,
-            scheduler::catalog_commands::delete_position_command
+            scheduler::catalog_commands::delete_position_command,
+            scheduler::permission_commands::get_permission_matrix_command,
+            scheduler::permission_commands::set_position_permission_command,
+            scheduler::permission_commands::set_position_permissions_command
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

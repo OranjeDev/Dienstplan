@@ -479,7 +479,7 @@ Tagesbedarf: Mo–Fr 9, Sa/So 8. Planungseinheit: Kalendertag × Position.
 | 1 | Datenmodell und Typen (`scheduler/catalog.rs`, `src/types/catalog.ts`), Sperre der Generierung während der Umstellung | erledigt |
 | 2 | Migration v2 und Repository | erledigt |
 | 3 | Schicht- und Positionsverwaltung | erledigt |
-| 4 | Mitarbeiterberechtigungen und Berechtigungsmatrix | offen |
+| 4 | Mitarbeiterberechtigungen und Berechtigungsmatrix | erledigt |
 | 5 | Positionsbasierte unabhängige Validierung | offen |
 | 6 | Positionsbasierter Generator (hebt die Sperre auf) | offen |
 | 7 | Dienstplan- und Generatoroberfläche inkl. Palme | offen |
@@ -595,3 +595,75 @@ Repository-Funktionen aus Schritt 2 über die Kommandos in
 - Keine fest hinterlegten Schicht- oder Positionsfarben; alle Farben kommen
   aus der Datenbank. Keine Begrenzung der Anzahl von Schichten/Positionen.
 - Der Übergangsgenerator (Modell 3) ist von Katalogänderungen unabhängig.
+
+### Einsatzberechtigungen und Berechtigungsmatrix (Schritt 4)
+
+Grundlage sind die Tabelle `employee_position_permissions` und die
+Berechtigungsfunktionen aus Schritt 2 (`set_permission`, `set_permissions`,
+`load_permissions`). Neu ist nur die Lesefunktion `permission_matrix` und
+die Kommandos in `scheduler/permission_commands.rs`.
+
+- **Mitarbeiterprofil:** Abschnitt „Einsatzberechtigungen“ im Formular
+  bestehender Mitarbeiter. Positionen dynamisch aus der Datenbank, nach
+  Schicht gruppiert, je Position Ja/Nein. Jede Änderung wird sofort in SQLite
+  gespeichert; der Speicherstatus wird angezeigt. Für neu anzulegende
+  Mitarbeiter erscheint ein Hinweis (zunächst alle „Nein“).
+- **Mitarbeiterliste:** Spalte „Positionen“ mit der Anzahl gültiger
+  Berechtigungen (nur aktive Positionen); Tooltip mit den Kürzeln.
+- **Berechtigungsmatrix** (eigener Menüpunkt und Button in der
+  Mitarbeiterverwaltung): Zeilen = Mitarbeiter, Spalten = Positionen, nach
+  Schicht gruppiert und dezent in der Schichtfarbe hinterlegt. Fixierte
+  Mitarbeiterspalte und Kopfzeilen, horizontales Scrollen bei vielen
+  Positionen, Klick auf eine Zelle schaltet Ja/Nein und speichert sofort,
+  Spalte „Freigaben“ je Mitarbeiter, Speicherstatus, Filter für inaktive
+  Mitarbeiter. Inaktive Mitarbeiter und Positionen werden gekennzeichnet.
+- **Keine** Sammelfreigabe (ganze Zeile/Spalte/alle) – jede Berechtigung wird
+  einzeln gesetzt.
+- Inaktive Positionen erscheinen nur, solange für sie noch Berechtigungen
+  gespeichert sind; sie können nicht neu freigegeben, aber auf „Nein“ gesetzt
+  werden.
+- Keine Ableitung aus alten Profilen; nicht gespeicherte Kombinationen gelten
+  als „Nein“. Die alten Profile bleiben gespeichert und sichtbar, ohne Einfluss
+  auf die Positionsberechtigung (E6).
+- Der Übergangsgenerator (Modell 3) ignoriert Positionsberechtigungen und plant
+  weiterhin nach den alten Profilen.
+
+## 17. Verbindliche Designvorgabe für den positionsbasierten Dienstplan (Schritt 7)
+
+Visuelle Referenz ist die vom Auftraggeber bereitgestellte Kalenderansicht.
+Diese Vorgabe wird in Schritt 7 umgesetzt; bis dahin bleibt die normale
+Dienstplanansicht unverändert.
+
+### Kalenderkopf
+
+- Kalendertage horizontal.
+- Wochentag oberhalb der Datumsangabe.
+- Datumsangaben vertikal gedreht (wie in der Referenz).
+- Farbliche Hervorhebung des Kopfes: **Sonntag rot**, **Samstag gelb**,
+  **Werktage grün**.
+
+### Mitarbeiterbereich
+
+- Mitarbeiternamen links in einer fixierten Spalte.
+- Kalendertage horizontal rechts daneben; eine Zelle je Mitarbeiter und Tag.
+- In der Zelle steht das konkrete Positionskürzel (z. B. LF, IK1F, IK2F, LS,
+  IK1S, IK2S, LN, IK1N, IK3).
+- Hintergrundfarbe der Zelle = Positionsfarbe, sonst Schichtfarbe (aus dem
+  Datenbankkatalog).
+
+### Abwesenheiten
+
+- Frei, Urlaub und Krank bleiben eigene Eintragungsarten und müssen eindeutig
+  erkennbar bleiben.
+
+### Besetzungsanzeige
+
+- Tägliche Besetzung im Verhältnis zum Soll-Bedarf.
+- Zusätzlich die einzelnen Positionen mit ihrer jeweiligen Besetzung
+  (z. B. `LF 1/1`, `IK1F 0/1`), aufklappbar.
+
+### Ausdrücklich ausgeschlossen
+
+- Die beiden unteren Zeilen der Referenz mit den Bezeichnungen **„aufgeteilt“**
+  und **„Zählung“** werden vollständig ignoriert. Sie werden nicht implementiert
+  und gehören nicht zum zukünftigen Dienstplan.
