@@ -10,7 +10,8 @@
 //! - Verstoß unter Beteiligung eines Entwurfsdienstes → Fehler → `Invalid`
 //! - Verstoß ausschließlich in fixierten Einträgen → Warnung (bestehend)
 
-use super::calendar::{iso_week, shift_end_minute, shift_start_minute, MonthContext};
+use super::calendar::{shift_end_minute, shift_start_minute, MonthContext};
+use super::sequence_rules::{anchor, check_sequence, involves_draft, SequenceLimits, TimedWork};
 use super::model::{
     Assignment, Conflict, ConflictCode, EntryKind, PlanEmployee, PlanningInput, Severity, ShiftKind,
     WishPriority,
@@ -244,8 +245,15 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
     // ------------------------------------------------------------------
     // Zeitliche Regeln je Mitarbeiter (vollständiger Sequenz-Scan)
     // ------------------------------------------------------------------
+    let limits = SequenceLimits {
+        min_rest_min: config.min_rest_min,
+        max_consecutive_days: config.max_consecutive_days,
+        max_consecutive_nights: config.max_consecutive_nights,
+        max_shifts_per_iso_week: config.max_shifts_per_iso_week,
+        free_days_after_night_block: config.free_days_after_night_block,
+    };
     for (e, employee) in employees.iter().enumerate() {
-        let work: Vec<WorkItem> = timeline[e]
+        let items: Vec<WorkItem> = timeline[e]
             .iter()
             .enumerate()
             .filter_map(|(index, slot)| {
@@ -253,139 +261,43 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
                 Some(WorkItem { index, shift: slot.kind.work()?, draft: slot.draft })
             })
             .collect();
-        let at = |index: usize| work.iter().find(|item| item.index == index).copied();
+        let work: Vec<TimedWork> = items
+            .iter()
+            .map(|item| {
+                let date = context.date_at(item.index);
+                let def = config.shift_def(item.shift);
+                TimedWork {
+                    index: item.index,
+                    start: shift_start_minute(date, &def),
+                    end: shift_end_minute(date, &def),
+                    night: item.shift == ShiftKind::Night,
+                    draft: item.draft,
+                    label: item.shift.label().to_string(),
+                }
+            })
+            .collect();
 
-        let mut report = |involved: &[WorkItem], code: ConflictCode, rule: String| {
-            let touches_month = involved.iter().any(|item| context.contains(context.date_at(item.index)));
-            let has_draft = involved.iter().any(|item| item.draft);
-            if !has_draft && !touches_month {
-                return;
-            }
-            let anchor = involved
-                .iter()
-                .find(|item| item.draft)
-                .or_else(|| involved.last())
-                .copied()
-                .expect("mindestens ein Eintrag");
-            let date = context.date_at(anchor.index);
+        for violation in check_sequence(&work, &context, &limits) {
+            let Some(has_draft) = involves_draft(&violation, &work, &context) else {
+                continue;
+            };
+            let anchor_item = anchor(&violation, &work);
+            let shift = items.iter().find(|item| item.index == anchor_item.index).map(|item| item.shift);
+            let date = context.date_at(anchor_item.index);
             let conflict = if has_draft {
-                Conflict::new(code, Severity::Error, format!("{}: {rule}", employee.display_name))
+                Conflict::new(violation.code, Severity::Error, format!("{}: {}", employee.display_name, violation.message))
             } else {
                 Conflict::new(
                     ConflictCode::PreexistingConflict,
                     Severity::Warning,
-                    format!("{}: bestehender Verstoß in fixierten Diensten – {rule}", employee.display_name),
+                    format!("{}: bestehender Verstoß in fixierten Diensten – {}", employee.display_name, violation.message),
                 )
             };
-            conflicts.push(conflict.employee(&employee.id).date(date).shift(anchor.shift));
-        };
-
-        // Mindestruhezeit zwischen aufeinanderfolgenden Arbeitseinträgen.
-        for pair in work.windows(2) {
-            let (a, b) = (pair[0], pair[1]);
-            let end = shift_end_minute(context.date_at(a.index), &config.shift_def(a.shift));
-            let start = shift_start_minute(context.date_at(b.index), &config.shift_def(b.shift));
-            let rest = start - end;
-            if rest < config.min_rest_min {
-                report(
-                    &[a, b],
-                    ConflictCode::RestTimeViolation,
-                    format!(
-                        "Ruhezeit {:.1} h zwischen {} ({}) und {} ({}) unterschreitet {} h.",
-                        rest as f64 / 60.0,
-                        a.shift.label(),
-                        fmt(context.date_at(a.index)),
-                        b.shift.label(),
-                        fmt(context.date_at(b.index)),
-                        config.min_rest_min / 60
-                    ),
-                );
-            }
-        }
-
-        // Nachtblöcke: Länge und freie Tage danach.
-        let mut index = 0;
-        while index < window {
-            let is_night = |i: usize| at(i).map(|item| item.shift) == Some(ShiftKind::Night);
-            if !is_night(index) {
-                index += 1;
-                continue;
-            }
-            let start = index;
-            while index < window && is_night(index) {
-                index += 1;
-            }
-            let block: Vec<WorkItem> = (start..index).filter_map(at).collect();
-            let last = *block.last().expect("Block nicht leer");
-            if block.len() as u32 > config.max_consecutive_nights {
-                report(
-                    &block,
-                    ConflictCode::MaxConsecutiveNights,
-                    format!(
-                        "{} Nachtdienste am Stück ab {} (höchstens {}).",
-                        block.len(),
-                        fmt(context.date_at(start)),
-                        config.max_consecutive_nights
-                    ),
-                );
-            }
-            for k in 1..=config.free_days_after_night_block as usize {
-                if let Some(next) = at(last.index + k) {
-                    report(
-                        &[last, next],
-                        ConflictCode::NightBlockRestViolation,
-                        format!(
-                            "{} am {} liegt innerhalb der {} freien Tage nach dem Nachtblock (letzte Nacht {}).",
-                            next.shift.label(),
-                            fmt(context.date_at(next.index)),
-                            config.free_days_after_night_block,
-                            fmt(context.date_at(last.index))
-                        ),
-                    );
-                }
-            }
-        }
-
-        // Arbeitstage am Stück.
-        let mut run: Vec<WorkItem> = Vec::new();
-        for i in 0..=window {
-            match (i < window).then(|| at(i)).flatten() {
-                Some(item) => run.push(item),
-                None => {
-                    if run.len() as u32 > config.max_consecutive_days {
-                        report(
-                            &run,
-                            ConflictCode::MaxConsecutiveDays,
-                            format!(
-                                "{} Arbeitstage am Stück ab {} (höchstens {}).",
-                                run.len(),
-                                fmt(context.date_at(run[0].index)),
-                                config.max_consecutive_days
-                            ),
-                        );
-                    }
-                    run.clear();
-                }
-            }
-        }
-
-        // Dienste je ISO-Woche.
-        let mut weeks: BTreeMap<(i32, u32), Vec<WorkItem>> = BTreeMap::new();
-        for item in &work {
-            weeks.entry(iso_week(context.date_at(item.index))).or_default().push(*item);
-        }
-        for ((year, week), items) in weeks {
-            if items.len() as u32 > config.max_shifts_per_iso_week {
-                report(
-                    &items,
-                    ConflictCode::MaxWeeklyShifts,
-                    format!(
-                        "{} Dienste in KW {week}/{year} (höchstens {}).",
-                        items.len(),
-                        config.max_shifts_per_iso_week
-                    ),
-                );
-            }
+            let conflict = conflict.employee(&employee.id).date(date);
+            conflicts.push(match shift {
+                Some(shift) => conflict.shift(shift),
+                None => conflict,
+            });
         }
     }
 
@@ -401,47 +313,7 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
         let who = name(&wish.employee_id);
 
         if let Some((shift, draft)) = worked {
-            let base = Conflict::new(ConflictCode::WishNormalViolated, Severity::Info, "")
-                .employee(&wish.employee_id)
-                .date(wish.date)
-                .shift(shift);
-            let conflict = match (draft, wish.priority) {
-                (true, WishPriority::Fest) => Conflict {
-                    code: ConflictCode::FestWishViolated,
-                    severity: Severity::Error,
-                    message: format!("{who}: Fest-Freiwunsch am {} durch Entwurfsdienst verletzt.", fmt(wish.date)),
-                    ..base
-                },
-                (true, WishPriority::Wichtig) => Conflict {
-                    code: ConflictCode::WishImportantViolated,
-                    severity: Severity::Warning,
-                    message: format!("{who}: wichtiger Freiwunsch am {} nicht erfüllt.", fmt(wish.date)),
-                    ..base
-                },
-                (true, WishPriority::Normal) => Conflict {
-                    message: format!("{who}: Freiwunsch (Normal) am {} nicht erfüllt.", fmt(wish.date)),
-                    ..base
-                },
-                (false, WishPriority::Normal) => Conflict {
-                    message: format!(
-                        "{who}: Freiwunsch (Normal) am {} durch bestehenden Dienst nicht erfüllt.",
-                        fmt(wish.date)
-                    ),
-                    ..base
-                },
-                (false, priority) => Conflict {
-                    code: ConflictCode::PreexistingConflict,
-                    severity: Severity::Warning,
-                    message: format!(
-                        "{who}: {:?}-Freiwunsch am {} kollidiert mit bestehendem Dienst {}.",
-                        priority,
-                        fmt(wish.date),
-                        shift.label()
-                    ),
-                    ..base
-                },
-            };
-            conflicts.push(conflict);
+            conflicts.push(wish_conflict(&who, wish, draft, shift.label()).shift(shift));
         }
 
         wishes.push(WishOutcome {
@@ -562,71 +434,17 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
         let deviation = total - target.monthly_target_h;
         let plannable = employee.is_plannable();
 
-        let status = if total > target.max_total_h + 1e-9 {
-            "über Obergrenze"
-        } else if deviation > 1e-9 {
-            "über Soll"
-        } else if deviation < -config.over_target_tolerance_h {
-            "unter Soll"
-        } else {
-            "im Soll"
-        };
-
-        if total > target.max_total_h + 1e-9 {
-            if draft_shifts > 0 {
-                conflicts.push(
-                    Conflict::new(
-                        ConflictCode::CapExceeded,
-                        Severity::Error,
-                        format!(
-                            "{}: {:.0} h geplant, Obergrenze {:.0} h (Soll {:.0} h + {:.0} h).",
-                            employee.display_name,
-                            total,
-                            target.max_total_h,
-                            target.monthly_target_h,
-                            config.over_target_tolerance_h
-                        ),
-                    )
-                    .employee(&employee.id),
-                );
-            } else {
-                conflicts.push(
-                    Conflict::new(
-                        ConflictCode::PreexistingConflict,
-                        Severity::Warning,
-                        format!(
-                            "{}: bestehende Einträge ergeben {:.0} h und liegen über der Obergrenze {:.0} h.",
-                            employee.display_name, total, target.max_total_h
-                        ),
-                    )
-                    .employee(&employee.id),
-                );
-            }
-        } else if plannable && deviation < -config.over_target_tolerance_h {
-            conflicts.push(
-                Conflict::new(
-                    ConflictCode::TargetUnder,
-                    Severity::Info,
-                    format!(
-                        "{}: {:.0} h von {:.0} h Soll ({:+.0} h).",
-                        employee.display_name, total, target.monthly_target_h, deviation
-                    ),
-                )
-                .employee(&employee.id),
-            );
-        } else if plannable && deviation > 1e-9 {
-            conflicts.push(
-                Conflict::new(
-                    ConflictCode::TargetOver,
-                    Severity::Info,
-                    format!(
-                        "{}: {:.0} h bei {:.0} h Soll ({:+.0} h, innerhalb der Toleranz).",
-                        employee.display_name, total, target.monthly_target_h, deviation
-                    ),
-                )
-                .employee(&employee.id),
-            );
-        }
+        let (status, hours_conflict) = assess_hours(
+            &employee.display_name,
+            &employee.id,
+            total,
+            target.monthly_target_h,
+            target.max_total_h,
+            config.over_target_tolerance_h,
+            plannable,
+            draft_shifts > 0,
+        );
+        conflicts.extend(hours_conflict);
 
         if plannable {
             remaining_target_sum += target.remaining_target_h;
@@ -787,4 +605,106 @@ fn fmt(date: NaiveDate) -> String {
 pub fn draft(employee_id: &str, date: NaiveDate, shift: ShiftKind) -> Assignment {
     use super::model::Source;
     Assignment { employee_id: employee_id.to_string(), date, shift, source: Source::Manual }
+}
+
+// ---------------------------------------------------------------------------
+// Gemeinsame Bewertungen (auch für die positionsbasierte Validierung)
+// ---------------------------------------------------------------------------
+
+/// Konflikt für einen nicht erfüllten Freiwunsch.
+/// `draft`: durch einen Entwurfsdienst verletzt (sonst durch einen fixierten
+/// Eintrag); `worked_label`: Schichttyp oder Positionskürzel.
+pub(crate) fn wish_conflict(who: &str, wish: &super::model::Wish, draft: bool, worked_label: &str) -> Conflict {
+    let base = Conflict::new(ConflictCode::WishNormalViolated, Severity::Info, "")
+        .employee(&wish.employee_id)
+        .date(wish.date);
+    match (draft, wish.priority) {
+        (true, WishPriority::Fest) => Conflict {
+            code: ConflictCode::FestWishViolated,
+            severity: Severity::Error,
+            message: format!("{who}: Fest-Freiwunsch am {} durch Entwurfsdienst verletzt.", fmt(wish.date)),
+            ..base
+        },
+        (true, WishPriority::Wichtig) => Conflict {
+            code: ConflictCode::WishImportantViolated,
+            severity: Severity::Warning,
+            message: format!("{who}: wichtiger Freiwunsch am {} nicht erfüllt.", fmt(wish.date)),
+            ..base
+        },
+        (true, WishPriority::Normal) => Conflict {
+            message: format!("{who}: Freiwunsch (Normal) am {} nicht erfüllt.", fmt(wish.date)),
+            ..base
+        },
+        (false, WishPriority::Normal) => Conflict {
+            message: format!("{who}: Freiwunsch (Normal) am {} durch bestehenden Dienst nicht erfüllt.", fmt(wish.date)),
+            ..base
+        },
+        (false, priority) => Conflict {
+            code: ConflictCode::PreexistingConflict,
+            severity: Severity::Warning,
+            message: format!(
+                "{who}: {:?}-Freiwunsch am {} kollidiert mit bestehendem Dienst {}.",
+                priority,
+                fmt(wish.date),
+                worked_label
+            ),
+            ..base
+        },
+    }
+}
+
+/// Stundenstatus und ggf. Konflikt (Obergrenze, Unter-/Überschreitung des Solls).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn assess_hours(
+    name: &str,
+    employee_id: &str,
+    total: f64,
+    target_h: f64,
+    max_total_h: f64,
+    tolerance_h: f64,
+    plannable: bool,
+    has_draft: bool,
+) -> (&'static str, Option<Conflict>) {
+    let deviation = total - target_h;
+    let status = if total > max_total_h + 1e-9 {
+        "über Obergrenze"
+    } else if deviation > 1e-9 {
+        "über Soll"
+    } else if deviation < -tolerance_h {
+        "unter Soll"
+    } else {
+        "im Soll"
+    };
+    let conflict = if total > max_total_h + 1e-9 {
+        Some(if has_draft {
+            Conflict::new(
+                ConflictCode::CapExceeded,
+                Severity::Error,
+                format!(
+                    "{name}: {total:.0} h geplant, Obergrenze {max_total_h:.0} h (Soll {target_h:.0} h + {tolerance_h:.0} h)."
+                ),
+            )
+        } else {
+            Conflict::new(
+                ConflictCode::PreexistingConflict,
+                Severity::Warning,
+                format!("{name}: bestehende Einträge ergeben {total:.0} h und liegen über der Obergrenze {max_total_h:.0} h."),
+            )
+        })
+    } else if plannable && deviation < -tolerance_h {
+        Some(Conflict::new(
+            ConflictCode::TargetUnder,
+            Severity::Info,
+            format!("{name}: {total:.0} h von {target_h:.0} h Soll ({deviation:+.0} h)."),
+        ))
+    } else if plannable && deviation > 1e-9 {
+        Some(Conflict::new(
+            ConflictCode::TargetOver,
+            Severity::Info,
+            format!("{name}: {total:.0} h bei {target_h:.0} h Soll ({deviation:+.0} h, innerhalb der Toleranz)."),
+        ))
+    } else {
+        None
+    };
+    (status, conflict.map(|conflict| conflict.employee(employee_id)))
 }

@@ -491,8 +491,25 @@ pub enum ConflictCode {
     DoubleAssignment,
     CapExceeded,
     OutsidePlanningMonth,
+    // Fehler – positionsbasierte Planung (Modell 2)
+    /// Keine ausdrückliche Einsatzberechtigung für die Position.
+    PositionNotPermitted,
+    /// Position oder ihre Schicht ist inaktiv.
+    PositionInactive,
+    /// Position an einem Tag außerhalb der Arbeitstage ihrer Schicht.
+    PositionNotOnWorkday,
+    /// Positions-ID existiert nicht (auch: Entwurfsdienst ohne Position).
+    UnknownPosition,
+    /// Position verweist auf eine nicht vorhandene Schicht.
+    UnknownShiftReference,
     // Warnungen
     UnfilledSlot,
+    /// Position unter ihrem Bedarf besetzt (Modell 2).
+    UnfilledPosition,
+    /// Position über ihrem Bedarf besetzt (Modell 2).
+    PositionOverstaffed,
+    /// Produktiver Arbeitsdienst ohne Positionszuordnung (Altdienst, E9).
+    LegacyEntryWithoutPosition,
     UnfillableSlot,
     DayCapacityShortage,
     NightPoolShortage,

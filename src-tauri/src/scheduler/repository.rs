@@ -7,14 +7,19 @@
 //! nach bestandener Prüfung.
 
 use super::calendar::MonthContext;
-use super::catalog::PLANNING_MODEL_POSITIONS;
+use super::catalog::{PlanningCatalog, PLANNING_MODEL_POSITIONS};
+use super::catalog_repository;
+use super::position_validate::{
+    validate_positions, PositionAssignment, PositionEntryKind, PositionFixedEntry, PositionPlanReport,
+    PositionPlanningInput, PositionRules,
+};
 use super::feasibility::{check_feasibility, FeasibilityReport};
 use super::generator::{diagnose_assignments, generate, SlotDiagnosis};
 use super::model::{
     allowed_shifts, Assignment, EntryKind, FixedEntry, IndividualPermissions, PlanEmployee,
     PlannerConfig, PlanningInput, Progress, ShiftKind, Source, Wish, WishPriority,
 };
-use super::validate::{validate, PlanReport, PlanStatus};
+use super::validate::{validate, EmployeeStats, PlanReport, PlanStatus};
 use super::GENERATOR_VERSION;
 use chrono::NaiveDate;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -58,6 +63,9 @@ pub struct DraftReport {
     pub plan: PlanReport,
     pub unfilled: Vec<SlotDiagnosis>,
     pub feasibility: Option<FeasibilityReport>,
+    /// Vollständiger positionsbasierter Bericht (nur Planungsmodell 2).
+    #[serde(default)]
+    pub position: Option<PositionPlanReport>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -115,6 +123,9 @@ pub struct DraftDetail {
     pub fixed: Vec<FixedCell>,
     pub assignments: Vec<Assignment>,
     pub report: DraftReport,
+    /// Entwurfsdienste mit Position (nur Planungsmodell 2; sonst leer).
+    #[serde(default)]
+    pub position_assignments: Vec<PositionAssignment>,
     /// Freiwünsche des Monats, bei jedem Laden live aus `free_requests`.
     /// Grundlage der Wunschfrei-Markierung (🌴) – rein visuell, unabhängig
     /// von der Erfüllung.
@@ -508,17 +519,26 @@ pub fn get_draft(connection: &Connection, draft_id: &str) -> Result<DraftDetail,
 
     if row.summary.status == STATUS_DRAFT
         && !row.summary.is_stale
-        && fingerprint(connection, &context)? != row.base_fingerprint
+        && fingerprint_for_model(connection, &context, row.summary.planning_model)? != row.base_fingerprint
     {
         mark_stale(connection, draft_id)?;
     }
     let row = read_draft_row(connection, draft_id)?;
 
     let input = load_planning_input(connection, row.summary.year, row.summary.month, row.config.clone())?;
-    let assignments = load_assignments(connection, draft_id)?;
+    let positional = row.summary.planning_model == PLANNING_MODEL_POSITIONS;
+    let (assignments, position_assignments) = if positional {
+        (Vec::new(), load_position_assignments(connection, draft_id)?)
+    } else {
+        (load_assignments(connection, draft_id)?, Vec::new())
+    };
 
     let report = match row.report {
         Some(report) => report,
+        None if positional => build_position_report(
+            &load_position_planning_input(connection, row.summary.year, row.summary.month)?,
+            &position_assignments,
+        )?,
         None => build_report(&input, &assignments, None)?,
     };
 
@@ -527,6 +547,7 @@ pub fn get_draft(connection: &Connection, draft_id: &str) -> Result<DraftDetail,
         fixed: fixed_cells(connection, &context)?,
         wishes: input.wishes.clone(),
         assignments,
+        position_assignments,
         report,
         draft: row.summary,
     })
@@ -574,6 +595,7 @@ fn build_report(
         plan: validate(input, assignments)?,
         unfilled: diagnose_assignments(input, assignments)?,
         feasibility,
+        position: None,
     })
 }
 
@@ -627,6 +649,7 @@ pub fn generate_draft(
         plan: validate(&input, &plan.assignments)?,
         unfilled: plan.unfilled.clone(),
         feasibility: Some(feasibility),
+        position: None,
     };
 
     progress(Progress { phase: "speichern".into(), percent: 98, message: "Entwurf speichern".into() });
@@ -712,6 +735,11 @@ pub fn update_draft_assignment(
         return Err(format!("Der Entwurf hat den Status „{}“ und kann nicht bearbeitet werden.", row.summary.status));
     }
     ensure_current_model(&row)?;
+    if row.summary.planning_model == PLANNING_MODEL_POSITIONS {
+        return Err("Positionsbasierte Entwürfe können erst mit der neuen Dienstplanoberfläche bearbeitet werden \
+             (Phase 6, Schritt 7)."
+            .into());
+    }
     let context = MonthContext::new(row.summary.year, row.summary.month)?;
     if !context.contains(date) {
         return Err("Das Datum liegt außerhalb des Planungsmonats.".into());
@@ -783,10 +811,17 @@ pub fn update_draft_assignment(
 pub fn validate_draft(connection: &Connection, draft_id: &str) -> Result<DraftReport, String> {
     let row = read_draft_row(connection, draft_id)?;
     ensure_current_model(&row)?;
-    let input = load_planning_input(connection, row.summary.year, row.summary.month, row.config.clone())?;
-    let assignments = load_assignments(connection, draft_id)?;
-    let feasibility = row.report.and_then(|report| report.feasibility);
-    let report = build_report(&input, &assignments, feasibility)?;
+    let report = if row.summary.planning_model == PLANNING_MODEL_POSITIONS {
+        build_position_report(
+            &load_position_planning_input(connection, row.summary.year, row.summary.month)?,
+            &load_position_assignments(connection, draft_id)?,
+        )?
+    } else {
+        let input = load_planning_input(connection, row.summary.year, row.summary.month, row.config.clone())?;
+        let assignments = load_assignments(connection, draft_id)?;
+        let feasibility = row.report.and_then(|report| report.feasibility);
+        build_report(&input, &assignments, feasibility)?
+    };
     store_report(connection, draft_id, &report)?;
     Ok(report)
 }
@@ -804,12 +839,19 @@ pub fn revalidate_draft(connection: &mut Connection, draft_id: &str) -> Result<D
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| format!("Prüfung fehlgeschlagen: {error}"))?;
-    let input = load_planning_input(&transaction, row.summary.year, row.summary.month, row.config.clone())?;
-    let assignments = load_assignments(&transaction, draft_id)?;
-    let feasibility = check_feasibility(&input)?;
-    let report = build_report(&input, &assignments, Some(feasibility))?;
+    let report = if row.summary.planning_model == PLANNING_MODEL_POSITIONS {
+        build_position_report(
+            &load_position_planning_input(&transaction, row.summary.year, row.summary.month)?,
+            &load_position_assignments(&transaction, draft_id)?,
+        )?
+    } else {
+        let input = load_planning_input(&transaction, row.summary.year, row.summary.month, row.config.clone())?;
+        let assignments = load_assignments(&transaction, draft_id)?;
+        let feasibility = check_feasibility(&input)?;
+        build_report(&input, &assignments, Some(feasibility))?
+    };
     store_report(&transaction, draft_id, &report)?;
-    let current = fingerprint(&transaction, &context)?;
+    let current = fingerprint_for_model(&transaction, &context, row.summary.planning_model)?;
     transaction
         .execute(
             r#"
@@ -878,7 +920,7 @@ fn apply_in_transaction(
     }
 
     let context = MonthContext::new(row.summary.year, row.summary.month)?;
-    if fingerprint(&transaction, &context)? != row.base_fingerprint {
+    if fingerprint_for_model(&transaction, &context, row.summary.planning_model)? != row.base_fingerprint {
         return Ok(rejected(
             ApplyOutcome::BaseChanged,
             "Der Dienstplan wurde seit der Erstellung des Entwurfs geändert. Der Entwurf ist jetzt \
@@ -887,39 +929,64 @@ fn apply_in_transaction(
         ));
     }
 
+    // Positionsbasiert (Modell 2): eigene unabhängige Prüfung, Übernahme mit Positionsbezug.
+    if row.summary.planning_model == PLANNING_MODEL_POSITIONS {
+        let input = load_position_planning_input(&transaction, row.summary.year, row.summary.month)?;
+        let assignments = load_position_assignments(&transaction, draft_id)?;
+        let report = to_plan_report(&validate_positions(&input, &assignments)?);
+        if let Some(rejection) = check_applicable(&report, acknowledged_incomplete) {
+            return Ok(rejection);
+        }
+        let inserted = match insert_position_assignments(&transaction, draft_id, &assignments, &input.catalog) {
+            Ok(count) => count,
+            Err(message) => return Ok(rejected(ApplyOutcome::Collision, message, Some(report))),
+        };
+        return finish_apply(transaction, &row, draft_id, inserted, report);
+    }
+
     let input = load_planning_input(&transaction, row.summary.year, row.summary.month, row.config.clone())?;
     let assignments = load_assignments(&transaction, draft_id)?;
     let report = validate(&input, &assignments)?;
-
-    match report.status {
-        PlanStatus::Invalid => {
-            return Ok(rejected(
-                ApplyOutcome::Invalid,
-                format!(
-                    "Der Entwurf ist ungültig ({} Fehler) und kann nicht übernommen werden.",
-                    report.summary.errors
-                ),
-                Some(report),
-            ));
-        }
-        PlanStatus::Incomplete if !acknowledged_incomplete => {
-            return Ok(rejected(
-                ApplyOutcome::IncompleteNotAcknowledged,
-                format!(
-                    "{} Stelle(n) sind unbesetzt. Die Übernahme erfordert die ausdrückliche Bestätigung.",
-                    report.summary.open_slots
-                ),
-                Some(report),
-            ));
-        }
-        _ => {}
+    if let Some(rejection) = check_applicable(&report, acknowledged_incomplete) {
+        return Ok(rejection);
     }
 
     let inserted = match insert_assignments(&transaction, draft_id, &assignments, &row.config) {
         Ok(count) => count,
         Err(message) => return Ok(rejected(ApplyOutcome::Collision, message, Some(report))),
     };
+    finish_apply(transaction, &row, draft_id, inserted, report)
+}
 
+/// Ungültig → abgelehnt; unvollständig ohne Bestätigung → abgelehnt.
+fn check_applicable(report: &PlanReport, acknowledged_incomplete: bool) -> Option<ApplyResult> {
+    match report.status {
+        PlanStatus::Invalid => Some(rejected(
+            ApplyOutcome::Invalid,
+            format!("Der Entwurf ist ungültig ({} Fehler) und kann nicht übernommen werden.", report.summary.errors),
+            Some(report.clone()),
+        )),
+        PlanStatus::Incomplete if !acknowledged_incomplete => Some(rejected(
+            ApplyOutcome::IncompleteNotAcknowledged,
+            format!(
+                "{} Stelle(n) sind unbesetzt. Die Übernahme erfordert die ausdrückliche Bestätigung.",
+                report.summary.open_slots
+            ),
+            Some(report.clone()),
+        )),
+        _ => None,
+    }
+}
+
+/// Gemeinsamer Abschluss der Übernahme: Status setzen, andere offene
+/// Entwürfe des Monats veralten lassen, Commit.
+fn finish_apply(
+    transaction: rusqlite::Transaction,
+    row: &DraftRow,
+    draft_id: &str,
+    inserted: u32,
+    report: PlanReport,
+) -> Result<ApplyResult, String> {
     transaction
         .execute(
             r#"
@@ -1023,4 +1090,239 @@ pub fn delete_draft(connection: &Connection, draft_id: &str) -> Result<(), Strin
         )
         .map(|_| ())
         .map_err(|error| format!("Entwurf konnte nicht gelöscht werden: {error}"))
+}
+
+// ---------------------------------------------------------------------------
+// Positionsbasiertes Planungsmodell (Modell 2) – Phase 6, Schritt 5
+// ---------------------------------------------------------------------------
+
+/// Lädt alle Daten für die positionsbasierte Validierung aus SQLite.
+pub fn load_position_planning_input(
+    connection: &Connection,
+    year: i32,
+    month: u32,
+) -> Result<PositionPlanningInput, String> {
+    let context = MonthContext::new(year, month)?;
+    let catalog = catalog_repository::load_catalog(connection)?;
+    let fixed = load_position_fixed_entries(connection, &context, &catalog)?;
+    Ok(PositionPlanningInput {
+        year,
+        month,
+        employees: load_employees(connection)?,
+        permissions: catalog_repository::load_permissions(connection)?,
+        fixed,
+        wishes: load_wishes(connection, &context)?,
+        rules: PositionRules::default(),
+        catalog,
+    })
+}
+
+type PositionShiftRow =
+    (String, String, String, String, Option<String>, Option<String>, Option<i64>, Option<i64>, Option<bool>);
+
+/// Produktive Einträge im Ladefenster inkl. Positionsbezug und historischer Angaben.
+fn load_position_fixed_entries(
+    connection: &Connection,
+    context: &MonthContext,
+    catalog: &PlanningCatalog,
+) -> Result<Vec<PositionFixedEntry>, String> {
+    let mut statement = connection
+        .prepare(
+            r#"
+            SELECT employee_id, shift_date, shift_type, note, position_id, snapshot_code,
+                   snapshot_start_min, snapshot_duration_min, snapshot_night_rules
+            FROM shifts
+            WHERE shift_date BETWEEN ?1 AND ?2
+            ORDER BY employee_id, shift_date
+            "#,
+        )
+        .map_err(|error| format!("Dienste konnten nicht geladen werden: {error}"))?;
+    let rows: Vec<PositionShiftRow> = statement
+        .query_map(
+            params![context.window_start.to_string(), context.window_end.to_string()],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                    row.get(7)?,
+                    row.get(8)?,
+                ))
+            },
+        )
+        .map_err(|error| format!("Dienste konnten nicht geladen werden: {error}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("Dienste konnten nicht verarbeitet werden: {error}"))?;
+
+    Ok(rows
+        .into_iter()
+        .filter_map(|(employee_id, date, label, note, position_id, code, start, duration, night)| {
+            Some(PositionFixedEntry {
+                employee_id,
+                date: parse_date(&date)?,
+                auto_from_wish: label == "Frei" && note.starts_with(AUTO_FREE_NOTE_PREFIX),
+                kind: PositionEntryKind::from_row(&label, position_id, code, start, duration, night, catalog),
+            })
+        })
+        .collect())
+}
+
+/// Entwurfsdienste eines positionsbasierten Entwurfs. Zeilen ohne Position
+/// werden mit leerer Position geliefert und von der Validierung als
+/// `UNKNOWN_POSITION` erkannt.
+pub fn load_position_assignments(connection: &Connection, draft_id: &str) -> Result<Vec<PositionAssignment>, String> {
+    let mut statement = connection
+        .prepare(
+            r#"
+            SELECT employee_id, shift_date, COALESCE(position_id, ''), source
+            FROM schedule_draft_assignments
+            WHERE draft_id = ?1
+            ORDER BY shift_date, employee_id
+            "#,
+        )
+        .map_err(|error| format!("Entwurfsdienste konnten nicht geladen werden: {error}"))?;
+    let rows = statement
+        .query_map(params![draft_id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?))
+        })
+        .map_err(|error| format!("Entwurfsdienste konnten nicht geladen werden: {error}"))?;
+    let mut result = Vec::new();
+    for row in rows {
+        let (employee_id, date, position_id, source) =
+            row.map_err(|error| format!("Entwurfsdienste konnten nicht verarbeitet werden: {error}"))?;
+        let date = parse_date(&date).ok_or_else(|| format!("Ungültiges Datum im Entwurf: {date}"))?;
+        result.push(PositionAssignment { employee_id, date, position_id, source: Source::from_label(&source) });
+    }
+    Ok(result)
+}
+
+/// Bericht für einen positionsbasierten Entwurf. `plan` enthält die
+/// Zusammenfassung im bisherigen Format für die vorhandene Oberfläche, die
+/// vollständigen Positionsdetails stehen in `position`.
+pub fn build_position_report(
+    input: &PositionPlanningInput,
+    assignments: &[PositionAssignment],
+) -> Result<DraftReport, String> {
+    let position = validate_positions(input, assignments)?;
+    Ok(DraftReport { plan: to_plan_report(&position), unfilled: Vec::new(), feasibility: None, position: Some(position) })
+}
+
+/// Zusammenfassung im bisherigen Berichtsformat (Status, Kennzahlen,
+/// Stunden, Wünsche, Konflikte); die Schichttypen-Besetzung entfällt.
+fn to_plan_report(report: &PositionPlanReport) -> PlanReport {
+    PlanReport {
+        status: report.status,
+        year: report.year,
+        month: report.month,
+        summary: report.summary.clone(),
+        employees: report
+            .employees
+            .iter()
+            .map(|stats| EmployeeStats {
+                employee_id: stats.employee_id.clone(),
+                name: stats.name.clone(),
+                plannable: stats.plannable,
+                excluded: stats.excluded,
+                exclusion_note: stats.exclusion_note.clone(),
+                target: stats.target.clone(),
+                draft_shifts: stats.draft_shifts,
+                draft_hours: stats.draft_hours,
+                total_hours: stats.total_hours,
+                deviation_hours: stats.deviation_hours,
+                target_status: stats.target_status.clone(),
+                per_shift: [0; 4],
+                weekends_worked: 0,
+                longest_night_block: 0,
+            })
+            .collect(),
+        coverage: Vec::new(),
+        open_slots: Vec::new(),
+        wishes: report.wishes.clone(),
+        conflicts: report.conflicts.clone(),
+    }
+}
+
+/// Fingerprint je Planungsmodell. Modell 3 (und 1) unverändert wie bisher.
+/// Modell 2 berücksichtigt zusätzlich Einsatzberechtigungen und die
+/// planungsrelevanten Mitarbeiterdaten.
+pub fn fingerprint_for_model(connection: &Connection, context: &MonthContext, model: i64) -> Result<String, String> {
+    let base = fingerprint(connection, context)?;
+    if model != PLANNING_MODEL_POSITIONS {
+        return Ok(base);
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(base.as_bytes());
+    let mut statement = connection
+        .prepare(
+            r#"
+            SELECT 'B', employee_id || '|' || position_id || '|' || allowed FROM employee_position_permissions
+            UNION ALL
+            SELECT 'M', id || '|' || active || '|' || weekly_hours || '|' || exclude_from_auto_planning FROM employees
+            ORDER BY 1, 2
+            "#,
+        )
+        .map_err(|error| format!("Fingerprint konnte nicht berechnet werden: {error}"))?;
+    let rows = statement
+        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+        .map_err(|error| format!("Fingerprint konnte nicht berechnet werden: {error}"))?;
+    for row in rows {
+        let (kind, value) = row.map_err(|error| format!("Fingerprint konnte nicht berechnet werden: {error}"))?;
+        hasher.update(kind.as_bytes());
+        hasher.update(value.as_bytes());
+        hasher.update([0x1e]);
+    }
+    Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// Fügt positionsbasierte Entwurfsdienste mit Positionsbezug und
+/// historischen Angaben (E10) ein; es wird nie überschrieben.
+fn insert_position_assignments(
+    transaction: &Connection,
+    draft_id: &str,
+    assignments: &[PositionAssignment],
+    catalog: &PlanningCatalog,
+) -> Result<u32, String> {
+    let mut inserted = 0;
+    for assignment in assignments {
+        let position = catalog
+            .position(&assignment.position_id)
+            .ok_or_else(|| format!("Unbekannte Position „{}“ – Übernahme abgebrochen.", assignment.position_id))?;
+        let shift = catalog
+            .shift_of(position)
+            .ok_or_else(|| format!("Position {} ohne Schicht – Übernahme abgebrochen.", position.code))?;
+        let id = new_id(transaction)?;
+        transaction
+            .execute(
+                r#"
+                INSERT INTO shifts (id, employee_id, shift_date, shift_type, note, position_id,
+                    snapshot_code, snapshot_start_min, snapshot_duration_min, snapshot_night_rules)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?4, ?7, ?8, ?9)
+                "#,
+                params![
+                    id,
+                    assignment.employee_id,
+                    assignment.date.to_string(),
+                    position.code,
+                    format!("Generator-Entwurf {draft_id}"),
+                    position.id,
+                    shift.start_min,
+                    shift.duration_min(),
+                    shift.night_rules,
+                ],
+            )
+            .map_err(|error| {
+                format!(
+                    "Für Mitarbeiter {} existiert am {} bereits ein Eintrag – Übernahme vollständig \
+                     abgebrochen, nichts wurde geändert ({error}).",
+                    assignment.employee_id,
+                    assignment.date.format("%d.%m.%Y")
+                )
+            })?;
+        inserted += 1;
+    }
+    Ok(inserted)
 }

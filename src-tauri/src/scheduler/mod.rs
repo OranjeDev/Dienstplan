@@ -32,9 +32,11 @@ pub mod feasibility;
 pub mod generator;
 pub mod model;
 pub mod permission_commands;
+pub mod position_validate;
 pub mod repository;
 pub mod rules;
 pub mod scoring;
+pub mod sequence_rules;
 pub mod targets;
 pub mod validate;
 
@@ -46,6 +48,10 @@ mod catalog_repository_tests;
 mod transitional_tests;
 #[cfg(test)]
 mod permission_tests;
+#[cfg(test)]
+mod position_validate_tests;
+#[cfg(test)]
+mod position_repository_tests;
 #[cfg(test)]
 mod tests;
 

@@ -1,0 +1,657 @@
+//! Unabhängige Validierung positionsbasierter Entwürfe (Planungsmodell 2).
+//!
+//! Prüft den **vollständigen tatsächlichen Entwurf** gegen den aktuellen
+//! Datenbankstand (Katalog, Berechtigungen, Mitarbeiter, fixierte Dienste,
+//! Freiwünsche). Es wird nichts aus einer Generierung übernommen: Positionen,
+//! Schichtzeiten, Arbeitstage und Berechtigungen werden für jede Zuweisung neu
+//! aufgelöst; unbekannte oder manipulierte IDs werden als Fehler erkannt.
+//!
+//! Gemeinsam mit der Validierung des Übergangsmodells genutzt werden nur:
+//! Kalender, Sollformel, zeitliche Regeln (`sequence_rules`) sowie die
+//! Bewertung von Freiwünschen und Stunden (`validate::wish_conflict`,
+//! `validate::assess_hours`).
+
+use super::calendar::MonthContext;
+use super::catalog::{PlanningCatalog, PositionPermission};
+use super::model::{
+    default_shift_defs, Conflict, ConflictCode, PlanEmployee, PlannerConfig, Severity, ShiftKind, Source, Wish,
+};
+use super::sequence_rules::{absolute_minute, anchor, check_sequence, involves_draft, SequenceLimits, TimedWork};
+use super::targets::{monthly_target_hours, round2, EmployeeTarget};
+use super::validate::{assess_hours, wish_conflict, PlanStatus, Summary, WishOutcome};
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+// ---------------------------------------------------------------------------
+// Eingabe
+// ---------------------------------------------------------------------------
+
+/// Bestehender Eintrag in `shifts` (fixiert).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PositionEntryKind {
+    /// Arbeitsdienst mit historischen Zeiten. `position_id = None` = Altdienst (E9).
+    #[serde(rename_all = "camelCase")]
+    Work {
+        position_id: Option<String>,
+        code: String,
+        start_min: i64,
+        duration_min: i64,
+        night_rules: bool,
+    },
+    Free,
+    Vacation,
+    Sick,
+    Unknown { label: String },
+}
+
+impl PositionEntryKind {
+    pub fn is_absence(&self) -> bool {
+        matches!(self, PositionEntryKind::Vacation | PositionEntryKind::Sick)
+    }
+
+    /// Ordnet einen Eintrag aus `shifts` zu. Historische Angaben haben Vorrang,
+    /// dann die aktuelle Position, dann die Zeiten der alten Schichttypen.
+    pub fn from_row(
+        label: &str,
+        position_id: Option<String>,
+        snapshot_code: Option<String>,
+        snapshot_start: Option<i64>,
+        snapshot_duration: Option<i64>,
+        snapshot_night: Option<bool>,
+        catalog: &PlanningCatalog,
+    ) -> PositionEntryKind {
+        match label {
+            "Frei" => return PositionEntryKind::Free,
+            "Urlaub" => return PositionEntryKind::Vacation,
+            "Krank" => return PositionEntryKind::Sick,
+            _ => {}
+        }
+        let current = position_id
+            .as_deref()
+            .and_then(|id| catalog.position(id))
+            .and_then(|position| catalog.shift_of(position).map(|shift| (position, shift)));
+        let legacy = ShiftKind::from_label(label).map(|kind| {
+            let def = default_shift_defs()[kind.index()];
+            (def.start_min, def.duration_min, kind == ShiftKind::Night)
+        });
+        let start = snapshot_start.or(current.map(|(_, shift)| shift.start_min)).or(legacy.map(|l| l.0));
+        let duration = snapshot_duration.or(current.map(|(_, shift)| shift.duration_min())).or(legacy.map(|l| l.1));
+        match (start, duration) {
+            (Some(start_min), Some(duration_min)) => PositionEntryKind::Work {
+                code: snapshot_code
+                    .or(current.map(|(position, _)| position.code.clone()))
+                    .unwrap_or_else(|| label.to_string()),
+                night_rules: snapshot_night
+                    .or(current.map(|(_, shift)| shift.night_rules))
+                    .or(legacy.map(|l| l.2))
+                    .unwrap_or(false),
+                position_id,
+                start_min,
+                duration_min,
+            },
+            _ => PositionEntryKind::Unknown { label: label.to_string() },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionFixedEntry {
+    pub employee_id: String,
+    pub date: NaiveDate,
+    pub kind: PositionEntryKind,
+    pub auto_from_wish: bool,
+}
+
+/// Entwurfsdienst im positionsbasierten Modell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionAssignment {
+    pub employee_id: String,
+    pub date: NaiveDate,
+    /// Leer = Entwurfsdienst ohne Position (wird als unbekannte Position gewertet).
+    pub position_id: String,
+    pub source: Source,
+}
+
+/// Regelwerte – identisch mit Phase 3 (aus der Standardkonfiguration).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionRules {
+    pub min_rest_min: i64,
+    pub max_consecutive_days: u32,
+    pub max_consecutive_nights: u32,
+    pub max_shifts_per_iso_week: u32,
+    pub free_days_after_night_block: u32,
+    pub over_target_tolerance_h: f64,
+    pub absence_credit_h: f64,
+    pub orientation_target_h: f64,
+}
+
+impl Default for PositionRules {
+    fn default() -> Self {
+        let config = PlannerConfig::default();
+        PositionRules {
+            min_rest_min: config.min_rest_min,
+            max_consecutive_days: config.max_consecutive_days,
+            max_consecutive_nights: config.max_consecutive_nights,
+            max_shifts_per_iso_week: config.max_shifts_per_iso_week,
+            free_days_after_night_block: config.free_days_after_night_block,
+            over_target_tolerance_h: config.over_target_tolerance_h,
+            absence_credit_h: config.absence_credit_h,
+            orientation_target_h: config.orientation_target_h,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionPlanningInput {
+    pub year: i32,
+    pub month: u32,
+    pub employees: Vec<PlanEmployee>,
+    pub catalog: PlanningCatalog,
+    pub permissions: Vec<PositionPermission>,
+    /// Fixierte Einträge im gesamten Ladefenster.
+    pub fixed: Vec<PositionFixedEntry>,
+    pub wishes: Vec<Wish>,
+    pub rules: PositionRules,
+}
+
+// ---------------------------------------------------------------------------
+// Ergebnis
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionCoverage {
+    pub date: NaiveDate,
+    pub position_id: String,
+    pub code: String,
+    pub shift_id: String,
+    pub required: u32,
+    pub assigned: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionEmployeeStats {
+    pub employee_id: String,
+    pub name: String,
+    pub plannable: bool,
+    pub excluded: bool,
+    pub exclusion_note: String,
+    pub target: EmployeeTarget,
+    pub draft_shifts: u32,
+    pub draft_hours: f64,
+    pub total_hours: f64,
+    pub deviation_hours: f64,
+    pub target_status: String,
+    /// Dienste im Monat je Positionskürzel (fixiert mit Position + Entwurf).
+    pub per_position: BTreeMap<String, u32>,
+    /// Fixierte Arbeitsdienste ohne Position im Monat.
+    pub legacy_entries: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionPlanReport {
+    pub status: PlanStatus,
+    pub year: i32,
+    pub month: u32,
+    pub summary: Summary,
+    pub employees: Vec<PositionEmployeeStats>,
+    /// Besetzung je Tag und Position (nur Tage/Positionen mit Bedarf oder Besetzung).
+    pub coverage: Vec<PositionCoverage>,
+    pub wishes: Vec<WishOutcome>,
+    pub conflicts: Vec<Conflict>,
+}
+
+// ---------------------------------------------------------------------------
+// Validierung
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+struct Slot {
+    kind: PositionEntryKind,
+    draft: bool,
+}
+
+fn fmt(date: NaiveDate) -> String {
+    date.format("%d.%m.%Y").to_string()
+}
+
+pub fn validate_positions(
+    input: &PositionPlanningInput,
+    assignments: &[PositionAssignment],
+) -> Result<PositionPlanReport, String> {
+    let context = MonthContext::new(input.year, input.month)?;
+    let catalog = &input.catalog;
+    let rules = &input.rules;
+    let window = context.window_len();
+    let mut conflicts: Vec<Conflict> = Vec::new();
+
+    let mut employees: Vec<&PlanEmployee> = input.employees.iter().collect();
+    employees.sort_by(|a, b| a.id.cmp(&b.id));
+    let index_of: BTreeMap<&str, usize> =
+        employees.iter().enumerate().map(|(index, e)| (e.id.as_str(), index)).collect();
+    let name = |id: &str| index_of.get(id).map(|&e| employees[e].display_name.clone()).unwrap_or_else(|| id.to_string());
+
+    // Ausdrücklich erlaubte Kombinationen (fehlend oder „Nein“ = nicht erlaubt).
+    let permitted: BTreeSet<(&str, &str)> = input
+        .permissions
+        .iter()
+        .filter(|permission| permission.allowed)
+        .map(|permission| (permission.employee_id.as_str(), permission.position_id.as_str()))
+        .collect();
+
+    // Zeitstrahl: fixierte Einträge.
+    let mut timeline: Vec<Vec<Option<Slot>>> = vec![vec![None; window]; employees.len()];
+    for entry in &input.fixed {
+        if let (Some(&e), Some(i)) = (index_of.get(entry.employee_id.as_str()), context.index_of(entry.date)) {
+            timeline[e][i] = Some(Slot { kind: entry.kind.clone(), draft: false });
+        }
+    }
+
+    // Entwurfsdienste: jede Zuweisung wird unabhängig neu aufgelöst.
+    for assignment in assignments {
+        let date = assignment.date;
+        let position = (!assignment.position_id.is_empty()).then(|| catalog.position(&assignment.position_id)).flatten();
+        let code = position.map(|p| p.code.clone()).unwrap_or_else(|| assignment.position_id.clone());
+        let error = |code_: ConflictCode, message: String| {
+            Conflict::new(code_, Severity::Error, message).employee(&assignment.employee_id).date(date)
+        };
+
+        let Some(&e) = index_of.get(assignment.employee_id.as_str()) else {
+            conflicts.push(error(
+                ConflictCode::UnknownEmployee,
+                format!("Entwurfsdienst für unbekannten Mitarbeiter ({}).", assignment.employee_id),
+            ));
+            continue;
+        };
+        let employee = employees[e];
+        let who = &employee.display_name;
+
+        if !context.contains(date) {
+            conflicts.push(error(
+                ConflictCode::OutsidePlanningMonth,
+                format!("{who}: {code} am {} liegt außerhalb des Planungsmonats.", fmt(date)),
+            ));
+            continue;
+        }
+        if employee.excluded {
+            conflicts.push(error(
+                ConflictCode::ExcludedEmployeeAssigned,
+                format!("{who} ist von der automatischen Planung ausgeschlossen, hat aber {code} am {}.", fmt(date)),
+            ));
+        } else if !employee.active || employee.weekly_hours <= 0.0 {
+            conflicts.push(error(
+                ConflictCode::NotPlannableAssigned,
+                format!("{who} ist inaktiv oder hat 0 Wochenstunden, hat aber {code} am {}.", fmt(date)),
+            ));
+        }
+
+        let Some(position) = position else {
+            conflicts.push(error(
+                ConflictCode::UnknownPosition,
+                if assignment.position_id.is_empty() {
+                    format!("{who}: Entwurfsdienst am {} ohne Positionszuordnung.", fmt(date))
+                } else {
+                    format!("{who}: unbekannte Position „{}“ am {}.", assignment.position_id, fmt(date))
+                },
+            ));
+            continue;
+        };
+        let Some(shift) = catalog.shift_of(position) else {
+            conflicts.push(error(
+                ConflictCode::UnknownShiftReference,
+                format!("{who}: Position {code} am {} verweist auf eine unbekannte Schicht.", fmt(date)),
+            ));
+            continue;
+        };
+        if !position.active || !shift.active {
+            conflicts.push(error(
+                ConflictCode::PositionInactive,
+                format!(
+                    "{who}: Position {code} am {} ist inaktiv{}.",
+                    fmt(date),
+                    if position.active { " (Schicht inaktiv)" } else { "" }
+                ),
+            ));
+        }
+        if !shift.workdays.applies_to(date) {
+            conflicts.push(error(
+                ConflictCode::PositionNotOnWorkday,
+                format!(
+                    "{who}: {code} am {} – die Schicht „{}“ findet nur {} statt.",
+                    fmt(date),
+                    shift.name,
+                    shift.workdays.label()
+                ),
+            ));
+        }
+        if !permitted.contains(&(employee.id.as_str(), position.id.as_str())) {
+            conflicts.push(error(
+                ConflictCode::PositionNotPermitted,
+                format!("{who} hat keine Einsatzberechtigung für {code} ({}).", fmt(date)),
+            ));
+        }
+
+        let i = context.index_of(date).expect("Monatstag liegt im Fenster");
+        match &timeline[e][i] {
+            Some(Slot { draft: false, kind }) => {
+                let (code_, what) = if kind.is_absence() {
+                    (ConflictCode::AbsenceOverlap, "Urlaub/Krankheit")
+                } else {
+                    (ConflictCode::FixedEntryConflict, "einem bestehenden Eintrag")
+                };
+                conflicts.push(error(code_, format!("{who}: {code} am {} kollidiert mit {what}.", fmt(date))));
+            }
+            Some(Slot { draft: true, .. }) => {
+                conflicts.push(error(ConflictCode::DoubleAssignment, format!("{who}: mehrere Entwurfsdienste am {}.", fmt(date))));
+            }
+            None => {
+                timeline[e][i] = Some(Slot {
+                    kind: PositionEntryKind::Work {
+                        position_id: Some(position.id.clone()),
+                        code: code.clone(),
+                        start_min: shift.start_min,
+                        duration_min: shift.duration_min(),
+                        night_rules: shift.night_rules,
+                    },
+                    draft: true,
+                });
+            }
+        }
+    }
+
+    // Zeitliche Regeln (gemeinsames Modul, Zeiten aus Katalog bzw. Historie).
+    let limits = SequenceLimits {
+        min_rest_min: rules.min_rest_min,
+        max_consecutive_days: rules.max_consecutive_days,
+        max_consecutive_nights: rules.max_consecutive_nights,
+        max_shifts_per_iso_week: rules.max_shifts_per_iso_week,
+        free_days_after_night_block: rules.free_days_after_night_block,
+    };
+    for (e, employee) in employees.iter().enumerate() {
+        let work: Vec<TimedWork> = timeline[e]
+            .iter()
+            .enumerate()
+            .filter_map(|(index, slot)| {
+                let slot = slot.as_ref()?;
+                let PositionEntryKind::Work { code, start_min, duration_min, night_rules, .. } = &slot.kind else {
+                    return None;
+                };
+                let start = absolute_minute(context.date_at(index), *start_min);
+                Some(TimedWork {
+                    index,
+                    start,
+                    end: start + duration_min,
+                    night: *night_rules,
+                    draft: slot.draft,
+                    label: code.clone(),
+                })
+            })
+            .collect();
+        for violation in check_sequence(&work, &context, &limits) {
+            let Some(has_draft) = involves_draft(&violation, &work, &context) else {
+                continue;
+            };
+            let date = context.date_at(anchor(&violation, &work).index);
+            let conflict = if has_draft {
+                Conflict::new(violation.code, Severity::Error, format!("{}: {}", employee.display_name, violation.message))
+            } else {
+                Conflict::new(
+                    ConflictCode::PreexistingConflict,
+                    Severity::Warning,
+                    format!("{}: bestehender Verstoß in fixierten Diensten – {}", employee.display_name, violation.message),
+                )
+            };
+            conflicts.push(conflict.employee(&employee.id).date(date));
+        }
+    }
+
+    // Freiwünsche.
+    let mut wishes = Vec::new();
+    for wish in input.wishes.iter().filter(|wish| context.contains(wish.date)) {
+        let slot = index_of
+            .get(wish.employee_id.as_str())
+            .and_then(|&e| context.index_of(wish.date).and_then(|i| timeline[e][i].clone()));
+        let worked = slot.and_then(|slot| match slot.kind {
+            PositionEntryKind::Work { code, .. } => Some((code, slot.draft)),
+            _ => None,
+        });
+        if let Some((code, draft)) = &worked {
+            conflicts.push(wish_conflict(&name(&wish.employee_id), wish, *draft, code));
+        }
+        wishes.push(WishOutcome {
+            wish_id: wish.id.clone(),
+            employee_id: wish.employee_id.clone(),
+            date: wish.date,
+            priority: wish.priority,
+            fulfilled: worked.is_none(),
+            violated_by: worked.as_ref().map(|(_, draft)| if *draft { "Entwurf".into() } else { "fixiert".into() }),
+            shift: None,
+        });
+    }
+
+    // Besetzung je Tag und Position; Altdienste ohne Position zählen nicht.
+    let mut coverage = Vec::new();
+    let (mut required_slots, mut filled, mut fixed_filled, mut open) = (0u32, 0u32, 0u32, 0u32);
+    for i in context.month_indices() {
+        let date = context.date_at(i);
+        let mut assigned: BTreeMap<&str, (u32, u32)> = BTreeMap::new(); // (gesamt, fixiert)
+        for (e, row) in timeline.iter().enumerate() {
+            let Some(slot) = &row[i] else { continue };
+            let PositionEntryKind::Work { position_id, code, .. } = &slot.kind else { continue };
+            match position_id {
+                Some(id) => {
+                    let counter = assigned.entry(id.as_str()).or_default();
+                    counter.0 += 1;
+                    if !slot.draft {
+                        counter.1 += 1;
+                    }
+                }
+                None if !slot.draft => conflicts.push(
+                    Conflict::new(
+                        ConflictCode::LegacyEntryWithoutPosition,
+                        Severity::Warning,
+                        format!(
+                            "{}: Altdienst „{code}“ am {} ohne Positionszuordnung – zählt nicht zur Positionsbesetzung.",
+                            employees[e].display_name,
+                            fmt(date)
+                        ),
+                    )
+                    .employee(&employees[e].id)
+                    .date(date),
+                ),
+                None => {}
+            }
+        }
+        for position in catalog.ordered_positions() {
+            let required = catalog.demand_on(position, date);
+            let (have, fixed_have) = assigned.get(position.id.as_str()).copied().unwrap_or((0, 0));
+            if required == 0 && have == 0 {
+                continue;
+            }
+            required_slots += required;
+            filled += have.min(required);
+            fixed_filled += fixed_have.min(required);
+            coverage.push(PositionCoverage {
+                date,
+                position_id: position.id.clone(),
+                code: position.code.clone(),
+                shift_id: position.shift_id.clone(),
+                required,
+                assigned: have,
+            });
+            if have < required {
+                open += required - have;
+                conflicts.push(
+                    Conflict::new(
+                        ConflictCode::UnfilledPosition,
+                        Severity::Warning,
+                        format!("{} {}: {} von {} besetzt.", fmt(date), position.code, have, required),
+                    )
+                    .date(date),
+                );
+            } else if have > required {
+                conflicts.push(
+                    Conflict::new(
+                        ConflictCode::PositionOverstaffed,
+                        Severity::Warning,
+                        format!("{} {}: {} eingeteilt bei Bedarf {}.", fmt(date), position.code, have, required),
+                    )
+                    .date(date),
+                );
+            }
+        }
+    }
+
+    // Stunden je Mitarbeiter (tatsächliche Dauer aus Katalog bzw. Historie).
+    let weekdays = super::calendar::weekdays_in_month(&context);
+    let mut stats = Vec::new();
+    for (e, employee) in employees.iter().enumerate() {
+        let (mut absence_days, mut fixed_min, mut fixed_shifts, mut draft_min, mut draft_shifts, mut legacy) =
+            (0u32, 0i64, 0u32, 0i64, 0u32, 0u32);
+        let mut per_position: BTreeMap<String, u32> = BTreeMap::new();
+        for i in context.month_indices() {
+            let Some(slot) = &timeline[e][i] else { continue };
+            match &slot.kind {
+                PositionEntryKind::Vacation | PositionEntryKind::Sick => absence_days += 1,
+                PositionEntryKind::Work { position_id, code, duration_min, .. } => {
+                    if slot.draft {
+                        draft_min += duration_min;
+                        draft_shifts += 1;
+                    } else {
+                        fixed_min += duration_min;
+                        fixed_shifts += 1;
+                    }
+                    if position_id.is_some() {
+                        *per_position.entry(code.clone()).or_default() += 1;
+                    } else {
+                        legacy += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let has_entries = fixed_shifts + draft_shifts > 0;
+        if !employee.active && !has_entries {
+            continue;
+        }
+
+        let monthly_target_h = monthly_target_hours(employee.weekly_hours, &context);
+        let absence_credit_h = absence_days as f64 * rules.absence_credit_h;
+        let fixed_work_h = fixed_min as f64 / 60.0;
+        let draft_hours = draft_min as f64 / 60.0;
+        let max_total_h = monthly_target_h + rules.over_target_tolerance_h;
+        let already = absence_credit_h + fixed_work_h;
+        let total = already + draft_hours;
+        let plannable = employee.is_plannable();
+        let (status, hours_conflict) = assess_hours(
+            &employee.display_name,
+            &employee.id,
+            total,
+            monthly_target_h,
+            max_total_h,
+            rules.over_target_tolerance_h,
+            plannable,
+            draft_shifts > 0,
+        );
+        conflicts.extend(hours_conflict);
+        if employee.active && employee.excluded {
+            conflicts.push(
+                Conflict::new(
+                    ConflictCode::ExcludedInfo,
+                    Severity::Info,
+                    format!("{} ist von der automatischen Planung ausgeschlossen.", employee.display_name),
+                )
+                .employee(&employee.id),
+            );
+        }
+
+        stats.push(PositionEmployeeStats {
+            employee_id: employee.id.clone(),
+            name: employee.display_name.clone(),
+            plannable,
+            excluded: employee.excluded,
+            exclusion_note: employee.exclusion_note.clone(),
+            target: EmployeeTarget {
+                employee_id: employee.id.clone(),
+                weekly_hours: employee.weekly_hours,
+                weekdays,
+                monthly_target_h,
+                absence_days,
+                absence_credit_h: round2(absence_credit_h),
+                fixed_work_h: round2(fixed_work_h),
+                fixed_work_shifts: fixed_shifts,
+                remaining_target_h: round2((monthly_target_h - already).max(0.0)),
+                cap_h: round2((max_total_h - already).max(0.0)),
+                max_total_h: round2(max_total_h),
+                fixed_over_cap: already > max_total_h + 1e-9,
+                orientation_delta_h: round2(monthly_target_h - rules.orientation_target_h),
+            },
+            draft_shifts,
+            draft_hours: round2(draft_hours),
+            total_hours: round2(total),
+            deviation_hours: round2(total - monthly_target_h),
+            target_status: status.to_string(),
+            per_position,
+            legacy_entries: legacy,
+        });
+    }
+
+    conflicts.push(Conflict::new(
+        ConflictCode::HolidaysNotConsidered,
+        Severity::Info,
+        "Feiertage werden bei der Sollberechnung nicht berücksichtigt (keine Feiertagsverwaltung).",
+    ));
+
+    let errors = conflicts.iter().filter(|c| c.severity == Severity::Error).count() as u32;
+    let warnings = conflicts.iter().filter(|c| c.severity == Severity::Warning).count() as u32;
+    let infos = conflicts.iter().filter(|c| c.severity == Severity::Info).count() as u32;
+    let status = if errors > 0 {
+        PlanStatus::Invalid
+    } else if open > 0 {
+        PlanStatus::Incomplete
+    } else {
+        PlanStatus::Complete
+    };
+    conflicts.sort_by_key(|c| {
+        (
+            match c.severity {
+                Severity::Error => 0,
+                Severity::Warning => 1,
+                Severity::Info => 2,
+            },
+            c.date,
+            c.code as u32,
+        )
+    });
+
+    Ok(PositionPlanReport {
+        status,
+        year: input.year,
+        month: input.month,
+        summary: Summary {
+            active_employees: employees.iter().filter(|e| e.active).count() as u32,
+            excluded_employees: employees.iter().filter(|e| e.active && e.excluded).count() as u32,
+            plannable_employees: employees.iter().filter(|e| e.is_plannable()).count() as u32,
+            required_slots,
+            filled_slots: filled,
+            fixed_slots: fixed_filled,
+            draft_slots: assignments.iter().filter(|a| context.contains(a.date)).count() as u32,
+            open_slots: open,
+            errors,
+            warnings,
+            infos,
+        },
+        employees: stats,
+        coverage,
+        wishes,
+        conflicts,
+    })
+}

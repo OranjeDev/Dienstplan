@@ -153,6 +153,8 @@ export type DraftReport = {
   plan: PlanReport
   unfilled: SlotDiagnosis[]
   feasibility: FeasibilityReport | null
+  /** Positionsbasierter Bericht (nur Planungsmodell 2) */
+  position?: PositionPlanReport | null
 }
 
 export type DraftSummary = {
@@ -200,6 +202,8 @@ export type DraftDetail = {
   fixed: FixedCell[]
   assignments: Assignment[]
   report: DraftReport
+  /** Entwurfsdienste mit Position (nur Planungsmodell 2) */
+  positionAssignments?: PositionAssignment[]
   /** Freiwünsche des Monats (live geladen) – Grundlage der 🌴-Markierung. */
   wishes: { id: string; employeeId: string; date: string; priority: WishPriority }[]
 }
@@ -225,4 +229,54 @@ export type GenerationProgress = {
   phase: string
   percent: number
   message: string
+}
+
+// ---------------------------------------------------------------------------
+// Positionsbasiertes Planungsmodell (Modell 2) – Spiegel von position_validate.rs
+// ---------------------------------------------------------------------------
+
+export type PositionAssignment = {
+  employeeId: string
+  date: string
+  /** leer = Entwurfsdienst ohne Position (wird als unbekannte Position gewertet) */
+  positionId: string
+  source: "generiert" | "manuell"
+}
+
+export type PositionCoverage = {
+  date: string
+  positionId: string
+  code: string
+  shiftId: string
+  required: number
+  assigned: number
+}
+
+export type PositionEmployeeStats = {
+  employeeId: string
+  name: string
+  plannable: boolean
+  excluded: boolean
+  exclusionNote: string
+  target: EmployeeTarget
+  draftShifts: number
+  draftHours: number
+  totalHours: number
+  deviationHours: number
+  targetStatus: string
+  /** Dienste je Positionskürzel */
+  perPosition: Record<string, number>
+  /** Fixierte Arbeitsdienste ohne Position (Altdienste) */
+  legacyEntries: number
+}
+
+export type PositionPlanReport = {
+  status: PlanStatus
+  year: number
+  month: number
+  summary: PlanSummary
+  employees: PositionEmployeeStats[]
+  coverage: PositionCoverage[]
+  wishes: WishOutcome[]
+  conflicts: Conflict[]
 }

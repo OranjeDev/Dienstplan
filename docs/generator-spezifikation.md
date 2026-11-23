@@ -480,7 +480,7 @@ Tagesbedarf: Mo–Fr 9, Sa/So 8. Planungseinheit: Kalendertag × Position.
 | 2 | Migration v2 und Repository | erledigt |
 | 3 | Schicht- und Positionsverwaltung | erledigt |
 | 4 | Mitarbeiterberechtigungen und Berechtigungsmatrix | erledigt |
-| 5 | Positionsbasierte unabhängige Validierung | offen |
+| 5 | Positionsbasierte unabhängige Validierung | erledigt |
 | 6 | Positionsbasierter Generator (hebt die Sperre auf) | offen |
 | 7 | Dienstplan- und Generatoroberfläche inkl. Palme | offen |
 | 8 | Gesamttests, Produktionsbuild, Starttest, Abnahme | offen |
@@ -627,6 +627,62 @@ die Kommandos in `scheduler/permission_commands.rs`.
   auf die Positionsberechtigung (E6).
 - Der Übergangsgenerator (Modell 3) ignoriert Positionsberechtigungen und plant
   weiterhin nach den alten Profilen.
+
+### Positionsbasierte Validierung (Schritt 5)
+
+Modul `scheduler/position_validate.rs` prüft Entwürfe im Planungsmodell 2
+vollständig und unabhängig vom Generator. Jede Zuweisung wird neu gegen den
+aktuellen Datenbankstand aufgelöst (Katalog, Berechtigungen, Mitarbeiter,
+fixierte Dienste, Freiwünsche); manuell veränderte oder manipulierte Entwürfe
+werden genauso geprüft.
+
+Gemeinsam mit der Validierung des Übergangsmodells (Modell 3) genutzt – keine
+doppelte Logik:
+- `scheduler/sequence_rules.rs`: Ruhezeit, Nachtblöcke (max. Nächte, freie
+  Tage danach), Arbeitstage am Stück, Dienste je ISO-Woche – auf einer
+  absoluten Minutenachse mit beliebigen Schichtlängen; Nachtregeln über die
+  Eigenschaft der Schicht.
+- `validate::wish_conflict` (Freiwünsche nach Priorität) und
+  `validate::assess_hours` (Soll, +8-h-Obergrenze, Hinweise).
+
+**Neue Fehlercodes (Entwurf → `Invalid`):**
+
+| Code | Bedeutung |
+|---|---|
+| `POSITION_NOT_PERMITTED` | keine ausdrückliche Berechtigung (fehlend oder „Nein“); alte Profile ersetzen sie nicht |
+| `POSITION_INACTIVE` | Position oder ihre Schicht ist inaktiv |
+| `POSITION_NOT_ON_WORKDAY` | Tag außerhalb der Arbeitstage der Schicht (z. B. IK3 am Wochenende) |
+| `UNKNOWN_POSITION` | Positions-ID unbekannt oder Entwurfsdienst ohne Position |
+| `UNKNOWN_SHIFT_REFERENCE` | Position verweist auf eine nicht vorhandene Schicht |
+
+Weiterhin gelten u. a. `UNKNOWN_EMPLOYEE`, `OUTSIDE_PLANNING_MONTH`,
+`EXCLUDED_EMPLOYEE_ASSIGNED`, `NOT_PLANNABLE_ASSIGNED`,
+`FIXED_ENTRY_CONFLICT`, `ABSENCE_OVERLAP`, `DOUBLE_ASSIGNMENT`,
+`FEST_WISH_VIOLATED`, `CAP_EXCEEDED` sowie die zeitlichen Regeln.
+
+**Neue Warnungen:**
+
+| Code | Bedeutung |
+|---|---|
+| `UNFILLED_POSITION` | Position an einem Tag unter ihrem Bedarf (→ `Incomplete`) |
+| `POSITION_OVERSTAFFED` | Position über ihrem Bedarf |
+| `LEGACY_ENTRY_WITHOUT_POSITION` | produktiver Arbeitsdienst ohne Position (Altdienst); bleibt lesbar mit historischen Zeiten, zählt nicht zur Positionsbesetzung |
+
+Bedarf: je Position und Tag (`demand_on`); inaktive Positionen und Tage
+außerhalb der Arbeitstage haben keinen Bedarf. Stunden aus der tatsächlichen
+Schichtdauer (Katalog bzw. historische Angaben; Altdienste ohne Angaben mit
+den Zeiten des alten Schichttyps). Statuslogik unverändert: `Complete` /
+`Incomplete` / `Invalid`; Unterschreitung des Solls und nicht erfüllte
+Normal-Wünsche sind nur Hinweise.
+
+Einbindung (`repository.rs`): Für Modell 2 verwenden Laden, Prüfen,
+„Erneut prüfen“ und Übernehmen die positionsbasierte Validierung. Der Bericht
+steht vollständig in `DraftReport.position`, die Zusammenfassung zusätzlich im
+bisherigen Format (`plan`). Die Übernahme speichert Position, Kürzel und
+historische Zeiten. Der Fingerprint von Modell 2 umfasst zusätzlich
+Einsatzberechtigungen und planungsrelevante Mitarbeiterdaten; Modell 3 (und 1)
+behalten ihren bisherigen Fingerprint. Manuelle Bearbeitung von
+Modell-2-Entwürfen folgt mit der neuen Oberfläche (Schritt 7).
 
 ## 17. Verbindliche Designvorgabe für den positionsbasierten Dienstplan (Schritt 7)
 
