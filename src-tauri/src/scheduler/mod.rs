@@ -9,22 +9,25 @@
 //! - [`feasibility`] Machbarkeitsprüfung vor der Generierung
 //! - [`generator`]   Konstruktion + lokale Suche
 //! - [`validate`]    unabhängige Validierung (eigene Regelprüfung)
+//! - [`repository`]  SQLite: Planungsdaten, Fingerprint, Entwürfe, Übernahme
+//! - [`commands`]    Tauri-Kommandos
 //!
-//! Die Module enthalten keine Tauri- oder SQLite-Abhängigkeiten und sind
-//! vollständig per `cargo test` prüfbar.
-
-// Die Tauri-Kommandos binden das Modul erst in Schritt 4 an.
-#![allow(dead_code)]
+//! Die Planungsmodule (`model` bis `validate`) enthalten keine Tauri- oder
+//! SQLite-Abhängigkeiten und sind vollständig per `cargo test` prüfbar.
 
 pub mod calendar;
+pub mod commands;
 pub mod feasibility;
 pub mod generator;
 pub mod model;
+pub mod repository;
 pub mod rules;
 pub mod scoring;
 pub mod targets;
 pub mod validate;
 
+#[cfg(test)]
+mod repository_tests;
 #[cfg(test)]
 mod tests;
 

@@ -101,7 +101,7 @@ pub fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app_data_dir.join(DATABASE_FILE))
 }
 
-fn open_connection(app: &AppHandle) -> Result<Connection, String> {
+pub(crate) fn open_connection(app: &AppHandle) -> Result<Connection, String> {
     let path = database_path(app)?;
     let connection = Connection::open(&path)
         .map_err(|error| format!("SQLite konnte nicht geöffnet werden: {error}"))?;

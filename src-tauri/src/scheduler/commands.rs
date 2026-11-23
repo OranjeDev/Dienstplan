@@ -1,0 +1,161 @@
+//! Tauri-Kommandos des Generators. Dünne Hülle um `repository.rs`.
+
+use super::feasibility::FeasibilityReport;
+use super::model::{Progress, ShiftKind};
+use super::repository::{self, ApplyResult, DraftDetail, DraftReport, DraftSummary};
+use crate::database::open_connection;
+use chrono::NaiveDate;
+use tauri::ipc::Channel;
+use tauri::AppHandle;
+
+async fn blocking<T, F>(task: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|error| format!("Hintergrundaufgabe fehlgeschlagen: {error}"))?
+}
+
+fn parse_date(value: &str) -> Result<NaiveDate, String> {
+    NaiveDate::parse_from_str(value, "%Y-%m-%d").map_err(|_| format!("Ungültiges Datum: {value}"))
+}
+
+fn new_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos() as u64)
+        .unwrap_or(1)
+        & 0x7fff_ffff_ffff_ffff
+}
+
+#[tauri::command]
+pub async fn check_planning_feasibility_command(
+    app: AppHandle,
+    year: i32,
+    month: u32,
+) -> Result<FeasibilityReport, String> {
+    blocking(move || {
+        let connection = open_connection(&app)?;
+        repository::feasibility(&connection, year, month)
+    })
+    .await
+}
+
+/// „Generieren“ / „Neu generieren“: erzeugt immer einen zusätzlichen Entwurf.
+/// Der produktive Dienstplan wird nicht verändert.
+#[tauri::command]
+pub async fn generate_schedule_draft_command(
+    app: AppHandle,
+    year: i32,
+    month: u32,
+    on_progress: Channel<Progress>,
+) -> Result<DraftDetail, String> {
+    blocking(move || {
+        let mut connection = open_connection(&app)?;
+        let mut progress = |update: Progress| {
+            let _ = on_progress.send(update);
+        };
+        repository::generate_draft(&mut connection, year, month, new_seed(), &mut progress)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn list_schedule_drafts_command(
+    app: AppHandle,
+    year: Option<i32>,
+    month: Option<u32>,
+) -> Result<Vec<DraftSummary>, String> {
+    blocking(move || {
+        let connection = open_connection(&app)?;
+        repository::list_drafts(&connection, year, month)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn get_schedule_draft_command(app: AppHandle, draft_id: String) -> Result<DraftDetail, String> {
+    blocking(move || {
+        let connection = open_connection(&app)?;
+        repository::get_draft(&connection, &draft_id)
+    })
+    .await
+}
+
+/// Manuelle Bearbeitung: `shift_type = null` entfernt den Entwurfsdienst.
+#[tauri::command]
+pub async fn update_draft_assignment_command(
+    app: AppHandle,
+    draft_id: String,
+    employee_id: String,
+    date: String,
+    shift_type: Option<String>,
+) -> Result<DraftDetail, String> {
+    blocking(move || {
+        let date = parse_date(&date)?;
+        let shift = match shift_type.as_deref() {
+            None | Some("") => None,
+            Some(label) => Some(
+                ShiftKind::from_label(label).ok_or_else(|| format!("Ungültiger Diensttyp: {label}"))?,
+            ),
+        };
+        let connection = open_connection(&app)?;
+        repository::update_draft_assignment(&connection, &draft_id, &employee_id, date, shift)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn validate_schedule_draft_command(app: AppHandle, draft_id: String) -> Result<DraftReport, String> {
+    blocking(move || {
+        let connection = open_connection(&app)?;
+        repository::validate_draft(&connection, &draft_id)
+    })
+    .await
+}
+
+/// „Erneut prüfen“.
+#[tauri::command]
+pub async fn revalidate_schedule_draft_command(app: AppHandle, draft_id: String) -> Result<DraftDetail, String> {
+    blocking(move || {
+        let mut connection = open_connection(&app)?;
+        repository::revalidate_draft(&mut connection, &draft_id)
+    })
+    .await
+}
+
+/// „Übernehmen“. Es gibt keinen Parameter zum Umgehen der Fingerprint-Prüfung.
+#[tauri::command]
+pub async fn apply_schedule_draft_command(
+    app: AppHandle,
+    draft_id: String,
+    acknowledged_incomplete: bool,
+) -> Result<ApplyResult, String> {
+    blocking(move || {
+        let mut connection = open_connection(&app)?;
+        repository::apply_draft(&mut connection, &draft_id, acknowledged_incomplete)
+    })
+    .await
+}
+
+/// „Verwerfen“.
+#[tauri::command]
+pub async fn discard_schedule_draft_command(app: AppHandle, draft_id: String) -> Result<DraftSummary, String> {
+    blocking(move || {
+        let connection = open_connection(&app)?;
+        repository::discard_draft(&connection, &draft_id)
+    })
+    .await
+}
+
+/// „Löschen“ (nur Entwurf/Verworfen).
+#[tauri::command]
+pub async fn delete_schedule_draft_command(app: AppHandle, draft_id: String) -> Result<(), String> {
+    blocking(move || {
+        let connection = open_connection(&app)?;
+        repository::delete_draft(&connection, &draft_id)
+    })
+    .await
+}

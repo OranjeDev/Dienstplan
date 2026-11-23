@@ -21,6 +21,7 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
 rand = { version = "0.9", default-features = false, features = ["std"] }
 rand_chacha = "0.9"
+sha2 = "0.10"
 
 [profile.release]
 codegen-units = 1

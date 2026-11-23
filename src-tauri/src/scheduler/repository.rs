@@ -1,0 +1,942 @@
+//! SQLite-Anbindung des Generators: Planungsdaten laden, Fingerprint,
+//! Entwürfe speichern, bearbeiten, prüfen, übernehmen, verwerfen, löschen.
+//!
+//! Alle Funktionen arbeiten auf einer `rusqlite::Connection` und sind damit
+//! mit temporären Datenbanken testbar. Der produktive Dienstplan (`shifts`)
+//! wird ausschließlich in [`apply_draft`] verändert – transaktional und nur
+//! nach bestandener Prüfung.
+
+use super::calendar::MonthContext;
+use super::feasibility::{check_feasibility, FeasibilityReport};
+use super::generator::{diagnose_assignments, generate, SlotDiagnosis};
+use super::model::{
+    allowed_shifts, Assignment, EntryKind, FixedEntry, IndividualPermissions, PlanEmployee,
+    PlannerConfig, PlanningInput, Progress, ShiftKind, Source, Wish, WishPriority,
+};
+use super::validate::{validate, PlanReport, PlanStatus};
+use super::GENERATOR_VERSION;
+use chrono::NaiveDate;
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+pub const STATUS_DRAFT: &str = "Entwurf";
+pub const STATUS_APPLIED: &str = "Übernommen";
+pub const STATUS_DISCARDED: &str = "Verworfen";
+
+/// Präfix der Notiz automatisch erzeugter Frei-Einträge (siehe `App.tsx`).
+const AUTO_FREE_NOTE_PREFIX: &str = "Automatisch aus Freiwunsch";
+
+// ---------------------------------------------------------------------------
+// Datentypen für das Frontend
+// ---------------------------------------------------------------------------
+
+/// Gespeicherter Prüfbericht eines Entwurfs (`schedule_drafts.report_json`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftReport {
+    pub plan: PlanReport,
+    pub unfilled: Vec<SlotDiagnosis>,
+    pub feasibility: Option<FeasibilityReport>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftSummary {
+    pub id: String,
+    pub year: i32,
+    pub month: u32,
+    /// Lebenszyklus: Entwurf | Übernommen | Verworfen
+    pub status: String,
+    pub title: String,
+    pub seed: u64,
+    pub generator_version: String,
+    pub is_stale: bool,
+    pub stale_since: Option<String>,
+    pub validated_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub applied_at: Option<String>,
+    pub plan_status: Option<PlanStatus>,
+    pub open_slots: u32,
+    pub errors: u32,
+    pub draft_slots: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftEmployee {
+    pub id: String,
+    pub name: String,
+    pub active: bool,
+    pub plannable: bool,
+    pub excluded: bool,
+    pub exclusion_note: String,
+    pub allowed: Vec<ShiftKind>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FixedCell {
+    pub employee_id: String,
+    pub date: NaiveDate,
+    /// Wert aus `shifts.shift_type` (z. B. „Früh“, „Urlaub“, „Frei“).
+    pub label: String,
+    pub auto_from_wish: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftDetail {
+    pub draft: DraftSummary,
+    pub employees: Vec<DraftEmployee>,
+    pub fixed: Vec<FixedCell>,
+    pub assignments: Vec<Assignment>,
+    pub report: DraftReport,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ApplyOutcome {
+    Applied,
+    /// Ausgangsdaten haben sich geändert → Entwurf veraltet.
+    BaseChanged,
+    /// Entwurf ist bereits als veraltet markiert.
+    Stale,
+    Invalid,
+    IncompleteNotAcknowledged,
+    Collision,
+    NotDraft,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyResult {
+    pub outcome: ApplyOutcome,
+    pub inserted: u32,
+    pub message: String,
+    pub report: Option<PlanReport>,
+}
+
+// ---------------------------------------------------------------------------
+// Planungsdaten laden
+// ---------------------------------------------------------------------------
+
+fn parse_date(value: &str) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()
+}
+
+pub fn load_employees(connection: &Connection) -> Result<Vec<PlanEmployee>, String> {
+    let mut statement = connection
+        .prepare(
+            r#"
+            SELECT id, first_name, last_name, active, shift_profile,
+                   individual_early, individual_day, individual_late, individual_night,
+                   weekly_hours, contract_type, exclude_from_auto_planning, auto_planning_note
+            FROM employees
+            ORDER BY id
+            "#,
+        )
+        .map_err(|error| format!("Mitarbeiter konnten nicht geladen werden: {error}"))?;
+
+    let rows = statement
+        .query_map([], |row| {
+            let profile: String = row.get(4)?;
+            let individual = IndividualPermissions {
+                early: row.get(5)?,
+                day: row.get(6)?,
+                late: row.get(7)?,
+                night: row.get(8)?,
+            };
+            let first: String = row.get(1)?;
+            let last: String = row.get(2)?;
+            Ok(PlanEmployee {
+                id: row.get(0)?,
+                display_name: format!("{first} {last}").trim().to_string(),
+                active: row.get(3)?,
+                allowed: allowed_shifts(&profile, individual),
+                shift_profile: profile,
+                weekly_hours: row.get(9)?,
+                contract_type: row.get(10)?,
+                excluded: row.get(11)?,
+                exclusion_note: row.get(12)?,
+            })
+        })
+        .map_err(|error| format!("Mitarbeiter konnten nicht geladen werden: {error}"))?;
+
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("Mitarbeiter konnten nicht verarbeitet werden: {error}"))
+}
+
+/// Bestehende Einträge im Ladefenster (Rohdaten, sortiert).
+fn load_shift_rows(
+    connection: &Connection,
+    context: &MonthContext,
+) -> Result<Vec<(String, String, String, String)>, String> {
+    let mut statement = connection
+        .prepare(
+            r#"
+            SELECT employee_id, shift_date, shift_type, note
+            FROM shifts
+            WHERE shift_date BETWEEN ?1 AND ?2
+            ORDER BY employee_id, shift_date, shift_type
+            "#,
+        )
+        .map_err(|error| format!("Dienste konnten nicht geladen werden: {error}"))?;
+    let rows = statement
+        .query_map(
+            params![context.window_start.to_string(), context.window_end.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .map_err(|error| format!("Dienste konnten nicht geladen werden: {error}"))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("Dienste konnten nicht verarbeitet werden: {error}"))
+}
+
+pub fn load_fixed_entries(connection: &Connection, context: &MonthContext) -> Result<Vec<FixedEntry>, String> {
+    Ok(load_shift_rows(connection, context)?
+        .into_iter()
+        .filter_map(|(employee_id, date, label, note)| {
+            Some(FixedEntry {
+                employee_id,
+                date: parse_date(&date)?,
+                auto_from_wish: label == "Frei" && note.starts_with(AUTO_FREE_NOTE_PREFIX),
+                kind: EntryKind::from_label(&label),
+            })
+        })
+        .collect())
+}
+
+pub fn load_wishes(connection: &Connection, context: &MonthContext) -> Result<Vec<Wish>, String> {
+    let mut statement = connection
+        .prepare(
+            r#"
+            SELECT id, employee_id, request_date, priority
+            FROM free_requests
+            WHERE request_type = 'Frei' AND request_date BETWEEN ?1 AND ?2
+            ORDER BY request_date, employee_id
+            "#,
+        )
+        .map_err(|error| format!("Freiwünsche konnten nicht geladen werden: {error}"))?;
+    let rows = statement
+        .query_map(
+            params![context.first.to_string(), context.last.to_string()],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            },
+        )
+        .map_err(|error| format!("Freiwünsche konnten nicht geladen werden: {error}"))?;
+
+    let mut wishes = Vec::new();
+    for row in rows {
+        let (id, employee_id, date, priority) =
+            row.map_err(|error| format!("Freiwünsche konnten nicht verarbeitet werden: {error}"))?;
+        if let Some(date) = parse_date(&date) {
+            wishes.push(Wish { id, employee_id, date, priority: WishPriority::from_label(&priority) });
+        }
+    }
+    Ok(wishes)
+}
+
+pub fn load_planning_input(
+    connection: &Connection,
+    year: i32,
+    month: u32,
+    config: PlannerConfig,
+) -> Result<PlanningInput, String> {
+    let context = MonthContext::new(year, month)?;
+    Ok(PlanningInput {
+        year,
+        month,
+        employees: load_employees(connection)?,
+        fixed: load_fixed_entries(connection, &context)?,
+        wishes: load_wishes(connection, &context)?,
+        config,
+    })
+}
+
+/// SHA-256 über alle Einträge in `shifts` im Ladefenster.
+pub fn fingerprint(connection: &Connection, context: &MonthContext) -> Result<String, String> {
+    let mut hasher = Sha256::new();
+    hasher.update(format!("{}..{}\n", context.window_start, context.window_end));
+    for (employee_id, date, label, _) in load_shift_rows(connection, context)? {
+        hasher.update(employee_id.as_bytes());
+        hasher.update([0x1f]);
+        hasher.update(date.as_bytes());
+        hasher.update([0x1f]);
+        hasher.update(label.as_bytes());
+        hasher.update([0x1e]);
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
+}
+
+fn new_id(connection: &Connection) -> Result<String, String> {
+    connection
+        .query_row("SELECT lower(hex(randomblob(16)))", [], |row| row.get(0))
+        .map_err(|error| format!("ID konnte nicht erzeugt werden: {error}"))
+}
+
+// ---------------------------------------------------------------------------
+// Entwürfe lesen
+// ---------------------------------------------------------------------------
+
+struct DraftRow {
+    summary: DraftSummary,
+    config: PlannerConfig,
+    base_fingerprint: String,
+    report: Option<DraftReport>,
+}
+
+fn read_draft_row(connection: &Connection, draft_id: &str) -> Result<DraftRow, String> {
+    connection
+        .query_row(
+            r#"
+            SELECT id, plan_year, plan_month, status, title, seed, generator_version,
+                   is_stale, stale_since, validated_at, created_at, updated_at, applied_at,
+                   config_json, base_fingerprint, report_json
+            FROM schedule_drafts WHERE id = ?1
+            "#,
+            params![draft_id],
+            |row| {
+                let config_json: String = row.get(13)?;
+                let report_json: String = row.get(15)?;
+                let seed: i64 = row.get(5)?;
+                Ok((
+                    DraftSummary {
+                        id: row.get(0)?,
+                        year: row.get(1)?,
+                        month: row.get(2)?,
+                        status: row.get(3)?,
+                        title: row.get(4)?,
+                        seed: seed as u64,
+                        generator_version: row.get(6)?,
+                        is_stale: row.get(7)?,
+                        stale_since: row.get(8)?,
+                        validated_at: row.get(9)?,
+                        created_at: row.get(10)?,
+                        updated_at: row.get(11)?,
+                        applied_at: row.get(12)?,
+                        plan_status: None,
+                        open_slots: 0,
+                        errors: 0,
+                        draft_slots: 0,
+                    },
+                    config_json,
+                    row.get::<_, String>(14)?,
+                    report_json,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|error| format!("Entwurf konnte nicht geladen werden: {error}"))?
+        .ok_or_else(|| format!("Entwurf '{draft_id}' wurde nicht gefunden."))
+        .and_then(|(mut summary, config_json, base_fingerprint, report_json)| {
+            let config: PlannerConfig = serde_json::from_str(&config_json)
+                .map_err(|error| format!("Entwurfskonfiguration ist fehlerhaft: {error}"))?;
+            let report: Option<DraftReport> = serde_json::from_str(&report_json).ok();
+            if let Some(report) = &report {
+                fill_summary(&mut summary, report);
+            }
+            Ok(DraftRow { summary, config, base_fingerprint, report })
+        })
+}
+
+fn fill_summary(summary: &mut DraftSummary, report: &DraftReport) {
+    summary.plan_status = Some(report.plan.status);
+    summary.open_slots = report.plan.summary.open_slots;
+    summary.errors = report.plan.summary.errors;
+    summary.draft_slots = report.plan.summary.draft_slots;
+}
+
+pub fn load_assignments(connection: &Connection, draft_id: &str) -> Result<Vec<Assignment>, String> {
+    let mut statement = connection
+        .prepare(
+            r#"
+            SELECT employee_id, shift_date, shift_type, source
+            FROM schedule_draft_assignments
+            WHERE draft_id = ?1
+            ORDER BY shift_date, employee_id
+            "#,
+        )
+        .map_err(|error| format!("Entwurfsdienste konnten nicht geladen werden: {error}"))?;
+    let rows = statement
+        .query_map(params![draft_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })
+        .map_err(|error| format!("Entwurfsdienste konnten nicht geladen werden: {error}"))?;
+
+    let mut result = Vec::new();
+    for row in rows {
+        let (employee_id, date, label, source) =
+            row.map_err(|error| format!("Entwurfsdienste konnten nicht verarbeitet werden: {error}"))?;
+        let date = parse_date(&date).ok_or_else(|| format!("Ungültiges Datum im Entwurf: {date}"))?;
+        let shift = ShiftKind::from_label(&label)
+            .ok_or_else(|| format!("Ungültiger Diensttyp im Entwurf: {label}"))?;
+        result.push(Assignment { employee_id, date, shift, source: Source::from_label(&source) });
+    }
+    Ok(result)
+}
+
+pub fn list_drafts(
+    connection: &Connection,
+    year: Option<i32>,
+    month: Option<u32>,
+) -> Result<Vec<DraftSummary>, String> {
+    let mut statement = connection
+        .prepare(
+            r#"
+            SELECT id FROM schedule_drafts
+            WHERE (?1 IS NULL OR plan_year = ?1) AND (?2 IS NULL OR plan_month = ?2)
+            ORDER BY created_at DESC, id DESC
+            "#,
+        )
+        .map_err(|error| format!("Entwürfe konnten nicht geladen werden: {error}"))?;
+    let ids = statement
+        .query_map(params![year, month], |row| row.get::<_, String>(0))
+        .map_err(|error| format!("Entwürfe konnten nicht geladen werden: {error}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("Entwürfe konnten nicht verarbeitet werden: {error}"))?;
+
+    ids.iter()
+        .map(|id| read_draft_row(connection, id).map(|row| row.summary))
+        .collect()
+}
+
+fn mark_stale(connection: &Connection, draft_id: &str) -> Result<(), String> {
+    connection
+        .execute(
+            r#"
+            UPDATE schedule_drafts
+            SET is_stale = 1,
+                stale_since = COALESCE(stale_since, CURRENT_TIMESTAMP),
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?1 AND status = ?2
+            "#,
+            params![draft_id, STATUS_DRAFT],
+        )
+        .map(|_| ())
+        .map_err(|error| format!("Entwurf konnte nicht als veraltet markiert werden: {error}"))
+}
+
+/// Entwurf laden. Weicht der Fingerprint ab, wird ein offener Entwurf als
+/// veraltet markiert (Planstatus bleibt unverändert).
+pub fn get_draft(connection: &Connection, draft_id: &str) -> Result<DraftDetail, String> {
+    let row = read_draft_row(connection, draft_id)?;
+    let context = MonthContext::new(row.summary.year, row.summary.month)?;
+
+    if row.summary.status == STATUS_DRAFT
+        && !row.summary.is_stale
+        && fingerprint(connection, &context)? != row.base_fingerprint
+    {
+        mark_stale(connection, draft_id)?;
+    }
+    let row = read_draft_row(connection, draft_id)?;
+
+    let input = load_planning_input(connection, row.summary.year, row.summary.month, row.config.clone())?;
+    let assignments = load_assignments(connection, draft_id)?;
+
+    let report = match row.report {
+        Some(report) => report,
+        None => build_report(&input, &assignments, None)?,
+    };
+
+    Ok(DraftDetail {
+        employees: draft_employees(&input),
+        fixed: fixed_cells(connection, &context)?,
+        assignments,
+        report,
+        draft: row.summary,
+    })
+}
+
+fn draft_employees(input: &PlanningInput) -> Vec<DraftEmployee> {
+    let mut employees: Vec<DraftEmployee> = input
+        .employees
+        .iter()
+        .map(|employee| DraftEmployee {
+            id: employee.id.clone(),
+            name: employee.display_name.clone(),
+            active: employee.active,
+            plannable: employee.is_plannable(),
+            excluded: employee.excluded,
+            exclusion_note: employee.exclusion_note.clone(),
+            allowed: employee.allowed.kinds(),
+        })
+        .collect();
+    employees.sort_by_key(|employee| employee.name.to_lowercase());
+    employees
+}
+
+fn fixed_cells(connection: &Connection, context: &MonthContext) -> Result<Vec<FixedCell>, String> {
+    Ok(load_shift_rows(connection, context)?
+        .into_iter()
+        .filter_map(|(employee_id, date, label, note)| {
+            let date = parse_date(&date)?;
+            context.contains(date).then(|| FixedCell {
+                employee_id,
+                date,
+                auto_from_wish: label == "Frei" && note.starts_with(AUTO_FREE_NOTE_PREFIX),
+                label,
+            })
+        })
+        .collect())
+}
+
+fn build_report(
+    input: &PlanningInput,
+    assignments: &[Assignment],
+    feasibility: Option<FeasibilityReport>,
+) -> Result<DraftReport, String> {
+    Ok(DraftReport {
+        plan: validate(input, assignments)?,
+        unfilled: diagnose_assignments(input, assignments)?,
+        feasibility,
+    })
+}
+
+fn store_report(connection: &Connection, draft_id: &str, report: &DraftReport) -> Result<(), String> {
+    let json = serde_json::to_string(report).map_err(|error| format!("Bericht nicht speicherbar: {error}"))?;
+    connection
+        .execute(
+            r#"
+            UPDATE schedule_drafts
+            SET report_json = ?2, validated_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?1
+            "#,
+            params![draft_id, json],
+        )
+        .map(|_| ())
+        .map_err(|error| format!("Prüfbericht konnte nicht gespeichert werden: {error}"))
+}
+
+// ---------------------------------------------------------------------------
+// Generieren
+// ---------------------------------------------------------------------------
+
+/// Machbarkeitsprüfung mit aktuellen Daten (nur lesend).
+pub fn feasibility(connection: &Connection, year: i32, month: u32) -> Result<FeasibilityReport, String> {
+    let input = load_planning_input(connection, year, month, PlannerConfig::default())?;
+    check_feasibility(&input)
+}
+
+/// Erzeugt einen neuen Entwurf. Schreibt ausschließlich in die Entwurfstabellen.
+pub fn generate_draft(
+    connection: &mut Connection,
+    year: i32,
+    month: u32,
+    seed: u64,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<DraftDetail, String> {
+    let context = MonthContext::new(year, month)?;
+    let config = PlannerConfig { seed, ..PlannerConfig::default() };
+
+    progress(Progress { phase: "laden".into(), percent: 1, message: "Daten aus SQLite laden".into() });
+    let input = load_planning_input(connection, year, month, config.clone())?;
+    let base_fingerprint = fingerprint(connection, &context)?;
+
+    progress(Progress { phase: "machbarkeit".into(), percent: 3, message: "Machbarkeit prüfen".into() });
+    let feasibility = check_feasibility(&input)?;
+
+    let plan = generate(&input, progress)?;
+
+    progress(Progress { phase: "validierung".into(), percent: 96, message: "Unabhängige Validierung".into() });
+    let report = DraftReport {
+        plan: validate(&input, &plan.assignments)?,
+        unfilled: plan.unfilled.clone(),
+        feasibility: Some(feasibility),
+    };
+
+    progress(Progress { phase: "speichern".into(), percent: 98, message: "Entwurf speichern".into() });
+    let draft_id = new_id(connection)?;
+    let config_json = serde_json::to_string(&config).map_err(|error| format!("Konfiguration: {error}"))?;
+    let report_json = serde_json::to_string(&report).map_err(|error| format!("Bericht: {error}"))?;
+
+    let transaction = connection
+        .transaction()
+        .map_err(|error| format!("Entwurf konnte nicht gespeichert werden: {error}"))?;
+    let draft_count: i64 = transaction
+        .query_row(
+            "SELECT COUNT(*) FROM schedule_drafts WHERE plan_year = ?1 AND plan_month = ?2",
+            params![year, month],
+            |row| row.get(0),
+        )
+        .map_err(|error| format!("Entwurf konnte nicht gespeichert werden: {error}"))?;
+    transaction
+        .execute(
+            r#"
+            INSERT INTO schedule_drafts (id, plan_year, plan_month, status, title, generator_version,
+                seed, config_json, report_json, base_fingerprint, validated_at)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CURRENT_TIMESTAMP)
+            "#,
+            params![
+                draft_id,
+                year,
+                month,
+                STATUS_DRAFT,
+                format!("Entwurf {} {:02}/{}", draft_count + 1, month, year),
+                GENERATOR_VERSION,
+                seed as i64,
+                config_json,
+                report_json,
+                base_fingerprint,
+            ],
+        )
+        .map_err(|error| format!("Entwurf konnte nicht gespeichert werden: {error}"))?;
+    for assignment in &plan.assignments {
+        let id: String = transaction
+            .query_row("SELECT lower(hex(randomblob(16)))", [], |row| row.get(0))
+            .map_err(|error| format!("ID konnte nicht erzeugt werden: {error}"))?;
+        transaction
+            .execute(
+                r#"
+                INSERT INTO schedule_draft_assignments (id, draft_id, employee_id, shift_date, shift_type, source)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                "#,
+                params![
+                    id,
+                    draft_id,
+                    assignment.employee_id,
+                    assignment.date.to_string(),
+                    assignment.shift.label(),
+                    assignment.source.label(),
+                ],
+            )
+            .map_err(|error| format!("Entwurfsdienst konnte nicht gespeichert werden: {error}"))?;
+    }
+    transaction
+        .commit()
+        .map_err(|error| format!("Entwurf konnte nicht gespeichert werden: {error}"))?;
+
+    progress(Progress { phase: "fertig".into(), percent: 100, message: "Entwurf gespeichert".into() });
+    get_draft(connection, &draft_id)
+}
+
+// ---------------------------------------------------------------------------
+// Bearbeiten und prüfen
+// ---------------------------------------------------------------------------
+
+/// Setzt (oder entfernt mit `None`) einen Entwurfsdienst und prüft neu.
+pub fn update_draft_assignment(
+    connection: &Connection,
+    draft_id: &str,
+    employee_id: &str,
+    date: NaiveDate,
+    shift: Option<ShiftKind>,
+) -> Result<DraftDetail, String> {
+    let row = read_draft_row(connection, draft_id)?;
+    if row.summary.status != STATUS_DRAFT {
+        return Err(format!("Der Entwurf hat den Status „{}“ und kann nicht bearbeitet werden.", row.summary.status));
+    }
+    let context = MonthContext::new(row.summary.year, row.summary.month)?;
+    if !context.contains(date) {
+        return Err("Das Datum liegt außerhalb des Planungsmonats.".into());
+    }
+
+    let employees = load_employees(connection)?;
+    let employee = employees
+        .iter()
+        .find(|employee| employee.id == employee_id)
+        .ok_or_else(|| format!("Mitarbeiter '{employee_id}' wurde nicht gefunden."))?;
+
+    if shift.is_some() {
+        // Spezifikation O6: ausgeschlossene Mitarbeiter auch manuell gesperrt.
+        if employee.excluded {
+            return Err(format!(
+                "{} ist von der automatischen Dienstplanung ausgeschlossen und kann im Entwurf nicht eingeplant werden.",
+                employee.display_name
+            ));
+        }
+        let fixed = load_fixed_entries(connection, &context)?;
+        if let Some(entry) = fixed.iter().find(|entry| entry.employee_id == employee_id && entry.date == date) {
+            let label = match &entry.kind {
+                EntryKind::Work(kind) => kind.label().to_string(),
+                EntryKind::Free => "Frei".into(),
+                EntryKind::Vacation => "Urlaub".into(),
+                EntryKind::Sick => "Krank".into(),
+                EntryKind::Unknown(label) => label.clone(),
+            };
+            return Err(format!(
+                "Für {} ist am {} bereits „{label}“ im Dienstplan eingetragen (fixiert).",
+                employee.display_name,
+                date.format("%d.%m.%Y")
+            ));
+        }
+    }
+
+    match shift {
+        Some(kind) => {
+            let id = new_id(connection)?;
+            connection
+                .execute(
+                    r#"
+                    INSERT INTO schedule_draft_assignments (id, draft_id, employee_id, shift_date, shift_type, source)
+                    VALUES (?1, ?2, ?3, ?4, ?5, 'manuell')
+                    ON CONFLICT (draft_id, employee_id, shift_date)
+                    DO UPDATE SET shift_type = excluded.shift_type, source = 'manuell',
+                                  updated_at = CURRENT_TIMESTAMP
+                    "#,
+                    params![id, draft_id, employee_id, date.to_string(), kind.label()],
+                )
+                .map_err(|error| format!("Entwurfsdienst konnte nicht gespeichert werden: {error}"))?;
+        }
+        None => {
+            connection
+                .execute(
+                    "DELETE FROM schedule_draft_assignments WHERE draft_id = ?1 AND employee_id = ?2 AND shift_date = ?3",
+                    params![draft_id, employee_id, date.to_string()],
+                )
+                .map_err(|error| format!("Entwurfsdienst konnte nicht entfernt werden: {error}"))?;
+        }
+    }
+
+    validate_draft(connection, draft_id)?;
+    get_draft(connection, draft_id)
+}
+
+/// Fachliche Prüfung gegen die aktuellen Daten; speichert nur den Bericht.
+/// Die Aktualität (Fingerprint) bleibt unverändert.
+pub fn validate_draft(connection: &Connection, draft_id: &str) -> Result<DraftReport, String> {
+    let row = read_draft_row(connection, draft_id)?;
+    let input = load_planning_input(connection, row.summary.year, row.summary.month, row.config.clone())?;
+    let assignments = load_assignments(connection, draft_id)?;
+    let feasibility = row.report.and_then(|report| report.feasibility);
+    let report = build_report(&input, &assignments, feasibility)?;
+    store_report(connection, draft_id, &report)?;
+    Ok(report)
+}
+
+/// „Erneut prüfen“: Validierung gegen die aktuellen Daten, danach gilt der
+/// Entwurf wieder als aktuell. Der Entwurf selbst wird nicht verändert.
+pub fn revalidate_draft(connection: &mut Connection, draft_id: &str) -> Result<DraftDetail, String> {
+    let row = read_draft_row(connection, draft_id)?;
+    if row.summary.status != STATUS_DRAFT {
+        return Err(format!("Der Entwurf hat den Status „{}“.", row.summary.status));
+    }
+    let context = MonthContext::new(row.summary.year, row.summary.month)?;
+
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|error| format!("Prüfung fehlgeschlagen: {error}"))?;
+    let input = load_planning_input(&transaction, row.summary.year, row.summary.month, row.config.clone())?;
+    let assignments = load_assignments(&transaction, draft_id)?;
+    let feasibility = check_feasibility(&input)?;
+    let report = build_report(&input, &assignments, Some(feasibility))?;
+    store_report(&transaction, draft_id, &report)?;
+    let current = fingerprint(&transaction, &context)?;
+    transaction
+        .execute(
+            r#"
+            UPDATE schedule_drafts
+            SET base_fingerprint = ?2, is_stale = 0, stale_since = NULL, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?1
+            "#,
+            params![draft_id, current],
+        )
+        .map_err(|error| format!("Prüfung fehlgeschlagen: {error}"))?;
+    transaction.commit().map_err(|error| format!("Prüfung fehlgeschlagen: {error}"))?;
+
+    get_draft(connection, draft_id)
+}
+
+// ---------------------------------------------------------------------------
+// Übernehmen, verwerfen, löschen
+// ---------------------------------------------------------------------------
+
+fn rejected(outcome: ApplyOutcome, message: impl Into<String>, report: Option<PlanReport>) -> ApplyResult {
+    ApplyResult { outcome, inserted: 0, message: message.into(), report }
+}
+
+/// Übernimmt einen Entwurf transaktional in den produktiven Dienstplan.
+///
+/// Es gibt bewusst keinen Parameter, um die Fingerprint-Prüfung zu umgehen.
+pub fn apply_draft(
+    connection: &mut Connection,
+    draft_id: &str,
+    acknowledged_incomplete: bool,
+) -> Result<ApplyResult, String> {
+    let result = apply_in_transaction(connection, draft_id, acknowledged_incomplete)?;
+    if result.outcome == ApplyOutcome::BaseChanged {
+        // Eigene kurze Schreibtransaktion nach dem Rollback.
+        mark_stale(connection, draft_id)?;
+    }
+    Ok(result)
+}
+
+fn apply_in_transaction(
+    connection: &mut Connection,
+    draft_id: &str,
+    acknowledged_incomplete: bool,
+) -> Result<ApplyResult, String> {
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|error| format!("Übernahme konnte nicht gestartet werden: {error}"))?;
+
+    let row = read_draft_row(&transaction, draft_id)?;
+    if row.summary.status != STATUS_DRAFT {
+        return Ok(rejected(
+            ApplyOutcome::NotDraft,
+            format!("Der Entwurf hat den Status „{}“ und kann nicht übernommen werden.", row.summary.status),
+            None,
+        ));
+    }
+    if row.summary.is_stale {
+        return Ok(rejected(
+            ApplyOutcome::Stale,
+            "Der Entwurf ist veraltet. Bitte zuerst „Erneut prüfen“ oder neu generieren.",
+            None,
+        ));
+    }
+
+    let context = MonthContext::new(row.summary.year, row.summary.month)?;
+    if fingerprint(&transaction, &context)? != row.base_fingerprint {
+        return Ok(rejected(
+            ApplyOutcome::BaseChanged,
+            "Der Dienstplan wurde seit der Erstellung des Entwurfs geändert. Der Entwurf ist jetzt \
+             veraltet und muss erneut geprüft werden. Es wurde nichts übernommen.",
+            None,
+        ));
+    }
+
+    let input = load_planning_input(&transaction, row.summary.year, row.summary.month, row.config.clone())?;
+    let assignments = load_assignments(&transaction, draft_id)?;
+    let report = validate(&input, &assignments)?;
+
+    match report.status {
+        PlanStatus::Invalid => {
+            return Ok(rejected(
+                ApplyOutcome::Invalid,
+                format!(
+                    "Der Entwurf ist ungültig ({} Fehler) und kann nicht übernommen werden.",
+                    report.summary.errors
+                ),
+                Some(report),
+            ));
+        }
+        PlanStatus::Incomplete if !acknowledged_incomplete => {
+            return Ok(rejected(
+                ApplyOutcome::IncompleteNotAcknowledged,
+                format!(
+                    "{} Stelle(n) sind unbesetzt. Die Übernahme erfordert die ausdrückliche Bestätigung.",
+                    report.summary.open_slots
+                ),
+                Some(report),
+            ));
+        }
+        _ => {}
+    }
+
+    let inserted = match insert_assignments(&transaction, draft_id, &assignments) {
+        Ok(count) => count,
+        Err(message) => return Ok(rejected(ApplyOutcome::Collision, message, Some(report))),
+    };
+
+    transaction
+        .execute(
+            r#"
+            UPDATE schedule_drafts
+            SET status = ?2, applied_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?1
+            "#,
+            params![draft_id, STATUS_APPLIED],
+        )
+        .map_err(|error| format!("Übernahme fehlgeschlagen: {error}"))?;
+    transaction
+        .execute(
+            r#"
+            UPDATE schedule_drafts
+            SET is_stale = 1, stale_since = COALESCE(stale_since, CURRENT_TIMESTAMP),
+                updated_at = CURRENT_TIMESTAMP
+            WHERE plan_year = ?1 AND plan_month = ?2 AND status = ?3 AND id <> ?4
+            "#,
+            params![row.summary.year, row.summary.month, STATUS_DRAFT, draft_id],
+        )
+        .map_err(|error| format!("Übernahme fehlgeschlagen: {error}"))?;
+    transaction.commit().map_err(|error| format!("Übernahme fehlgeschlagen: {error}"))?;
+
+    Ok(ApplyResult {
+        outcome: ApplyOutcome::Applied,
+        inserted,
+        message: format!("{inserted} Dienste wurden in den Dienstplan übernommen."),
+        report: Some(report),
+    })
+}
+
+/// Fügt Entwurfsdienste in `shifts` ein. Bei einem bestehenden Eintrag
+/// (UNIQUE employee_id, shift_date) wird abgebrochen; der Aufrufer rollt
+/// die Transaktion zurück. Es wird nie überschrieben.
+pub(crate) fn insert_assignments(
+    transaction: &Connection,
+    draft_id: &str,
+    assignments: &[Assignment],
+) -> Result<u32, String> {
+    let mut inserted = 0;
+    for assignment in assignments {
+        let id = new_id(transaction)?;
+        transaction
+            .execute(
+                r#"
+                INSERT INTO shifts (id, employee_id, shift_date, shift_type, note)
+                VALUES (?1, ?2, ?3, ?4, ?5)
+                "#,
+                params![
+                    id,
+                    assignment.employee_id,
+                    assignment.date.to_string(),
+                    assignment.shift.label(),
+                    format!("Generator-Entwurf {draft_id}"),
+                ],
+            )
+            .map_err(|error| {
+                format!(
+                    "Für Mitarbeiter {} existiert am {} bereits ein Eintrag – Übernahme vollständig \
+                     abgebrochen, nichts wurde geändert ({error}).",
+                    assignment.employee_id,
+                    assignment.date.format("%d.%m.%Y")
+                )
+            })?;
+        inserted += 1;
+    }
+    Ok(inserted)
+}
+
+pub fn discard_draft(connection: &Connection, draft_id: &str) -> Result<DraftSummary, String> {
+    let affected = connection
+        .execute(
+            "UPDATE schedule_drafts SET status = ?2, updated_at = CURRENT_TIMESTAMP WHERE id = ?1 AND status = ?3",
+            params![draft_id, STATUS_DISCARDED, STATUS_DRAFT],
+        )
+        .map_err(|error| format!("Entwurf konnte nicht verworfen werden: {error}"))?;
+    if affected == 0 {
+        let row = read_draft_row(connection, draft_id)?;
+        return Err(format!("Der Entwurf hat den Status „{}“ und kann nicht verworfen werden.", row.summary.status));
+    }
+    Ok(read_draft_row(connection, draft_id)?.summary)
+}
+
+pub fn delete_draft(connection: &Connection, draft_id: &str) -> Result<(), String> {
+    let row = read_draft_row(connection, draft_id)?;
+    if row.summary.status == STATUS_APPLIED {
+        return Err("Übernommene Entwürfe bleiben als Nachweis erhalten und können nicht gelöscht werden.".into());
+    }
+    connection
+        .execute(
+            "DELETE FROM schedule_drafts WHERE id = ?1 AND status IN (?2, ?3)",
+            params![draft_id, STATUS_DRAFT, STATUS_DISCARDED],
+        )
+        .map(|_| ())
+        .map_err(|error| format!("Entwurf konnte nicht gelöscht werden: {error}"))
+}

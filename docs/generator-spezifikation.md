@@ -272,16 +272,44 @@ src-tauri/src/
     feasibility.rs   Machbarkeitsprüfung
     generator.rs     Konstruktion + lokale Suche, Diagnose offener Stellen
     validate.rs      Unabhängige Validierung (eigener Sequenz-Scan)
-    tests.rs         Automatisierte Tests
+    repository.rs    SQLite: Planungsdaten, Fingerprint, Entwürfe, Übernahme
+    commands.rs      Tauri-Kommandos (dünne Hülle, Ausführung in spawn_blocking)
+    tests.rs             Tests Planung/Validierung
+    repository_tests.rs  Tests Entwürfe/Übernahme (temporäre SQLite)
 ```
+
+### Tauri-Kommandos
+
+| Kommando | Parameter | Rückgabe | Schreibt |
+|---|---|---|---|
+| `check_planning_feasibility_command` | `year`, `month` | `FeasibilityReport` | nein |
+| `generate_schedule_draft_command` | `year`, `month`, `onProgress` (Channel) | `DraftDetail` | nur Entwurfstabellen |
+| `list_schedule_drafts_command` | `year?`, `month?` | `DraftSummary[]` | nein |
+| `get_schedule_draft_command` | `draftId` | `DraftDetail` | markiert ggf. „veraltet“ |
+| `update_draft_assignment_command` | `draftId`, `employeeId`, `date`, `shiftType \| null` | `DraftDetail` | nur Entwurf |
+| `validate_schedule_draft_command` | `draftId` | `DraftReport` | nur Bericht |
+| `revalidate_schedule_draft_command` | `draftId` | `DraftDetail` | Bericht, Fingerprint, `is_stale = 0` |
+| `apply_schedule_draft_command` | `draftId`, `acknowledgedIncomplete` | `ApplyResult` | `shifts` (Transaktion) |
+| `discard_schedule_draft_command` | `draftId` | `DraftSummary` | Status „Verworfen“ |
+| `delete_schedule_draft_command` | `draftId` | – | löscht Entwurf |
+
+`ApplyResult.outcome`: `applied`, `baseChanged`, `stale`, `invalid`,
+`incompleteNotAcknowledged`, `collision`, `notDraft`.
+
+`update_draft_assignment_command` lehnt ausgeschlossene Mitarbeiter, fixierte
+Zellen, Tage außerhalb des Monats und nicht offene Entwürfe ab. Andere
+Regelverstöße werden gespeichert und machen den Entwurf `Invalid`.
+
+Jede Generierung verwendet einen neuen Seed; „Neu generieren“ liefert daher
+einen anderen, ebenfalls gespeicherten Entwurf.
 
 Die Validierung nutzt **nicht** die Regelprüfung des Generators (`rules.rs`),
 sondern prüft den vollständigen Plan je Mitarbeiter mit eigener Implementierung.
 Gemeinsam genutzt werden nur Datendefinitionen (Schichtzeiten, Profile, Kalender,
 Sollformel).
 
-Die Tauri-Kommandos, das Entwurfs-Repository und die Generator-Ansicht werden in
-den Umsetzungsschritten 4 und 5 ergänzt und hier dokumentiert.
+Die Generator-Ansicht im Frontend wird in Umsetzungsschritt 5 ergänzt und hier
+dokumentiert.
 
 ## 13. Tests
 

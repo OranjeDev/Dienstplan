@@ -13,7 +13,7 @@
 use super::calendar::{iso_week, shift_end_minute, shift_start_minute, MonthContext};
 use super::model::{
     Assignment, Conflict, ConflictCode, EntryKind, PlanEmployee, PlanningInput, Severity, ShiftKind,
-    Source, WishPriority,
+    WishPriority,
 };
 use super::targets::{compute_target, round2, EmployeeTarget};
 use chrono::{Datelike, NaiveDate, Weekday};
@@ -775,7 +775,9 @@ fn fmt(date: NaiveDate) -> String {
     date.format("%d.%m.%Y").to_string()
 }
 
-/// Hilfsfunktion für Tests und Kommandos: Entwurfsdienst anlegen.
+/// Hilfsfunktion für Tests: manuellen Entwurfsdienst anlegen.
+#[cfg(test)]
 pub fn draft(employee_id: &str, date: NaiveDate, shift: ShiftKind) -> Assignment {
+    use super::model::Source;
     Assignment { employee_id: employee_id.to_string(), date, shift, source: Source::Manual }
 }
