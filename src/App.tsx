@@ -7,6 +7,8 @@ import EmployeeManagement, {
 import FreeRequests, {
   type FreeRequest,
 } from "./components/FreeRequests"
+import ScheduleGenerator from "./components/ScheduleGenerator"
+import { SHIFT_COLORS, SHIFT_HOURS, SHIFT_TYPES } from "./constants/shifts"
 
 type Shift = {
   id: string
@@ -16,29 +18,9 @@ type Shift = {
   note: string
 }
 
-const SHIFT_TYPES = ["Früh", "Spät", "Nacht", "Frei", "Urlaub", "Krank"] as const
-
-const SHIFT_HOURS: Record<string, number> = {
-  Früh: 8,
-  Spät: 8,
-  Nacht: 8,
-  Frei: 0,
-  Urlaub: 0,
-  Krank: 0,
-}
-
 const WORKTIME_WARNING_RATIO = 0.9
 
-const SHIFT_COLORS: Record<string, string> = {
-  Früh: "#f2c65f",
-  Spät: "#df9b55",
-  Nacht: "#b7a9d6",
-  Frei: "#e7e4de",
-  Urlaub: "#a9cda4",
-  Krank: "#e4a4a0",
-}
-
-type View = "schedule" | "employees" | "requests"
+type View = "schedule" | "employees" | "requests" | "generator"
 
 function App() {
   const [view, setView] = useState<View>("schedule")
@@ -430,6 +412,17 @@ function App() {
     )
   }
 
+  if (view === "generator") {
+    return (
+      <ScheduleGenerator
+        initialYear={currentDate.getFullYear()}
+        initialMonth={currentDate.getMonth() + 1}
+        onBack={() => setView("schedule")}
+        onApplied={loadShifts}
+      />
+    )
+  }
+
   if (view === "requests") {
     return (
       <FreeRequests
@@ -478,6 +471,14 @@ function App() {
             <span className="nav-icon">□</span>
             Freiwünsche
           </button>
+
+          <button
+            className={`nav-button ${isActive("generator") ? "active" : ""}`}
+            onClick={() => setView("generator")}
+          >
+            <span className="nav-icon">✦</span>
+            Generator
+          </button>
         </nav>
 
         <div className="sidebar-footer">
@@ -494,6 +495,14 @@ function App() {
           </div>
 
           <div className="page-actions">
+            <button
+              className="secondary-button"
+              onClick={() => setView("generator")}
+              title="Automatischen Planungsentwurf für den angezeigten Monat erstellen"
+            >
+              ✦ Automatisch planen
+            </button>
+
             <button
               className="primary-button"
               onClick={() => setView("requests")}
@@ -778,6 +787,10 @@ function App() {
                   <div>
                     <span className="legend-dot early" />
                     Früh
+                  </div>
+                  <div>
+                    <span className="legend-dot day" />
+                    Tag
                   </div>
                   <div>
                     <span className="legend-dot late" />

@@ -1,0 +1,223 @@
+// Spiegel der Rust-Typen aus src-tauri/src/scheduler (serde camelCase).
+
+export type ShiftKind = "Früh" | "Tag" | "Spät" | "Nacht"
+export type PlanStatus = "Complete" | "Incomplete" | "Invalid"
+export type Severity = "Error" | "Warning" | "Info"
+export type WishPriority = "Normal" | "Wichtig" | "Fest"
+export type DraftLifecycle = "Entwurf" | "Übernommen" | "Verworfen"
+
+export type Conflict = {
+  code: string
+  severity: Severity
+  employeeId: string | null
+  date: string | null
+  shift: ShiftKind | null
+  message: string
+}
+
+export type Assignment = {
+  employeeId: string
+  date: string
+  shift: ShiftKind
+  source: "generiert" | "manuell"
+}
+
+export type EmployeeTarget = {
+  employeeId: string
+  weeklyHours: number
+  weekdays: number
+  monthlyTargetH: number
+  absenceDays: number
+  absenceCreditH: number
+  fixedWorkH: number
+  fixedWorkShifts: number
+  remainingTargetH: number
+  capH: number
+  maxTotalH: number
+  fixedOverCap: boolean
+  orientationDeltaH: number
+}
+
+export type EmployeeStats = {
+  employeeId: string
+  name: string
+  plannable: boolean
+  excluded: boolean
+  exclusionNote: string
+  target: EmployeeTarget
+  draftShifts: number
+  draftHours: number
+  totalHours: number
+  deviationHours: number
+  targetStatus: string
+  /** Früh, Tag, Spät, Nacht */
+  perShift: [number, number, number, number]
+  weekendsWorked: number
+  longestNightBlock: number
+}
+
+export type PlanSummary = {
+  activeEmployees: number
+  excludedEmployees: number
+  plannableEmployees: number
+  requiredSlots: number
+  filledSlots: number
+  fixedSlots: number
+  draftSlots: number
+  openSlots: number
+  errors: number
+  warnings: number
+  infos: number
+}
+
+export type DayCoverage = {
+  date: string
+  assigned: [number, number, number, number]
+  required: [number, number, number, number]
+}
+
+export type OpenSlot = {
+  date: string
+  shift: ShiftKind
+  required: number
+  assigned: number
+  missing: number
+}
+
+export type WishOutcome = {
+  wishId: string
+  employeeId: string
+  date: string
+  priority: WishPriority
+  fulfilled: boolean
+  violatedBy: string | null
+  shift: ShiftKind | null
+}
+
+export type PlanReport = {
+  status: PlanStatus
+  year: number
+  month: number
+  summary: PlanSummary
+  employees: EmployeeStats[]
+  coverage: DayCoverage[]
+  openSlots: OpenSlot[]
+  wishes: WishOutcome[]
+  conflicts: Conflict[]
+}
+
+export type SlotDiagnosis = {
+  date: string
+  shift: ShiftKind
+  missing: number
+  reasons: [string, number][]
+  message: string
+}
+
+export type ShiftFigures = {
+  shift: ShiftKind
+  demandPerDay: number
+  eligibleEmployees: number
+  requiredSlots: number
+  fixedSlots: number
+  openSlots: number
+}
+
+export type FeasibilityReport = {
+  year: number
+  month: number
+  daysInMonth: number
+  weekdays: number
+  activeEmployees: number
+  inactiveEmployees: number
+  excluded: { employeeId: string; name: string; note: string }[]
+  zeroHourEmployees: number
+  plannableEmployees: number
+  shifts: ShiftFigures[]
+  requiredSlots: number
+  fixedSlots: number
+  openSlots: number
+  distributableHours: number
+  remainingTargetHours: number
+  capHours: number
+  absenceDays: number
+  absenceCreditHours: number
+  blockedDays: number
+  fixedWorkHours: number
+  guaranteedGaps: { date: string; shift: ShiftKind; open: number; candidates: number }[]
+  looksFeasible: boolean
+  conflicts: Conflict[]
+}
+
+export type DraftReport = {
+  plan: PlanReport
+  unfilled: SlotDiagnosis[]
+  feasibility: FeasibilityReport | null
+}
+
+export type DraftSummary = {
+  id: string
+  year: number
+  month: number
+  status: DraftLifecycle
+  title: string
+  seed: number
+  generatorVersion: string
+  isStale: boolean
+  staleSince: string | null
+  validatedAt: string | null
+  createdAt: string
+  updatedAt: string
+  appliedAt: string | null
+  planStatus: PlanStatus | null
+  openSlots: number
+  errors: number
+  draftSlots: number
+}
+
+export type DraftEmployee = {
+  id: string
+  name: string
+  active: boolean
+  plannable: boolean
+  excluded: boolean
+  exclusionNote: string
+  allowed: ShiftKind[]
+}
+
+export type FixedCell = {
+  employeeId: string
+  date: string
+  label: string
+  autoFromWish: boolean
+}
+
+export type DraftDetail = {
+  draft: DraftSummary
+  employees: DraftEmployee[]
+  fixed: FixedCell[]
+  assignments: Assignment[]
+  report: DraftReport
+}
+
+export type ApplyOutcome =
+  | "applied"
+  | "baseChanged"
+  | "stale"
+  | "invalid"
+  | "incompleteNotAcknowledged"
+  | "collision"
+  | "notDraft"
+
+export type ApplyResult = {
+  outcome: ApplyOutcome
+  inserted: number
+  message: string
+  report: PlanReport | null
+}
+
+export type GenerationProgress = {
+  phase: string
+  percent: number
+  message: string
+}

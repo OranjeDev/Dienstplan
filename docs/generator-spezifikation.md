@@ -308,8 +308,42 @@ sondern prüft den vollständigen Plan je Mitarbeiter mit eigener Implementierun
 Gemeinsam genutzt werden nur Datendefinitionen (Schichtzeiten, Profile, Kalender,
 Sollformel).
 
-Die Generator-Ansicht im Frontend wird in Umsetzungsschritt 5 ergänzt und hier
-dokumentiert.
+### Frontend
+
+```text
+src/
+  constants/shifts.ts          Diensttypen inkl. „Tag“, Stunden, Farben, Uhrzeiten, Bedarf
+  types/planning.ts            Spiegel der Rust-Typen
+  api/planning.ts              invoke-Wrapper (Fortschritt über Tauri-Channel)
+  components/
+    ScheduleGenerator.tsx/.css Generator-Ansicht
+    generator/
+      DraftList.tsx            gespeicherte Entwürfe des Monats
+      ProgressPanel.tsx        Ladezustand mit Fortschritt
+      SummaryCards.tsx         Status, benötigte/besetzte/offene Plätze, Mitarbeiter, Prüfbericht
+      DraftGrid.tsx            Entwurfsraster, fixierte Zellen gesperrt, Besetzungszeilen je Schicht
+      CellEditor.tsx           manuelle Bearbeitung einer Entwurfszelle
+      HoursTable.tsx           Soll, Gutschrift, fixiert, Entwurf, Gesamt, Abweichung, Δ 176 h
+      ConflictList.tsx         offene Besetzungen mit Begründung, Fehler/Warnungen/Hinweise
+      WishList.tsx             Freiwünsche und Erfüllung
+      FeasibilityPanel.tsx     Machbarkeitsprüfung
+      ApplyDialog.tsx          Übernahme mit Pflicht-Checkbox bei offenen Besetzungen
+      ConfirmDialog.tsx        Bestätigungsdialoge
+```
+
+Einstieg: Navigationspunkt „Generator“ und Button „Automatisch planen“ in der
+Dienstplanansicht (übernimmt den angezeigten Monat).
+
+Schaltflächen: **Generieren** (bzw. **Neu generieren**, wenn bereits ein offener
+Entwurf existiert – mit Hinweisdialog, der bisherige Entwurf bleibt erhalten),
+**Machbarkeit prüfen**, **Übernehmen**, **Erneut prüfen**, **Verwerfen**,
+**Löschen**. Während der Generierung sind alle Aktionen gesperrt (keine
+Mehrfachauslösung); Fehler werden verständlich angezeigt, der Dienstplan bleibt
+dabei unverändert.
+
+„Übernehmen“ ist nur aktiv, wenn der Entwurf offen, aktuell und nicht `Invalid`
+ist; der Grund einer Sperre wird angezeigt. Ausgeschlossene Mitarbeiter und
+fixierte Zellen sind im Entwurfsraster nicht bearbeitbar.
 
 ## 13. Tests
 

@@ -469,6 +469,10 @@ button {
   background: #4a91ed;
 }
 
+.legend-dot.day {
+  background: #d4a72c;
+}
+
 .legend-dot.late {
   background: #55ad6c;
 }
