@@ -477,7 +477,7 @@ Tagesbedarf: Mo–Fr 9, Sa/So 8. Planungseinheit: Kalendertag × Position.
 | Schritt | Inhalt | Stand |
 |---|---|---|
 | 1 | Datenmodell und Typen (`scheduler/catalog.rs`, `src/types/catalog.ts`), Sperre der Generierung während der Umstellung | erledigt |
-| 2 | Migration v2 und Repository | offen |
+| 2 | Migration v2 und Repository | erledigt |
 | 3 | Schicht- und Positionsverwaltung | offen |
 | 4 | Mitarbeiterberechtigungen und Berechtigungsmatrix | offen |
 | 5 | Positionsbasierte unabhängige Validierung | offen |
@@ -502,3 +502,39 @@ Tagesbedarf: Mo–Fr 9, Sa/So 8. Planungseinheit: Kalendertag × Position.
 - Sperre: `ensure_generation_allowed()` lehnt die Generierung ab, bis der
   positionsbasierte Generator fertig ist; bestehende Entwürfe und der
   Dienstplan bleiben unverändert.
+
+### Migration v2 und Repository (Schritt 2)
+
+Migration v2 (`migrations.rs`, eine Transaktion, wiederholbar, nur ergänzend;
+vorher Sicherung per `VACUUM INTO` mit `quick_check`):
+
+- Neue Tabellen `shift_definitions`, `positions` (Kürzel eindeutig ohne
+  Groß-/Kleinschreibung, Schicht per FK `ON DELETE RESTRICT`) und
+  `employee_position_permissions` (FK mit CASCADE; fehlender Eintrag = Nein).
+- Ausgangskonfiguration nur bei leerem Katalog: Früh, Spät, Nacht (Nachtregeln),
+  IK3 (Mo–Fr, `#c4ee8f`) mit LF, IK1F, IK2F, LS, IK1S, IK2S, LN, IK1N, IK3,
+  Bedarf je 1, Positionsfarbe leer (= Schichtfarbe). Keine Berechtigungen.
+- `shifts`: `position_id`, `snapshot_code`, `snapshot_start_min`,
+  `snapshot_duration_min`, `snapshot_night_rules` (historische Angaben, E10).
+  Altdienste erhalten die Zeiten des alten Modells; „Tag“ an Mo–Fr wird IK3
+  zugeordnet, alle übrigen bleiben ohne Position (E9).
+- `schedule_draft_assignments.position_id`; `schedule_drafts.planning_model`
+  (bestehende Entwürfe = 1, altes Modell).
+- Bei einem Fehler wird die gesamte Migration zurückgerollt; die
+  Schemaversion bleibt unverändert (getestet).
+
+Repository (`scheduler/catalog_repository.rs`):
+
+- Schichten und Positionen anlegen, bearbeiten, umbenennen, aktivieren,
+  deaktivieren; Löschen nur ohne abhängige Daten (Schicht: keine Positionen;
+  Position: keine Dienste und keine Entwurfsdienste), sonst Hinweis auf
+  Deaktivierung. Jede Änderung markiert offene Entwürfe als veraltet (E11).
+- Einsatzberechtigungen einzeln oder als Matrix (ganz oder gar nicht).
+  Inaktive Positionen können nicht neu zugewiesen werden; gespeicherte
+  Berechtigungen bleiben bei Deaktivierung und Änderungen an anderen
+  Positionen erhalten.
+- Der Fingerprint umfasst zusätzlich Positionsbezug der Dienste sowie alle
+  Schicht- und Positionsdefinitionen.
+- Entwürfe im alten Planungsmodell (E8): Ansehen, Verwerfen und Löschen
+  möglich; Bearbeiten, Prüfen, „Erneut prüfen“ und Übernehmen gesperrt
+  (Übernahme-Ergebnis `legacyModel`).

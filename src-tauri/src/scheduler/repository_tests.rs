@@ -82,7 +82,24 @@ fn shifts_snapshot(connection: &Connection) -> Vec<String> {
         .unwrap()
 }
 
+/// Erzeugt einen Entwurf. Bis zur Umstellung des Generators (Phase 6,
+/// Schritt 6) erzeugt der Generator noch das alte Planungsmodell, das für
+/// Bearbeiten/Prüfen/Übernehmen gesperrt ist (E8). Damit die modellunabhängige
+/// Übernahmemechanik (Fingerprint, Transaktion, Rollback) weiter geprüft wird,
+/// stuft dieser Test-Helfer den Entwurf ausdrücklich als positionsbasiert ein.
 fn generate(connection: &mut Connection, seed: u64) -> DraftDetail {
+    let detail = legacy_generate(connection, seed);
+    connection
+        .execute(
+            "UPDATE schedule_drafts SET planning_model = ?2 WHERE id = ?1",
+            params![detail.draft.id, super::catalog::PLANNING_MODEL_POSITIONS],
+        )
+        .unwrap();
+    get_draft(connection, &detail.draft.id).unwrap()
+}
+
+/// Entwurf exakt so, wie ihn der derzeitige (alte) Generator speichert.
+fn legacy_generate(connection: &mut Connection, seed: u64) -> DraftDetail {
     generate_draft(connection, 2026, 12, seed, &mut |_| {}).unwrap()
 }
 

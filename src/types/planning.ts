@@ -173,6 +173,8 @@ export type DraftSummary = {
   openSlots: number
   errors: number
   draftSlots: number
+  /** 1 = altes Modell (gesperrt), 2 = positionsbasiert */
+  planningModel: number
 }
 
 export type DraftEmployee = {
@@ -210,6 +212,7 @@ export type ApplyOutcome =
   | "incompleteNotAcknowledged"
   | "collision"
   | "notDraft"
+  | "legacyModel"
 
 export type ApplyResult = {
   outcome: ApplyOutcome

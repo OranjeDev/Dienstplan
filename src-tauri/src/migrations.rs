@@ -16,7 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Höchste von dieser Programmversion unterstützte Schemaversion.
-pub const LATEST_VERSION: i64 = 1;
+pub const LATEST_VERSION: i64 = 2;
 
 pub fn user_version(connection: &Connection) -> Result<i64, String> {
     connection
@@ -137,6 +137,7 @@ pub fn run_migrations(
 fn apply_migration(transaction: &Transaction, version: i64) -> rusqlite::Result<()> {
     match version {
         1 => migration_v1(transaction),
+        2 => migration_v2(transaction),
         _ => Err(rusqlite::Error::InvalidParameterName(format!(
             "Unbekannte Migration {version}"
         ))),
@@ -237,6 +238,173 @@ fn migration_v1(transaction: &Transaction) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// Ausgangskonfiguration der Schichten (Phase 6, Abschnitt 3 der Freigabe):
+/// (Name, Farbe, Beginn, Ende, Arbeitstage-Bitmaske, Nachtregeln, Sortierung, Positionen).
+/// Reine Startdaten der Migration – die Planungslogik kennt keine festen Schichten.
+/// (Name, Farbe, Beginn, Ende, Arbeitstage, Nachtregeln, Sortierung, Positionskürzel)
+type SeedShift = (&'static str, &'static str, i64, i64, i64, bool, i64, &'static [&'static str]);
+
+const V2_SEED_SHIFTS: [SeedShift; 4] = [
+    ("Früh", "#f2c65f", 6 * 60, 14 * 60, 0b111_1111, false, 10, &["LF", "IK1F", "IK2F"]),
+    ("Spät", "#df9b55", 14 * 60, 22 * 60, 0b111_1111, false, 20, &["LS", "IK1S", "IK2S"]),
+    ("Nacht", "#8fb4e3", 22 * 60, 6 * 60, 0b111_1111, true, 30, &["LN", "IK1N"]),
+    ("IK3", "#c4ee8f", 8 * 60, 16 * 60, 0b001_1111, false, 40, &["IK3"]),
+];
+
+/// Zeiten der bisherigen festen Schichttypen (Planungsmodell 1) für die
+/// historische Speicherung von Altdiensten: (Typ, Beginn, Dauer, Nachtregeln).
+const V1_LEGACY_TIMES: [(&str, i64, i64, bool); 4] = [
+    ("Früh", 6 * 60, 8 * 60, false),
+    ("Tag", 8 * 60, 8 * 60, false),
+    ("Spät", 14 * 60, 8 * 60, false),
+    ("Nacht", 22 * 60, 8 * 60, true),
+];
+
+/// Migration v2 – positionsbasierte Planung (Phase 6):
+/// - Tabellen `shift_definitions`, `positions`, `employee_position_permissions`
+/// - Ausgangskonfiguration (4 Schichten, 9 Positionen, Bedarf je 1) – nur wenn
+///   noch keine Schichten existieren
+/// - keine Berechtigungen: alle Mitarbeiter starten auf „Nein“ (E7)
+/// - `shifts`: Positionsbezug und historische Angaben (E10)
+/// - `schedule_draft_assignments.position_id`
+/// - `schedule_drafts.planning_model`: bestehende Entwürfe = 1 (altes Modell, E8)
+/// - Altdienste: „Tag“ an Mo–Fr → IK3; alle übrigen bleiben ohne Position (E9),
+///   erhalten aber ihre historischen Zeiten. Es wird nichts gelöscht.
+fn migration_v2(transaction: &Transaction) -> rusqlite::Result<()> {
+    transaction.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS shift_definitions (
+            id TEXT PRIMARY KEY NOT NULL,
+            name TEXT NOT NULL,
+            color TEXT NOT NULL,
+            start_min INTEGER NOT NULL CHECK (start_min BETWEEN 0 AND 1439),
+            end_min INTEGER NOT NULL CHECK (end_min BETWEEN 0 AND 1439),
+            workdays INTEGER NOT NULL DEFAULT 127 CHECK (workdays BETWEEN 1 AND 127),
+            night_rules INTEGER NOT NULL DEFAULT 0,
+            active INTEGER NOT NULL DEFAULT 1,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (start_min <> end_min)
+        );
+
+        CREATE TABLE IF NOT EXISTS positions (
+            id TEXT PRIMARY KEY NOT NULL,
+            code TEXT NOT NULL,
+            name TEXT NOT NULL DEFAULT '',
+            shift_id TEXT NOT NULL,
+            color TEXT,
+            demand INTEGER NOT NULL DEFAULT 1 CHECK (demand >= 0),
+            active INTEGER NOT NULL DEFAULT 1,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+            FOREIGN KEY (shift_id)
+                REFERENCES shift_definitions(id)
+                ON DELETE RESTRICT
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_positions_code
+            ON positions(code COLLATE NOCASE);
+
+        CREATE INDEX IF NOT EXISTS idx_positions_shift
+            ON positions(shift_id);
+
+        CREATE TABLE IF NOT EXISTS employee_position_permissions (
+            employee_id TEXT NOT NULL,
+            position_id TEXT NOT NULL,
+            allowed INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+            PRIMARY KEY (employee_id, position_id),
+
+            FOREIGN KEY (employee_id)
+                REFERENCES employees(id)
+                ON DELETE CASCADE,
+
+            FOREIGN KEY (position_id)
+                REFERENCES positions(id)
+                ON DELETE CASCADE
+        );
+        "#,
+    )?;
+
+    add_column_if_missing(transaction, "shifts", "position_id", "TEXT REFERENCES positions(id)")?;
+    add_column_if_missing(transaction, "shifts", "snapshot_code", "TEXT")?;
+    add_column_if_missing(transaction, "shifts", "snapshot_start_min", "INTEGER")?;
+    add_column_if_missing(transaction, "shifts", "snapshot_duration_min", "INTEGER")?;
+    add_column_if_missing(transaction, "shifts", "snapshot_night_rules", "INTEGER")?;
+    add_column_if_missing(
+        transaction,
+        "schedule_draft_assignments",
+        "position_id",
+        "TEXT REFERENCES positions(id)",
+    )?;
+    add_column_if_missing(transaction, "schedule_drafts", "planning_model", "INTEGER NOT NULL DEFAULT 1")?;
+
+    transaction.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_shifts_position ON shifts(position_id);",
+    )?;
+
+    // Ausgangskonfiguration nur bei leerem Katalog (wiederholbar ohne Duplikate).
+    let existing: i64 = transaction.query_row("SELECT COUNT(*) FROM shift_definitions", [], |row| row.get(0))?;
+    if existing == 0 {
+        for (name, color, start, end, workdays, night, sort, codes) in V2_SEED_SHIFTS {
+            let shift_id: String =
+                transaction.query_row("SELECT lower(hex(randomblob(16)))", [], |row| row.get(0))?;
+            transaction.execute(
+                r#"
+                INSERT INTO shift_definitions (id, name, color, start_min, end_min, workdays, night_rules, active, sort_order)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8)
+                "#,
+                params![shift_id, name, color, start, end, workdays, night, sort],
+            )?;
+            for (index, code) in codes.iter().enumerate() {
+                transaction.execute(
+                    r#"
+                    INSERT INTO positions (id, code, name, shift_id, color, demand, active, sort_order)
+                    VALUES (lower(hex(randomblob(16))), ?1, ?1, ?2, NULL, 1, 1, ?3)
+                    "#,
+                    params![code, shift_id, (index as i64 + 1) * 10],
+                )?;
+            }
+        }
+    }
+
+    // Altdienste: historische Zeiten ergänzen (nur wo noch nicht gesetzt).
+    for (label, start, duration, night) in V1_LEGACY_TIMES {
+        transaction.execute(
+            r#"
+            UPDATE shifts
+            SET snapshot_code = COALESCE(snapshot_code, shift_type),
+                snapshot_start_min = COALESCE(snapshot_start_min, ?2),
+                snapshot_duration_min = COALESCE(snapshot_duration_min, ?3),
+                snapshot_night_rules = COALESCE(snapshot_night_rules, ?4)
+            WHERE shift_type = ?1 AND position_id IS NULL
+            "#,
+            params![label, start, duration, night],
+        )?;
+    }
+
+    // „Tag“ an Werktagen eindeutig → IK3 (falls die Position existiert).
+    // strftime('%w'): 0 = Sonntag, 6 = Samstag.
+    transaction.execute(
+        r#"
+        UPDATE shifts
+        SET position_id = (SELECT id FROM positions WHERE code = 'IK3' COLLATE NOCASE),
+            snapshot_code = 'IK3'
+        WHERE shift_type = 'Tag'
+          AND position_id IS NULL
+          AND strftime('%w', shift_date) NOT IN ('0', '6')
+          AND EXISTS (SELECT 1 FROM positions WHERE code = 'IK3' COLLATE NOCASE)
+        "#,
+        [],
+    )?;
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,14 +480,14 @@ mod tests {
 
         let employees_before = snapshot(&connection, EMPLOYEE_BASE_COLUMNS);
         let requests_before = snapshot(&connection, "SELECT * FROM free_requests ORDER BY id");
-        let shifts_before = snapshot(&connection, "SELECT * FROM shifts ORDER BY id");
+        let shifts_before = snapshot(&connection, SHIFTS_BASE_COLUMNS);
 
         let backup = run_migrations(&mut connection, &dir.join("backups")).unwrap();
 
         assert_eq!(user_version(&connection).unwrap(), LATEST_VERSION);
         assert_eq!(snapshot(&connection, EMPLOYEE_BASE_COLUMNS), employees_before);
         assert_eq!(snapshot(&connection, "SELECT * FROM free_requests ORDER BY id"), requests_before);
-        assert_eq!(snapshot(&connection, "SELECT * FROM shifts ORDER BY id"), shifts_before);
+        assert_eq!(snapshot(&connection, SHIFTS_BASE_COLUMNS), shifts_before);
 
         let defaults = snapshot(
             &connection,
@@ -339,7 +507,7 @@ mod tests {
         let backup_connection = Connection::open(&backup).unwrap();
         assert_eq!(user_version(&backup_connection).unwrap(), 0);
         assert_eq!(snapshot(&backup_connection, EMPLOYEE_BASE_COLUMNS), employees_before);
-        assert_eq!(snapshot(&backup_connection, "SELECT * FROM shifts ORDER BY id"), shifts_before);
+        assert_eq!(snapshot(&backup_connection, SHIFTS_BASE_COLUMNS), shifts_before);
 
         // Neue Tabellen sind vorhanden.
         let tables = snapshot(
@@ -437,5 +605,196 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM shifts", [], |row| row.get(0))
             .unwrap();
         assert_eq!(shifts, 2);
+    }
+
+    // ------------------------------------------------------------------
+    // Migration v2 (Phase 6)
+    // ------------------------------------------------------------------
+
+    /// Datenbank im Stand v1 mit erfundenen Testdaten inkl. Entwurf und Altdiensten.
+    fn v1_database_with_data(dir: &Path) -> Connection {
+        let mut connection = v0_database(dir);
+        insert_test_data(&connection);
+        let transaction = connection.transaction().unwrap();
+        migration_v1(&transaction).unwrap();
+        transaction.pragma_update(None, "user_version", 1).unwrap();
+        transaction.commit().unwrap();
+        connection
+            .execute_batch(
+                r#"
+                UPDATE employees SET exclude_from_auto_planning = 0, individual_day = 1 WHERE id = 't1';
+                -- 2026-12-07 = Montag, 2026-12-12 = Samstag
+                INSERT INTO shifts (id, employee_id, shift_date, shift_type, note)
+                VALUES ('s3', 't1', '2026-12-07', 'Tag', ''),
+                       ('s4', 't2', '2026-12-12', 'Tag', ''),
+                       ('s5', 't2', '2026-12-08', 'Nacht', '');
+                INSERT INTO schedule_drafts (id, plan_year, plan_month, generator_version, seed,
+                    config_json, base_fingerprint)
+                VALUES ('old', 2026, 12, '1.0.0', 1, '{}', 'fp');
+                INSERT INTO schedule_draft_assignments (id, draft_id, employee_id, shift_date, shift_type)
+                VALUES ('a1', 'old', 't1', '2026-12-02', 'Tag');
+                "#,
+            )
+            .unwrap();
+        connection
+    }
+
+    const EMPLOYEE_V1_COLUMNS: &str = "SELECT id, first_name, last_name, personnel_number, \
+        active, shift_profile, individual_early, individual_day, individual_late, \
+        individual_night, weekly_hours, contract_type, note, exclude_from_auto_planning, \
+        auto_planning_note FROM employees ORDER BY id";
+    const SHIFTS_BASE_COLUMNS: &str =
+        "SELECT id, employee_id, shift_date, shift_type, note FROM shifts ORDER BY id";
+    const DRAFTS_BASE_COLUMNS: &str = "SELECT id, plan_year, plan_month, status, is_stale, \
+        generator_version, seed, config_json, base_fingerprint FROM schedule_drafts ORDER BY id";
+
+    #[test]
+    fn v2_preserves_data_seeds_catalog_and_marks_old_drafts() {
+        let dir = temp_dir("v2-preserve");
+        let mut connection = v1_database_with_data(&dir);
+
+        let employees = snapshot(&connection, EMPLOYEE_V1_COLUMNS);
+        let requests = snapshot(&connection, "SELECT * FROM free_requests ORDER BY id");
+        let shifts = snapshot(&connection, SHIFTS_BASE_COLUMNS);
+        let drafts = snapshot(&connection, DRAFTS_BASE_COLUMNS);
+        let assignments = snapshot(&connection, "SELECT id, draft_id, employee_id, shift_date, shift_type, source FROM schedule_draft_assignments");
+
+        let backup = run_migrations(&mut connection, &dir.join("backups")).unwrap();
+
+        assert_eq!(user_version(&connection).unwrap(), 2);
+        assert_eq!(snapshot(&connection, EMPLOYEE_V1_COLUMNS), employees, "Mitarbeiter unverändert");
+        assert_eq!(snapshot(&connection, "SELECT * FROM free_requests ORDER BY id"), requests);
+        assert_eq!(snapshot(&connection, SHIFTS_BASE_COLUMNS), shifts, "Dienste unverändert");
+        assert_eq!(snapshot(&connection, DRAFTS_BASE_COLUMNS), drafts);
+        assert_eq!(
+            snapshot(&connection, "SELECT id, draft_id, employee_id, shift_date, shift_type, source FROM schedule_draft_assignments"),
+            assignments
+        );
+
+        // Sicherung im Stand v1, lesbar und vollständig.
+        let backup = backup.expect("Sicherung vor v2");
+        assert!(backup.file_name().unwrap().to_string_lossy().starts_with("dienstplan-v1-"));
+        let backup_connection = Connection::open(&backup).unwrap();
+        assert_eq!(user_version(&backup_connection).unwrap(), 1);
+        assert_eq!(snapshot(&backup_connection, EMPLOYEE_V1_COLUMNS), employees);
+
+        // Ausgangskonfiguration.
+        let shifts_catalog = snapshot(
+            &connection,
+            "SELECT name, color, start_min, end_min, workdays, night_rules, active FROM shift_definitions ORDER BY sort_order",
+        );
+        assert_eq!(
+            shifts_catalog,
+            vec![
+                "Text(\"Früh\")|Text(\"#f2c65f\")|Integer(360)|Integer(840)|Integer(127)|Integer(0)|Integer(1)",
+                "Text(\"Spät\")|Text(\"#df9b55\")|Integer(840)|Integer(1320)|Integer(127)|Integer(0)|Integer(1)",
+                "Text(\"Nacht\")|Text(\"#8fb4e3\")|Integer(1320)|Integer(360)|Integer(127)|Integer(1)|Integer(1)",
+                "Text(\"IK3\")|Text(\"#c4ee8f\")|Integer(480)|Integer(960)|Integer(31)|Integer(0)|Integer(1)",
+            ]
+        );
+        let positions = snapshot(
+            &connection,
+            "SELECT s.name, p.code, p.demand, p.active, p.color IS NULL FROM positions p \
+             JOIN shift_definitions s ON s.id = p.shift_id ORDER BY s.sort_order, p.sort_order",
+        );
+        let expected: Vec<String> = [
+            ("Früh", "LF"), ("Früh", "IK1F"), ("Früh", "IK2F"),
+            ("Spät", "LS"), ("Spät", "IK1S"), ("Spät", "IK2S"),
+            ("Nacht", "LN"), ("Nacht", "IK1N"),
+            ("IK3", "IK3"),
+        ]
+        .iter()
+        .map(|(shift, code)| format!("Text(\"{shift}\")|Text(\"{code}\")|Integer(1)|Integer(1)|Integer(1)"))
+        .collect();
+        assert_eq!(positions, expected);
+
+        // Keine Berechtigungen (alle „Nein“).
+        let permissions: i64 = connection
+            .query_row("SELECT COUNT(*) FROM employee_position_permissions", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(permissions, 0);
+
+        // Bestehender Entwurf = altes Planungsmodell; Entwurfsdienste ohne Position.
+        let model: i64 = connection
+            .query_row("SELECT planning_model FROM schedule_drafts WHERE id = 'old'", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(model, 1);
+        let positioned: i64 = connection
+            .query_row("SELECT COUNT(*) FROM schedule_draft_assignments WHERE position_id IS NOT NULL", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(positioned, 0);
+
+        // Altdienste: Tag am Montag → IK3; Tag am Samstag und Nacht ohne Position,
+        // jeweils mit historischen Zeiten; Urlaub ohne Zeitangaben.
+        let legacy = snapshot(
+            &connection,
+            "SELECT s.id, p.code, s.snapshot_code, s.snapshot_start_min, s.snapshot_duration_min, \
+             s.snapshot_night_rules FROM shifts s LEFT JOIN positions p ON p.id = s.position_id ORDER BY s.id",
+        );
+        assert_eq!(
+            legacy,
+            vec![
+                "Text(\"s1\")|Null|Text(\"Früh\")|Integer(360)|Integer(480)|Integer(0)",
+                "Text(\"s2\")|Null|Null|Null|Null|Null",
+                "Text(\"s3\")|Text(\"IK3\")|Text(\"IK3\")|Integer(480)|Integer(480)|Integer(0)",
+                "Text(\"s4\")|Null|Text(\"Tag\")|Integer(480)|Integer(480)|Integer(0)",
+                "Text(\"s5\")|Null|Text(\"Nacht\")|Integer(1320)|Integer(480)|Integer(1)",
+            ]
+        );
+    }
+
+    #[test]
+    fn v2_is_repeatable_without_duplicates() {
+        let dir = temp_dir("v2-repeat");
+        let mut connection = v1_database_with_data(&dir);
+        run_migrations(&mut connection, &dir.join("backups")).unwrap();
+
+        let transaction = connection.transaction().unwrap();
+        migration_v2(&transaction).unwrap();
+        transaction.commit().unwrap();
+
+        let count = |sql: &str| -> i64 { connection.query_row(sql, [], |row| row.get(0)).unwrap() };
+        assert_eq!(count("SELECT COUNT(*) FROM shift_definitions"), 4);
+        assert_eq!(count("SELECT COUNT(*) FROM positions"), 9);
+        assert_eq!(count("SELECT COUNT(*) FROM employee_position_permissions"), 0);
+        assert_eq!(count("SELECT COUNT(*) FROM shifts"), 5);
+        assert!(run_migrations(&mut connection, &dir.join("backups")).unwrap().is_none());
+    }
+
+    #[test]
+    fn failing_v2_rolls_back_completely() {
+        let dir = temp_dir("v2-rollback");
+        let mut connection = v1_database_with_data(&dir);
+        // Unverträgliche Vorabtabelle erzwingt einen Fehler mitten in v2.
+        connection.execute_batch("CREATE TABLE positions (id TEXT PRIMARY KEY);").unwrap();
+        let shifts_before = snapshot(&connection, SHIFTS_BASE_COLUMNS);
+
+        let result = run_migrations(&mut connection, &dir.join("backups"));
+
+        assert!(result.is_err());
+        assert_eq!(user_version(&connection).unwrap(), 1, "Version unverändert");
+        let has_table: i64 = connection
+            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name = 'shift_definitions'", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(has_table, 0, "keine Teil-Tabellen");
+        let transaction = connection.transaction().unwrap();
+        assert!(!column_exists(&transaction, "shifts", "position_id").unwrap(), "keine Teil-Spalten");
+        assert!(!column_exists(&transaction, "schedule_drafts", "planning_model").unwrap());
+        drop(transaction);
+        assert_eq!(snapshot(&connection, SHIFTS_BASE_COLUMNS), shifts_before);
+        // Die Sicherung wurde vor dem Versuch angelegt.
+        assert_eq!(fs::read_dir(dir.join("backups")).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn fresh_database_gets_catalog_without_permissions() {
+        let dir = temp_dir("v2-fresh");
+        let mut connection = v0_database(&dir);
+        run_migrations(&mut connection, &dir.join("backups")).unwrap();
+        let count = |sql: &str| -> i64 { connection.query_row(sql, [], |row| row.get(0)).unwrap() };
+        assert_eq!(count("SELECT COUNT(*) FROM positions WHERE active = 1"), 9);
+        assert_eq!(count("SELECT COUNT(*) FROM shift_definitions WHERE workdays = 31"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM shift_definitions WHERE night_rules = 1"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM employee_position_permissions"), 0);
     }
 }

@@ -7,6 +7,7 @@
 //! nach bestandener Prüfung.
 
 use super::calendar::MonthContext;
+use super::catalog::{PLANNING_MODEL_LEGACY, PLANNING_MODEL_POSITIONS};
 use super::feasibility::{check_feasibility, FeasibilityReport};
 use super::generator::{diagnose_assignments, generate, SlotDiagnosis};
 use super::model::{
@@ -23,6 +24,18 @@ use sha2::{Digest, Sha256};
 pub const STATUS_DRAFT: &str = "Entwurf";
 pub const STATUS_APPLIED: &str = "Übernommen";
 pub const STATUS_DISCARDED: &str = "Verworfen";
+
+/// Planungsmodell, das der aktuelle Generator erzeugt. Bis zur Umstellung des
+/// Generators (Phase 6, Schritt 6) ist das noch das alte Modell; die
+/// Generierung ist bis dahin über `ensure_generation_allowed` gesperrt.
+pub const GENERATED_PLANNING_MODEL: i64 = PLANNING_MODEL_LEGACY;
+
+/// Mindestens erforderliches Planungsmodell für Bearbeiten, Prüfen und Übernehmen.
+pub const REQUIRED_PLANNING_MODEL: i64 = PLANNING_MODEL_POSITIONS;
+
+pub const LEGACY_MODEL_MESSAGE: &str = "Dieser Entwurf wurde mit dem alten Planungsmodell \
+     (Schichttypen ohne Positionen) erstellt. Er kann angesehen, verworfen oder gelöscht, aber nicht \
+     mehr bearbeitet, erneut geprüft oder übernommen werden. Bitte nach der Umstellung neu generieren.";
 
 /// Präfix der Notiz automatisch erzeugter Frei-Einträge (siehe `App.tsx`).
 const AUTO_FREE_NOTE_PREFIX: &str = "Automatisch aus Freiwunsch";
@@ -61,6 +74,8 @@ pub struct DraftSummary {
     pub open_slots: u32,
     pub errors: u32,
     pub draft_slots: u32,
+    /// 1 = altes Modell (Schichttypen), 2 = positionsbasiert (Phase 6).
+    pub planning_model: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -111,6 +126,8 @@ pub enum ApplyOutcome {
     IncompleteNotAcknowledged,
     Collision,
     NotDraft,
+    /// Entwurf im alten Planungsmodell (E8) – nicht übernehmbar.
+    LegacyModel,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -264,7 +281,8 @@ pub fn load_planning_input(
     })
 }
 
-/// SHA-256 über alle Einträge in `shifts` im Ladefenster.
+/// SHA-256 über alle Einträge in `shifts` im Ladefenster (inkl. Position)
+/// sowie über die Schicht- und Positionsdefinitionen (E11).
 pub fn fingerprint(connection: &Connection, context: &MonthContext) -> Result<String, String> {
     let mut hasher = Sha256::new();
     hasher.update(format!("{}..{}\n", context.window_start, context.window_end));
@@ -274,6 +292,35 @@ pub fn fingerprint(connection: &Connection, context: &MonthContext) -> Result<St
         hasher.update(date.as_bytes());
         hasher.update([0x1f]);
         hasher.update(label.as_bytes());
+        hasher.update([0x1e]);
+    }
+    let mut statement = connection
+        .prepare(
+            r#"
+            SELECT 'P', employee_id || '|' || shift_date || '|' || COALESCE(position_id, '')
+            FROM shifts WHERE shift_date BETWEEN ?1 AND ?2
+            UNION ALL
+            SELECT 'S', id || '|' || name || '|' || color || '|' || start_min || '|' || end_min || '|'
+                || workdays || '|' || night_rules || '|' || active
+            FROM shift_definitions
+            UNION ALL
+            SELECT 'O', id || '|' || code || '|' || shift_id || '|' || COALESCE(color, '') || '|'
+                || demand || '|' || active
+            FROM positions
+            ORDER BY 1, 2
+            "#,
+        )
+        .map_err(|error| format!("Fingerprint konnte nicht berechnet werden: {error}"))?;
+    let rows = statement
+        .query_map(
+            params![context.window_start.to_string(), context.window_end.to_string()],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )
+        .map_err(|error| format!("Fingerprint konnte nicht berechnet werden: {error}"))?;
+    for row in rows {
+        let (kind, value) = row.map_err(|error| format!("Fingerprint konnte nicht berechnet werden: {error}"))?;
+        hasher.update(kind.as_bytes());
+        hasher.update(value.as_bytes());
         hasher.update([0x1e]);
     }
     Ok(hasher
@@ -306,7 +353,7 @@ fn read_draft_row(connection: &Connection, draft_id: &str) -> Result<DraftRow, S
             r#"
             SELECT id, plan_year, plan_month, status, title, seed, generator_version,
                    is_stale, stale_since, validated_at, created_at, updated_at, applied_at,
-                   config_json, base_fingerprint, report_json
+                   config_json, base_fingerprint, report_json, planning_model
             FROM schedule_drafts WHERE id = ?1
             "#,
             params![draft_id],
@@ -333,6 +380,7 @@ fn read_draft_row(connection: &Connection, draft_id: &str) -> Result<DraftRow, S
                         open_slots: 0,
                         errors: 0,
                         draft_slots: 0,
+                        planning_model: row.get(16)?,
                     },
                     config_json,
                     row.get::<_, String>(14)?,
@@ -352,6 +400,15 @@ fn read_draft_row(connection: &Connection, draft_id: &str) -> Result<DraftRow, S
             }
             Ok(DraftRow { summary, config, base_fingerprint, report })
         })
+}
+
+/// Entwürfe im alten Planungsmodell sind gesperrt (E8).
+fn ensure_current_model(row: &DraftRow) -> Result<(), String> {
+    if row.summary.planning_model < REQUIRED_PLANNING_MODEL {
+        Err(LEGACY_MODEL_MESSAGE.to_string())
+    } else {
+        Ok(())
+    }
 }
 
 fn fill_summary(summary: &mut DraftSummary, report: &DraftReport) {
@@ -584,8 +641,8 @@ pub fn generate_draft(
         .execute(
             r#"
             INSERT INTO schedule_drafts (id, plan_year, plan_month, status, title, generator_version,
-                seed, config_json, report_json, base_fingerprint, validated_at)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CURRENT_TIMESTAMP)
+                seed, config_json, report_json, base_fingerprint, validated_at, planning_model)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CURRENT_TIMESTAMP, ?11)
             "#,
             params![
                 draft_id,
@@ -598,6 +655,7 @@ pub fn generate_draft(
                 config_json,
                 report_json,
                 base_fingerprint,
+                GENERATED_PLANNING_MODEL,
             ],
         )
         .map_err(|error| format!("Entwurf konnte nicht gespeichert werden: {error}"))?;
@@ -646,6 +704,7 @@ pub fn update_draft_assignment(
     if row.summary.status != STATUS_DRAFT {
         return Err(format!("Der Entwurf hat den Status „{}“ und kann nicht bearbeitet werden.", row.summary.status));
     }
+    ensure_current_model(&row)?;
     let context = MonthContext::new(row.summary.year, row.summary.month)?;
     if !context.contains(date) {
         return Err("Das Datum liegt außerhalb des Planungsmonats.".into());
@@ -716,6 +775,7 @@ pub fn update_draft_assignment(
 /// Die Aktualität (Fingerprint) bleibt unverändert.
 pub fn validate_draft(connection: &Connection, draft_id: &str) -> Result<DraftReport, String> {
     let row = read_draft_row(connection, draft_id)?;
+    ensure_current_model(&row)?;
     let input = load_planning_input(connection, row.summary.year, row.summary.month, row.config.clone())?;
     let assignments = load_assignments(connection, draft_id)?;
     let feasibility = row.report.and_then(|report| report.feasibility);
@@ -731,6 +791,7 @@ pub fn revalidate_draft(connection: &mut Connection, draft_id: &str) -> Result<D
     if row.summary.status != STATUS_DRAFT {
         return Err(format!("Der Entwurf hat den Status „{}“.", row.summary.status));
     }
+    ensure_current_model(&row)?;
     let context = MonthContext::new(row.summary.year, row.summary.month)?;
 
     let transaction = connection
@@ -797,6 +858,9 @@ fn apply_in_transaction(
             format!("Der Entwurf hat den Status „{}“ und kann nicht übernommen werden.", row.summary.status),
             None,
         ));
+    }
+    if let Err(message) = ensure_current_model(&row) {
+        return Ok(rejected(ApplyOutcome::LegacyModel, message, None));
     }
     if row.summary.is_stale {
         return Ok(rejected(
