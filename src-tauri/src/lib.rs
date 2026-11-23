@@ -41,7 +41,16 @@ pub fn run() {
             scheduler::commands::revalidate_schedule_draft_command,
             scheduler::commands::apply_schedule_draft_command,
             scheduler::commands::discard_schedule_draft_command,
-            scheduler::commands::delete_schedule_draft_command
+            scheduler::commands::delete_schedule_draft_command,
+            scheduler::catalog_commands::get_catalog_overview_command,
+            scheduler::catalog_commands::create_shift_definition_command,
+            scheduler::catalog_commands::update_shift_definition_command,
+            scheduler::catalog_commands::set_shift_definition_active_command,
+            scheduler::catalog_commands::delete_shift_definition_command,
+            scheduler::catalog_commands::create_position_command,
+            scheduler::catalog_commands::update_position_command,
+            scheduler::catalog_commands::set_position_active_command,
+            scheduler::catalog_commands::delete_position_command
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,0 +1,373 @@
+/* =========================================================
+   DIENSTPLAN – SCHICHTEN & POSITIONEN
+   Orientiert an EmployeeManagement.css; Dialoge nutzen die
+   gen-modal-Klassen aus ScheduleGenerator.css.
+   ========================================================= */
+
+.cat-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cat-page .employee-page-header {
+  margin-bottom: 4px;
+}
+
+.cat-page .eyebrow {
+  color: #a66c0b;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.cat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cat-shift-card {
+  border: 1px solid #d6d0c5;
+  border-left: 6px solid #d6d0c5;
+  border-radius: 9px;
+  background: #faf8f3;
+  box-shadow: 0 3px 12px rgba(54, 48, 39, 0.06);
+  overflow: hidden;
+}
+
+.cat-shift-card.inactive {
+  background: #f3f0ea;
+}
+
+.cat-shift-card.inactive .cat-shift-title,
+.cat-shift-card.inactive .cat-positions {
+  opacity: 0.65;
+}
+
+.cat-shift-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border-bottom: 1px solid #e4ded4;
+}
+
+.cat-shift-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cat-shift-title h2 {
+  margin: 0 0 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: #302c27;
+  font-size: 16px;
+}
+
+.cat-shift-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  color: #6e675f;
+  font-size: 12px;
+}
+
+.cat-shift-demand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 90px;
+  padding: 6px 10px;
+  border: 1px solid #e4ddd2;
+  border-radius: 8px;
+  background: #fffdf9;
+}
+
+.cat-shift-demand strong {
+  color: #24211e;
+  font-size: 20px;
+  line-height: 1.1;
+}
+
+.cat-shift-demand span {
+  color: #8a8278;
+  font-size: 10px;
+}
+
+.cat-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.cat-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  border: 1px solid rgba(48, 44, 39, 0.2);
+  border-radius: 4px;
+  vertical-align: -2px;
+}
+
+.cat-swatch.large {
+  width: 34px;
+  height: 34px;
+  margin: 0;
+  border-radius: 8px;
+  flex: 0 0 34px;
+}
+
+.cat-hex {
+  color: #6e675f;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+}
+
+.cat-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 9px;
+  background: #ede8df;
+  color: #625b52;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.cat-badge.night {
+  background: #dfe8f6;
+  color: #36557f;
+}
+
+.cat-positions {
+  padding: 10px 16px 14px;
+}
+
+.cat-positions-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  color: #625b52;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.cat-add-position {
+  padding: 4px 10px;
+  border: 1px solid #e3b55f;
+  border-radius: 7px;
+  background: #fff9ed;
+  color: #b66f09;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.cat-add-position:hover {
+  background: #fff0d5;
+}
+
+.cat-empty {
+  margin: 4px 0 0;
+}
+
+.cat-code {
+  display: inline-flex;
+  min-width: 44px;
+  justify-content: center;
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: #302c27;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.cat-position-table td {
+  vertical-align: middle;
+}
+
+/* ---------- Dialoge ---------- */
+
+.cat-modal {
+  width: min(600px, 100%);
+}
+
+.cat-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cat-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: #4f4941;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cat-form input:not([type="checkbox"]):not([type="color"]),
+.cat-form select {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid #d6d0c5;
+  border-radius: 7px;
+  background: #fffdf9;
+  color: #302c27;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.cat-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.cat-form-row > label {
+  flex: 1 1 120px;
+}
+
+.cat-form-row > .cat-grow {
+  flex: 2 1 200px;
+}
+
+.cat-duration {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 110px;
+  padding: 4px 10px;
+  border: 1px dashed #d6d0c5;
+  border-radius: 7px;
+  color: #6e675f;
+  font-size: 11px;
+}
+
+.cat-duration strong {
+  color: #302c27;
+  font-size: 14px;
+}
+
+.cat-duration small {
+  color: #36557f;
+  font-weight: 700;
+}
+
+.cat-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cat-field-title {
+  color: #4f4941;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cat-field-error {
+  color: #b24b42;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.cat-weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cat-form label.cat-weekday {
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 1px solid #d6d0c5;
+  border-radius: 7px;
+  background: #fffdf9;
+  cursor: pointer;
+}
+
+.cat-form label.cat-weekday.checked {
+  border-color: #e9a11c;
+  background: #fff3da;
+}
+
+.cat-weekday input {
+  accent-color: #d89b27;
+}
+
+.cat-color-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cat-color-input input[type="color"] {
+  width: 44px;
+  height: 36px;
+  padding: 2px;
+  border: 1px solid #d6d0c5;
+  border-radius: 7px;
+  background: #fffdf9;
+  cursor: pointer;
+}
+
+.cat-color-input input:not([type="color"]) {
+  width: 110px;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+.cat-color-preview {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  min-width: 90px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid rgba(48, 44, 39, 0.15);
+  border-radius: 7px;
+  color: #302c27;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.cat-form .toggle-row {
+  flex-direction: row;
+  font-weight: 400;
+}
+
+.cat-inline-toggle {
+  border-top: 0 !important;
+  padding: 0 !important;
+}
+
+.cat-form label.cat-check {
+  flex-direction: row;
+  font-weight: 400;
+}
+
+@media (max-width: 900px) {
+  .cat-shift-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cat-actions {
+    justify-content: flex-start;
+  }
+}

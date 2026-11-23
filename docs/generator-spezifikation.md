@@ -478,7 +478,7 @@ Tagesbedarf: Mo–Fr 9, Sa/So 8. Planungseinheit: Kalendertag × Position.
 |---|---|---|
 | 1 | Datenmodell und Typen (`scheduler/catalog.rs`, `src/types/catalog.ts`), Sperre der Generierung während der Umstellung | erledigt |
 | 2 | Migration v2 und Repository | erledigt |
-| 3 | Schicht- und Positionsverwaltung | offen |
+| 3 | Schicht- und Positionsverwaltung | erledigt |
 | 4 | Mitarbeiterberechtigungen und Berechtigungsmatrix | offen |
 | 5 | Positionsbasierte unabhängige Validierung | offen |
 | 6 | Positionsbasierter Generator (hebt die Sperre auf) | offen |
@@ -568,3 +568,30 @@ Bis die positionsbasierte Planung fertig ist, ist der bisherige Generator
   (Standard: jeder Tag).
 - Ein gezielter Suchzug verlagert Dienste von Wunschtagen (Normal/Wichtig)
   auf freie Mitarbeiter; Regeln und Gewichte sind unverändert.
+
+### Schicht- und Positionsverwaltung (Schritt 3)
+
+Menüpunkt **„Schichten & Positionen“** (`ShiftPositionManagement.tsx`, Dialoge in
+`components/catalog/`). Die Oberfläche nutzt ausschließlich die
+Repository-Funktionen aus Schritt 2 über die Kommandos in
+`scheduler/catalog_commands.rs`; jede Änderung liefert die aktuelle Übersicht
+(`catalog_overview`) mit berechneten Werten zurück.
+
+- Je Schicht eine Karte: Farbfeld, Hex-Wert, Zeiten (`22:00–06:00 (+1)`), Dauer,
+  Arbeitstage, Nachtregeln, Aktiv-Status, Bedarfssumme der aktiven Positionen.
+- Darunter die Positionen: Kürzel in wirksamer Farbe, Name, Farbe (eigene oder
+  „Schichtfarbe“), Bedarf, Status, Verwendung (Dienste, Entwurfsdienste,
+  Berechtigungen).
+- Schichtdialog: Name, Farbwähler und Hex-Feld mit Vorschau, Beginn/Ende mit
+  Dauer und Hinweis „endet am Folgetag“, Arbeitstage Mo–So, Nachtregeln
+  (bei neuen Schichten über Mitternacht vorbelegt), Aktiv, Sortierung.
+  Änderungen an Zeiten, Arbeitstagen oder Nachtregeln erfordern eine
+  Bestätigung (offene Entwürfe veralten, Dienste behalten ihre Zeiten).
+- Positionsdialog: Kürzel (eindeutig, max. 12 Zeichen, ohne Leerzeichen),
+  Name, Schicht, Schichtfarbe übernehmen oder eigene Farbe, Bedarf (ganze
+  Zahl ≥ 0; negative Werte lehnt auch das Backend ab), Aktiv, Sortierung.
+- Aktivieren/Deaktivieren und Löschen jeweils mit Bestätigung. Ist Löschen
+  wegen abhängiger Daten nicht möglich, wird die Deaktivierung angeboten.
+- Keine fest hinterlegten Schicht- oder Positionsfarben; alle Farben kommen
+  aus der Datenbank. Keine Begrenzung der Anzahl von Schichten/Positionen.
+- Der Übergangsgenerator (Modell 3) ist von Katalogänderungen unabhängig.

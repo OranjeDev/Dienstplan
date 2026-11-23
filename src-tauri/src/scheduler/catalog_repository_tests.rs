@@ -342,3 +342,165 @@ fn legacy_model_drafts_are_locked_but_viewable() {
     assert_eq!(discard_draft(&connection, &id).unwrap().status, STATUS_DISCARDED);
     delete_draft(&connection, &id).unwrap();
 }
+
+// ---------------------------------------------------------------------------
+// Verwaltungsoberfläche (Phase 6, Schritt 3)
+// ---------------------------------------------------------------------------
+
+fn input(code: &str, shift_id: &str, demand: i64) -> PositionInput {
+    PositionInput {
+        id: String::new(),
+        code: code.into(),
+        name: format!("Position {code}"),
+        shift_id: shift_id.into(),
+        color: None,
+        demand,
+        active: true,
+        sort_order: 90,
+    }
+}
+
+#[test]
+fn overview_shows_durations_demand_colors_and_dependencies() {
+    let connection = database("overview");
+    let overview = catalog_overview(&connection).unwrap();
+    assert_eq!(overview.shifts.len(), 4);
+    assert_eq!(overview.positions.len(), 9);
+
+    let by_name = |name: &str| overview.shifts.iter().find(|s| s.shift.name == name).unwrap();
+    let early = by_name("Früh");
+    assert_eq!((early.duration_min, early.crosses_midnight, early.demand, early.position_count), (480, false, 3, 3));
+    assert_eq!(early.workdays_label, "Mo–So");
+    let night = by_name("Nacht");
+    assert!(night.crosses_midnight, "22:00–06:00 endet am Folgetag");
+    assert_eq!((night.duration_min, night.demand, night.position_count), (480, 2, 2));
+    assert!(night.shift.night_rules);
+    let ik3 = by_name("IK3");
+    assert_eq!(ik3.workdays_label, "Mo–Fr");
+    assert_eq!(ik3.shift.workdays, Workdays::MONDAY_TO_FRIDAY);
+    assert_eq!((ik3.demand, ik3.duration_min), (1, 480));
+
+    // Reihenfolge Schicht → Position; Farbvererbung; keine Abhängigkeiten.
+    let codes: Vec<&str> = overview.positions.iter().map(|p| p.position.code.as_str()).collect();
+    assert_eq!(codes, vec!["LF", "IK1F", "IK2F", "LS", "IK1S", "IK2S", "LN", "IK1N", "IK3"]);
+    let lf = &overview.positions[0];
+    assert!(lf.inherits_color && lf.plannable);
+    assert_eq!(lf.effective_color, "#f2c65f");
+    let ik3_position = overview.positions.iter().find(|p| p.position.code == "IK3").unwrap();
+    assert_eq!(ik3_position.effective_color, "#c4ee8f");
+    assert!(overview.positions.iter().all(|p| !p.dependencies.blocks_deletion()));
+}
+
+#[test]
+fn own_position_color_and_inactive_state_are_reflected() {
+    let connection = database("overview-color");
+    let lf = position_id(&connection, "LF");
+    let mut position = find_position(&connection, &lf).unwrap();
+    position.color = Some("#AA0011".into());
+    update_position(&connection, position).unwrap();
+    set_position_active(&connection, &position_id(&connection, "IK2F"), false).unwrap();
+
+    let overview = catalog_overview(&connection).unwrap();
+    let lf = overview.positions.iter().find(|p| p.position.code == "LF").unwrap();
+    assert!(!lf.inherits_color);
+    assert_eq!(lf.effective_color, "#aa0011");
+    let ik2f = overview.positions.iter().find(|p| p.position.code == "IK2F").unwrap();
+    assert!(!ik2f.plannable);
+    let early = overview.shifts.iter().find(|s| s.shift.name == "Früh").unwrap();
+    assert_eq!(early.demand, 2, "Bedarfssumme nur aus aktiven Positionen");
+    assert_eq!(early.position_count, 3);
+
+    // Inaktive Schicht → ihre Positionen sind nicht planbar.
+    let night = load_shifts(&connection).unwrap().into_iter().find(|s| s.name == "Nacht").unwrap();
+    set_shift_active(&connection, &night.id, false).unwrap();
+    let overview = catalog_overview(&connection).unwrap();
+    assert!(overview.positions.iter().filter(|p| p.position.shift_id == night.id).all(|p| !p.plannable));
+}
+
+#[test]
+fn position_input_rejects_negative_demand() {
+    let connection = database("negative");
+    let shift_id = load_shifts(&connection).unwrap()[0].id.clone();
+    let error = input("NEG", &shift_id, -1).into_position().unwrap_err();
+    assert!(error.contains("nicht negativ"), "{error}");
+    assert!(input("BIG", &shift_id, i64::MAX).into_position().is_err());
+    // Auch die Datenbank verhindert negative Bedarfe.
+    assert!(connection.execute("UPDATE positions SET demand = -1 WHERE code = 'LF'", []).is_err());
+    // Bedarf 0 ist erlaubt (Position vorübergehend ohne Bedarf).
+    let created = create_position(&connection, input("NULL0", &shift_id, 0).into_position().unwrap()).unwrap();
+    assert_eq!(created.demand, 0);
+}
+
+#[test]
+fn shift_and_position_management_flow_through_overview() {
+    let mut connection = database("flow");
+    let draft = open_draft(&mut connection);
+
+    // Neue Schicht mit eigener Position; IDs werden erzeugt.
+    let shift = create_shift(&connection, new_shift("Bereitschaft")).unwrap();
+    let position = create_position(&connection, input("BER1", &shift.id, 2).into_position().unwrap()).unwrap();
+    let overview = catalog_overview(&connection).unwrap();
+    let created = overview.shifts.iter().find(|s| s.shift.id == shift.id).unwrap();
+    assert_eq!((created.demand, created.position_count), (2, 1));
+    assert!(get_draft(&connection, &draft.draft.id).unwrap().draft.is_stale, "Änderung veraltet offene Entwürfe");
+
+    // Doppeltes Kürzel wird abgelehnt.
+    assert!(create_position(&connection, input("ber1", &shift.id, 1).into_position().unwrap()).is_err());
+
+    // Schicht mit Position nicht löschbar → erst Position löschen, dann Schicht.
+    assert!(delete_shift(&connection, &shift.id).unwrap_err().contains("deaktivieren"));
+    delete_position(&connection, &position.id).unwrap();
+    delete_shift(&connection, &shift.id).unwrap();
+    let overview = catalog_overview(&connection).unwrap();
+    assert_eq!((overview.shifts.len(), overview.positions.len()), (4, 9), "Ausgangskonfiguration unverändert");
+}
+
+#[test]
+fn transitional_generator_still_works_after_catalog_changes() {
+    let mut connection = database("transitional-after-catalog");
+    let lf = position_id(&connection, "LF");
+    let mut position = find_position(&connection, &lf).unwrap();
+    position.code = "LFX".into();
+    update_position(&connection, position).unwrap();
+    set_position_active(&connection, &position_id(&connection, "IK3"), false).unwrap();
+
+    let detail = open_draft(&mut connection);
+    assert_eq!(detail.draft.planning_model, super::repository::PLANNING_MODEL_TRANSITIONAL);
+    assert!(!detail.draft.is_stale);
+    assert_eq!(detail.report.plan.summary.required_slots, 271, "Übergangsmodell unabhängig vom Katalog");
+}
+
+#[test]
+fn frontend_json_contract_matches_types() {
+    // Nutzlast wie aus ShiftDialog.tsx / PositionDialog.tsx.
+    let shift: ShiftDefinition = serde_json::from_str(
+        r##"{"id":"","name":"Test","color":"#aabbcc","startMin":1320,"endMin":360,"workdays":31,"nightRules":true,"active":true,"sortOrder":50}"##,
+    )
+    .unwrap();
+    assert!(shift.crosses_midnight());
+    assert_eq!(shift.workdays, Workdays::MONDAY_TO_FRIDAY);
+    let position: PositionInput = serde_json::from_str(
+        r##"{"id":"","code":"X1","name":"","shiftId":"s","color":null,"demand":-2,"active":true,"sortOrder":10}"##,
+    )
+    .unwrap();
+    assert!(position.into_position().is_err());
+
+    // Antwort wie in src/types/catalog.ts erwartet (flache camelCase-Felder).
+    let connection = database("contract");
+    let json = serde_json::to_value(catalog_overview(&connection).unwrap()).unwrap();
+    let shift = &json["shifts"][0];
+    for key in ["id", "name", "color", "startMin", "endMin", "workdays", "nightRules", "active", "sortOrder",
+                "durationMin", "crossesMidnight", "demand", "positionCount", "workdaysLabel"] {
+        assert!(shift.get(key).is_some(), "Schichtfeld {key} fehlt");
+    }
+    assert!(shift["workdays"].is_u64());
+    let position = &json["positions"][0];
+    for key in ["id", "code", "name", "shiftId", "color", "demand", "active", "sortOrder",
+                "effectiveColor", "inheritsColor", "plannable", "dependencies"] {
+        assert!(position.get(key).is_some(), "Positionsfeld {key} fehlt");
+    }
+    assert!(position["color"].is_null());
+    for key in ["shifts", "draftAssignments", "permissions"] {
+        assert!(position["dependencies"].get(key).is_some(), "Abhängigkeitsfeld {key} fehlt");
+    }
+}

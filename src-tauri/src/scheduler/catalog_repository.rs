@@ -356,6 +356,114 @@ pub fn find_position(connection: &Connection, position_id: &str) -> Result<Posit
 }
 
 // ---------------------------------------------------------------------------
+// Übersicht für die Verwaltungsoberfläche (Schritt 3)
+// ---------------------------------------------------------------------------
+
+/// Schicht mit berechneten Werten (Dauer, Bedarfssumme der Positionen).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShiftOverview {
+    #[serde(flatten)]
+    pub shift: ShiftDefinition,
+    pub duration_min: i64,
+    pub crosses_midnight: bool,
+    /// Summe der Bedarfe der **aktiven** Positionen (E2).
+    pub demand: u32,
+    pub position_count: u32,
+    pub workdays_label: String,
+}
+
+/// Position mit wirksamer Farbe und Abhängigkeiten.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionOverview {
+    #[serde(flatten)]
+    pub position: Position,
+    /// Positionsfarbe, sonst Schichtfarbe (E5).
+    pub effective_color: String,
+    pub inherits_color: bool,
+    /// Position und Schicht aktiv.
+    pub plannable: bool,
+    pub dependencies: PositionDependencies,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogOverview {
+    pub shifts: Vec<ShiftOverview>,
+    pub positions: Vec<PositionOverview>,
+}
+
+pub fn catalog_overview(connection: &Connection) -> Result<CatalogOverview, String> {
+    let catalog = load_catalog(connection)?;
+    let shifts = catalog
+        .shifts
+        .iter()
+        .map(|shift| ShiftOverview {
+            duration_min: shift.duration_min(),
+            crosses_midnight: shift.crosses_midnight(),
+            demand: catalog.shift_demand(&shift.id),
+            position_count: catalog.positions.iter().filter(|p| p.shift_id == shift.id).count() as u32,
+            workdays_label: shift.workdays.label(),
+            shift: shift.clone(),
+        })
+        .collect();
+    let mut positions = Vec::new();
+    for position in catalog.ordered_positions() {
+        let shift = catalog.shift_of(position);
+        positions.push(PositionOverview {
+            effective_color: shift
+                .map(|shift| position.effective_color(shift).to_string())
+                .unwrap_or_else(|| position.color.clone().unwrap_or_default()),
+            inherits_color: position.color.as_deref().is_none_or(str::is_empty),
+            plannable: catalog.is_plannable(position),
+            dependencies: position_dependencies(connection, &position.id)?,
+            position: position.clone(),
+        });
+    }
+    Ok(CatalogOverview { shifts, positions })
+}
+
+/// Eingabe einer Position aus der Oberfläche. Der Bedarf wird als Ganzzahl
+/// mit Vorzeichen entgegengenommen, damit negative Werte mit einer klaren
+/// Meldung abgelehnt werden.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionInput {
+    #[serde(default)]
+    pub id: String,
+    pub code: String,
+    #[serde(default)]
+    pub name: String,
+    pub shift_id: String,
+    #[serde(default)]
+    pub color: Option<String>,
+    pub demand: i64,
+    pub active: bool,
+    #[serde(default)]
+    pub sort_order: i64,
+}
+
+impl PositionInput {
+    pub fn into_position(self) -> Result<Position, String> {
+        if self.demand < 0 {
+            return Err("Der Personalbedarf darf nicht negativ sein.".into());
+        }
+        let demand = u32::try_from(self.demand).map_err(|_| "Der Personalbedarf ist zu groß.".to_string())?;
+        Ok(Position {
+            id: self.id,
+            code: self.code,
+            name: self.name,
+            shift_id: self.shift_id,
+            color: self.color,
+            demand,
+            active: self.active,
+            sort_order: self.sort_order,
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Einsatzberechtigungen
 // ---------------------------------------------------------------------------
 

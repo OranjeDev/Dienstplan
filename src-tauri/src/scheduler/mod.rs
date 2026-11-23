@@ -12,16 +12,18 @@
 //! - [`validate`]    unabhängige Validierung (eigene Regelprüfung)
 //! - [`repository`]  SQLite: Planungsdaten, Fingerprint, Entwürfe, Übernahme
 //! - [`catalog_repository`] SQLite: Schichten, Positionen, Einsatzberechtigungen
-//! - [`commands`]    Tauri-Kommandos
+//! - [`commands`]    Tauri-Kommandos (Generator)
+//! - [`catalog_commands`] Tauri-Kommandos (Schicht- und Positionsverwaltung)
 //!
 //! Die Planungsmodule (`model` bis `validate`) enthalten keine Tauri- oder
 //! SQLite-Abhängigkeiten und sind vollständig per `cargo test` prüfbar.
 
 pub mod calendar;
-// Phase 6: Katalog und Katalog-Repository werden ab Schritt 3 (Verwaltung,
-// Tauri-Kommandos) bzw. Schritt 5/6 (Validierung, Generator) verwendet.
+// Phase 6: Teile des Katalogs (Bedarf je Tag, Berechtigungen) werden erst ab
+// Schritt 4–6 (Berechtigungen, Validierung, Generator) verwendet.
 #[allow(dead_code)]
 pub mod catalog;
+pub mod catalog_commands;
 #[allow(dead_code)]
 pub mod catalog_repository;
 pub mod commands;

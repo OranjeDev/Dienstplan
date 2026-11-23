@@ -74,3 +74,49 @@ export function workdaysLabel(workdays: Workdays) {
   if (mask === 0) return "keine"
   return WEEKDAY_LABELS.filter((_, index) => mask & (1 << index)).join(", ")
 }
+
+// ---------------------------------------------------------------------------
+// Verwaltungsoberfläche (Phase 6, Schritt 3)
+// ---------------------------------------------------------------------------
+
+export type PositionDependencies = {
+  shifts: number
+  draftAssignments: number
+  permissions: number
+}
+
+/** Schicht mit berechneten Werten aus dem Backend. */
+export type ShiftOverview = ShiftDefinition & {
+  durationMin: number
+  crossesMidnight: boolean
+  /** Summe der Bedarfe der aktiven Positionen */
+  demand: number
+  positionCount: number
+  workdaysLabel: string
+}
+
+export type PositionOverview = Position & {
+  /** Positionsfarbe, sonst Schichtfarbe */
+  effectiveColor: string
+  inheritsColor: boolean
+  /** Position und Schicht aktiv */
+  plannable: boolean
+  dependencies: PositionDependencies
+}
+
+export type CatalogOverview = {
+  shifts: ShiftOverview[]
+  positions: PositionOverview[]
+}
+
+/** Eingabe einer Position (Bedarf mit Vorzeichen, Prüfung im Backend). */
+export type PositionInput = {
+  id: string
+  code: string
+  name: string
+  shiftId: string
+  color: string | null
+  demand: number
+  active: boolean
+  sortOrder: number
+}

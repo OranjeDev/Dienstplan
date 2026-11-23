@@ -8,6 +8,7 @@ import FreeRequests, {
   type FreeRequest,
 } from "./components/FreeRequests"
 import ScheduleGenerator from "./components/ScheduleGenerator"
+import ShiftPositionManagement from "./components/ShiftPositionManagement"
 import {
   SHIFT_COLORS,
   SHIFT_DEMAND,
@@ -28,7 +29,7 @@ type Shift = {
 
 const WORKTIME_WARNING_RATIO = 0.9
 
-type View = "schedule" | "employees" | "requests" | "generator"
+type View = "schedule" | "employees" | "requests" | "generator" | "catalog"
 
 function App() {
   const [view, setView] = useState<View>("schedule")
@@ -430,6 +431,10 @@ function App() {
     )
   }
 
+  if (view === "catalog") {
+    return <ShiftPositionManagement onBack={() => setView("schedule")} />
+  }
+
   if (view === "generator") {
     return (
       <ScheduleGenerator
@@ -496,6 +501,14 @@ function App() {
           >
             <span className="nav-icon">✦</span>
             Generator
+          </button>
+
+          <button
+            className={`nav-button ${isActive("catalog") ? "active" : ""}`}
+            onClick={() => setView("catalog")}
+          >
+            <span className="nav-icon">◧</span>
+            Schichten &amp; Positionen
           </button>
         </nav>
 
