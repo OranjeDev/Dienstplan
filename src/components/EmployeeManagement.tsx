@@ -27,12 +27,18 @@ export type Employee = {
   shiftProfile: ShiftProfile;
   individualShifts: {
     early: boolean;
+    /** Tagdienst 08:00–16:00, nur für das Profil „Individuell“ relevant. */
+    day: boolean;
     late: boolean;
     night: boolean;
   };
   weeklyHours: number;
   contractType: ContractType;
   note: string;
+  /** Wird vom automatischen Dienstplan-Generator nie eingeplant. */
+  excludeFromAutoPlanning: boolean;
+  /** Grund für den Ausschluss von der automatischen Planung. */
+  autoPlanningNote: string;
 };
 
 type Props = {
@@ -70,12 +76,15 @@ const emptyForm = {
   shiftProfile: "Alle Dienste" as ShiftProfile,
   individualShifts: {
     early: true,
+    day: false,
     late: true,
     night: true,
   },
   weeklyHours: 40,
   contractType: "Vollzeit" as ContractType,
   note: "",
+  excludeFromAutoPlanning: false,
+  autoPlanningNote: "",
 };
 
 function EmployeeManagement({
@@ -110,10 +119,15 @@ function EmployeeManagement({
       personnelNumber: employee.personnelNumber,
       active: employee.active,
       shiftProfile: employee.shiftProfile,
-      individualShifts: { ...employee.individualShifts },
+      individualShifts: {
+        ...employee.individualShifts,
+        day: employee.individualShifts.day ?? false,
+      },
       weeklyHours: employee.weeklyHours,
       contractType: employee.contractType,
       note: employee.note,
+      excludeFromAutoPlanning: employee.excludeFromAutoPlanning ?? false,
+      autoPlanningNote: employee.autoPlanningNote ?? "",
     });
   }
 
@@ -128,6 +142,9 @@ function EmployeeManagement({
       lastName: form.lastName.trim(),
       personnelNumber: form.personnelNumber.trim(),
       note: form.note.trim(),
+      autoPlanningNote: form.excludeFromAutoPlanning
+        ? form.autoPlanningNote.trim()
+        : "",
       weeklyHours: Number.isFinite(form.weeklyHours)
         ? Math.max(0, form.weeklyHours)
         : 0,
@@ -244,6 +261,18 @@ function EmployeeManagement({
                     >
                       {employee.active ? "Aktiv" : "Inaktiv"}
                     </span>
+                    {employee.excludeFromAutoPlanning && (
+                      <span
+                        className="active-badge auto-excluded"
+                        title={
+                          employee.autoPlanningNote
+                            ? `Von automatischer Planung ausgeschlossen: ${employee.autoPlanningNote}`
+                            : "Von automatischer Planung ausgeschlossen"
+                        }
+                      >
+                        Nicht auto-geplant
+                      </span>
+                    )}
                   </span>
 
                   <div className="row-actions">
@@ -396,6 +425,23 @@ function EmployeeManagement({
               </label>
 
               <label className="check-row">
+                <span>Tagdienst (08:00–16:00)</span>
+                <input
+                  type="checkbox"
+                  checked={form.individualShifts.day}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      individualShifts: {
+                        ...current.individualShifts,
+                        day: event.target.checked,
+                      },
+                    }))
+                  }
+                />
+              </label>
+
+              <label className="check-row">
                 <span>Spätdienst</span>
                 <input
                   type="checkbox"
@@ -463,6 +509,43 @@ function EmployeeManagement({
               }
             />
           </label>
+
+          <label className="toggle-row">
+            <span>
+              <strong>Von automatischer Dienstplanung ausschließen</strong>
+              <small>
+                Der Generator plant diesen Mitarbeiter nie ein. Manuelle
+                Dienste im Dienstplan bleiben möglich.
+              </small>
+            </span>
+
+            <input
+              type="checkbox"
+              checked={form.excludeFromAutoPlanning}
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  excludeFromAutoPlanning: event.target.checked,
+                }))
+              }
+            />
+          </label>
+
+          {form.excludeFromAutoPlanning && (
+            <label>
+              Grund für den Ausschluss
+              <input
+                value={form.autoPlanningNote}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    autoPlanningNote: event.target.value,
+                  }))
+                }
+                placeholder="z. B. Objektleitung"
+              />
+            </label>
+          )}
 
           <div className="form-actions">
             <button className="secondary-button" onClick={openNew}>

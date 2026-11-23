@@ -19,11 +19,21 @@ pub struct Employee {
     pub weekly_hours: f64,
     pub contract_type: String,
     pub note: String,
+    /// Mitarbeiter wird vom automatischen Generator nie eingeplant.
+    /// Manuelle Planung im normalen Dienstplan bleibt möglich.
+    #[serde(default)]
+    pub exclude_from_auto_planning: bool,
+    /// Grund für den Ausschluss (z. B. Funktion), nur zur Anzeige.
+    #[serde(default)]
+    pub auto_planning_note: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IndividualShifts {
     pub early: bool,
+    /// Tagdienst (08:00–16:00); nur für das Profil „Individuell“ relevant.
+    #[serde(default)]
+    pub day: bool,
     pub late: bool,
     pub night: bool,
 }
@@ -46,7 +56,7 @@ struct SeedEmployee {
 pub fn initialize_database(app: &AppHandle) -> Result<(), String> {
     let database_path = database_path(app)?;
 
-    let connection = Connection::open(&database_path).map_err(|error| {
+    let mut connection = Connection::open(&database_path).map_err(|error| {
         format!(
             "SQLite-Datenbank konnte nicht geöffnet werden ({}): {}",
             database_path.display(),
@@ -60,6 +70,13 @@ pub fn initialize_database(app: &AppHandle) -> Result<(), String> {
 
     create_schema(&connection)
         .map_err(|error| format!("SQLite-Datenbankschema konnte nicht erstellt werden: {error}"))?;
+
+    let backup_dir = database_path
+        .parent()
+        .map(|parent| parent.join("backups"))
+        .ok_or_else(|| "Sicherungsverzeichnis konnte nicht ermittelt werden.".to_string())?;
+
+    crate::migrations::run_migrations(&mut connection, &backup_dir)?;
 
     seed_employees_if_empty(&connection)
         .map_err(|error| format!("Mitarbeiter konnten nicht initial importiert werden: {error}"))?;
@@ -96,7 +113,9 @@ fn open_connection(app: &AppHandle) -> Result<Connection, String> {
     Ok(connection)
 }
 
-fn create_schema(connection: &Connection) -> Result<()> {
+/// Basisschema (Version 0). Spätere Erweiterungen erfolgen ausschließlich
+/// über `migrations.rs`.
+pub(crate) fn create_schema(connection: &Connection) -> Result<()> {
     connection.execute_batch(
         r#"
         CREATE TABLE IF NOT EXISTS employees (
@@ -240,7 +259,10 @@ pub fn get_employees(app: &AppHandle) -> Result<Vec<Employee>, String> {
                 individual_night,
                 weekly_hours,
                 contract_type,
-                note
+                note,
+                individual_day,
+                exclude_from_auto_planning,
+                auto_planning_note
             FROM employees
             ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE
             "#,
@@ -258,12 +280,15 @@ pub fn get_employees(app: &AppHandle) -> Result<Vec<Employee>, String> {
                 shift_profile: row.get(5)?,
                 individual_shifts: IndividualShifts {
                     early: row.get(6)?,
+                    day: row.get(12)?,
                     late: row.get(7)?,
                     night: row.get(8)?,
                 },
                 weekly_hours: row.get(9)?,
                 contract_type: row.get(10)?,
                 note: row.get(11)?,
+                exclude_from_auto_planning: row.get(13)?,
+                auto_planning_note: row.get(14)?,
             })
         })
         .map_err(|error| format!("Mitarbeiter konnten nicht geladen werden: {error}"))?;
@@ -301,9 +326,10 @@ pub fn create_employee_command(
             INSERT INTO employees (
                 id, first_name, last_name, personnel_number, active,
                 shift_profile, individual_early, individual_late, individual_night,
-                weekly_hours, contract_type, note
+                weekly_hours, contract_type, note,
+                individual_day, exclude_from_auto_planning, auto_planning_note
             )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
             "#,
             params![
                 employee.id,
@@ -318,6 +344,9 @@ pub fn create_employee_command(
                 employee.weekly_hours,
                 employee.contract_type,
                 employee.note,
+                employee.individual_shifts.day,
+                employee.exclude_from_auto_planning,
+                employee.auto_planning_note,
             ],
         )
         .map_err(|error| format!("Mitarbeiter konnte nicht angelegt werden: {error}"))?;
@@ -345,6 +374,9 @@ pub fn update_employee_command(
                 weekly_hours = ?9,
                 contract_type = ?10,
                 note = ?11,
+                individual_day = ?13,
+                exclude_from_auto_planning = ?14,
+                auto_planning_note = ?15,
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = ?12
             "#,
@@ -361,6 +393,9 @@ pub fn update_employee_command(
                 employee.contract_type,
                 employee.note,
                 employee.id,
+                employee.individual_shifts.day,
+                employee.exclude_from_auto_planning,
+                employee.auto_planning_note,
             ],
         )
         .map_err(|error| format!("Mitarbeiter konnte nicht gespeichert werden: {error}"))?;
@@ -614,4 +649,47 @@ pub fn delete_shift_command(app: AppHandle, shift_id: String) -> Result<(), Stri
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seed_import_works_on_migrated_empty_database() {
+        let dir = std::env::temp_dir().join(format!(
+            "dienstplan-seed-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut connection = Connection::open(dir.join("seed.db")).unwrap();
+
+        create_schema(&connection).unwrap();
+        crate::migrations::run_migrations(&mut connection, &dir.join("backups")).unwrap();
+        seed_employees_if_empty(&connection).unwrap();
+
+        let (count, day_allowed, excluded): (i64, i64, i64) = connection
+            .query_row(
+                "SELECT COUNT(*), SUM(individual_day), SUM(exclude_from_auto_planning) FROM employees",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+
+        assert!(count > 0);
+        // Keine pauschale Tagdienst-Berechtigung und keine automatischen Ausschlüsse.
+        assert_eq!(day_allowed, 0);
+        assert_eq!(excluded, 0);
+
+        // Zweiter Aufruf importiert nicht erneut.
+        seed_employees_if_empty(&connection).unwrap();
+        let again: i64 = connection
+            .query_row("SELECT COUNT(*) FROM employees", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(again, count);
+    }
 }

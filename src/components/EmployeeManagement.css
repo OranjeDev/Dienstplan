@@ -233,6 +233,13 @@
   color: #81786d;
 }
 
+.active-badge.auto-excluded {
+  margin-left: 4px;
+  background: #f6e3c4;
+  color: #8a5a17;
+  white-space: nowrap;
+}
+
 /* =========================================================
    ROW ACTIONS
    ========================================================= */
