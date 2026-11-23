@@ -8,7 +8,14 @@ import FreeRequests, {
   type FreeRequest,
 } from "./components/FreeRequests"
 import ScheduleGenerator from "./components/ScheduleGenerator"
-import { SHIFT_COLORS, SHIFT_HOURS, SHIFT_TYPES } from "./constants/shifts"
+import {
+  DAILY_DEMAND,
+  SHIFT_COLORS,
+  SHIFT_DEMAND,
+  SHIFT_HOURS,
+  SHIFT_TYPES,
+  WORK_SHIFTS,
+} from "./constants/shifts"
 
 type Shift = {
   id: string
@@ -209,6 +216,16 @@ function App() {
   }
 
   const getShiftHours = (shiftType: string) => SHIFT_HOURS[shiftType] ?? 0
+
+  /** Besetzung eines Tages je Arbeitsschicht (alle Mitarbeiter, live aus `shifts`). */
+  const getDayCoverage = (date: string) =>
+    WORK_SHIFTS.map((shiftType) => ({
+      shiftType,
+      assigned: shifts.filter(
+        (shift) => shift.date === date && shift.shiftType === shiftType,
+      ).length,
+      required: SHIFT_DEMAND[shiftType],
+    }))
 
   const getWeekStart = (referenceDate: Date) => {
     const start = new Date(referenceDate)
@@ -773,6 +790,53 @@ function App() {
                       })}
                     </div>
                   ))}
+
+                  <div
+                    className="schedule-grid coverage-row"
+                    style={{
+                      gridTemplateColumns: `155px repeat(${days.length}, minmax(36px, 1fr))`,
+                    }}
+                  >
+                    <div
+                      className="coverage-label"
+                      title={`Tagesbedarf: Früh ${SHIFT_DEMAND["Früh"]} · Tag ${SHIFT_DEMAND["Tag"]} · Spät ${SHIFT_DEMAND["Spät"]} · Nacht ${SHIFT_DEMAND["Nacht"]}`}
+                    >
+                      Besetzung
+                      <small>Soll {DAILY_DEMAND}/Tag</small>
+                    </div>
+
+                    {days.map((day) => {
+                      const date = formatDate(day.day)
+                      const coverage = getDayCoverage(date)
+                      const assigned = coverage.reduce(
+                        (sum, item) => sum + Math.min(item.assigned, item.required),
+                        0,
+                      )
+                      const missing = coverage.filter(
+                        (item) => item.assigned < item.required,
+                      )
+                      const over = coverage.some(
+                        (item) => item.assigned > item.required,
+                      )
+                      const detail = coverage
+                        .map(
+                          (item) =>
+                            `${item.shiftType} ${item.assigned}/${item.required}`,
+                        )
+                        .join(" · ")
+
+                      return (
+                        <div
+                          key={day.day}
+                          className={`coverage-cell ${missing.length > 0 ? "missing" : over ? "over" : "ok"}`}
+                          title={`${day.day}. – ${detail}${missing.length > 0 ? ` – offen: ${missing.map((item) => `${item.shiftType} −${item.required - item.assigned}`).join(", ")}` : ""}`}
+                          aria-label={`Besetzung ${day.day}.: ${detail}`}
+                        >
+                          {assigned}/{DAILY_DEMAND}
+                        </div>
+                      )
+                    })}
+                  </div>
 
                   <button
                     className="add-employee-row"

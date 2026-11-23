@@ -345,6 +345,15 @@ dabei unverändert.
 ist; der Grund einer Sperre wird angezeigt. Ausgeschlossene Mitarbeiter und
 fixierte Zellen sind im Entwurfsraster nicht bearbeitbar.
 
+### Besetzungszeile im Dienstplan
+
+Unter den Mitarbeiterzeilen der normalen Dienstplanansicht zeigt eine schmale
+Zeile je Tag die Besetzung `Ist/9` (live aus `shifts`, alle Mitarbeiter).
+Unterbesetzte Tage sind rot, überbesetzte gelb markiert; der Tooltip zeigt die
+Werte je Schicht und die offenen Plätze. Offene Besetzungen bleiben dadurch auch
+nach der Übernahme eines unvollständigen Entwurfs sichtbar. Monate ohne Planung
+zeigen durchgehend offene Besetzung.
+
 ## 13. Tests
 
 `cargo test` im Verzeichnis `src-tauri` – ausschließlich erfundene Daten und
@@ -356,5 +365,48 @@ ISO-Woche, Sollstunden, +8-h-Grenze, Urlaub/Krank, Freiwünsche, fixierte Dienst
 bestehende Verstöße, unvollständige und ungültige Entwürfe, Determinismus,
 Migrationen.
 
+Stand Abschluss Phase 3: 50 Tests (6 Migration, 1 Seed-Import, 33 Planung und
+Validierung, 10 Entwürfe und Übernahme) – alle bestanden.
+
+Frontend: `npm run build` (TypeScript-Prüfung + Vite-Produktionsbuild).
+Gesamtanwendung: `npx tauri build --no-bundle`.
+
 Entwicklungshilfe: `cargo test print_sample_plan -- --ignored --nocapture` gibt
 einen Beispielplan als Textraster aus.
+
+## 14. Manuelle Prüfliste (Frontend)
+
+1. Mitarbeiterverwaltung: Für die betroffenen Mitarbeiter „Von automatischer
+   Dienstplanung ausschließen“ aktivieren und Grund eintragen → Kennzeichen
+   „Nicht auto-geplant“ erscheint in der Liste.
+2. Profil „Individuell“: Häkchen „Tagdienst“ setzen/entfernen, speichern,
+   erneut öffnen → Wert bleibt erhalten.
+3. Dienstplan → „Automatisch planen“ → Generator öffnet mit dem angezeigten Monat.
+4. „Machbarkeit prüfen“ → Kennzahlen und ausgeschlossene Mitarbeiter erscheinen.
+5. „Generieren“ → Fortschrittsbalken, Buttons gesperrt; danach Status,
+   Kennzahlen, Raster, Stunden, Freiwünsche und Prüfbericht.
+6. Ausgeschlossene Mitarbeiter haben keine Entwurfsdienste und sind im Raster
+   nicht anklickbar.
+7. Zelle eines planbaren Mitarbeiters anklicken → Schicht ändern → Bericht
+   aktualisiert sich; z. B. Spät gefolgt von Früh → Status `Invalid`,
+   „Übernehmen“ gesperrt mit Begründung. Änderung zurücknehmen.
+8. App schließen und neu starten → Entwurf ist im Generator weiterhin vorhanden.
+9. Im Dienstplan einen Eintrag im Planungsmonat ändern → Generator: Entwurf
+   „Veraltet“, „Übernehmen“ gesperrt → „Erneut prüfen“ → wieder aktuell.
+10. „Neu generieren“ → Hinweisdialog; zweiter Entwurf erscheint in der Liste.
+11. „Übernehmen“ → Bestätigung; bei offenen Besetzungen ist die Checkbox
+    Pflicht. Danach Dienstplan: Dienste eingetragen, Besetzungszeile zeigt
+    `9/9` bzw. offene Plätze; der andere Entwurf ist „Veraltet“.
+12. „Verwerfen“ und „Löschen“ eines nicht übernommenen Entwurfs; übernommene
+    Entwürfe lassen sich nicht löschen.
+13. Bestehende Funktionen: Mitarbeiter anlegen/bearbeiten/löschen, Freiwünsche,
+    manuelle Dienste (inkl. neuem Typ „Tag“), Wochenstunden-Leiste.
+
+## 15. Bekannte Grenzen
+
+- Feiertage werden nicht berücksichtigt (keine Feiertagsverwaltung).
+- Die Gewichte der Bewertung sind Startwerte; sie sind zentral in `Weights`
+  hinterlegt und können nach Praxiserfahrung angepasst werden.
+- Das bestehende Dienst-Auswahlfenster der normalen Dienstplanansicht
+  (`shift-modal`) hat keine eigenen CSS-Regeln; das ist unabhängig vom
+  Generator und wurde nicht verändert.
