@@ -50,6 +50,10 @@ function App() {
   const [databaseLoading, setDatabaseLoading] = useState(true)
   const [databaseError, setDatabaseError] = useState("")
 
+  // Eigene Funktion, damit TypeScript den Vergleich nicht durch die frühen
+  // Returns weiter unten auf "schedule" einengt.
+  const isActive = (target: View): boolean => view === target
+
   const loadEmployees = async (showLoading = false) => {
     if (showLoading) {
       setDatabaseLoading(true)
@@ -452,7 +456,7 @@ function App() {
 
         <nav className="main-nav">
           <button
-            className={`nav-button ${view === "schedule" ? "active" : ""}`}
+            className={`nav-button ${isActive("schedule") ? "active" : ""}`}
             onClick={() => setView("schedule")}
           >
             <span className="nav-icon">▣</span>
@@ -460,7 +464,7 @@ function App() {
           </button>
 
           <button
-            className={`nav-button ${view === "employees" ? "active" : ""}`}
+            className={`nav-button ${isActive("employees") ? "active" : ""}`}
             onClick={() => setView("employees")}
           >
             <span className="nav-icon">♙</span>
@@ -468,7 +472,7 @@ function App() {
           </button>
 
           <button
-            className={`nav-button ${view === "requests" ? "active" : ""}`}
+            className={`nav-button ${isActive("requests") ? "active" : ""}`}
             onClick={() => setView("requests")}
           >
             <span className="nav-icon">□</span>
