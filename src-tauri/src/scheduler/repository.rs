@@ -11,20 +11,25 @@ use super::catalog::{PlanningCatalog, PLANNING_MODEL_POSITIONS};
 use super::catalog_repository;
 use super::feasibility::{check_feasibility, FeasibilityReport};
 use super::generator::{diagnose_assignments, generate, SlotDiagnosis};
+use super::model::Severity;
 use super::model::{
     allowed_shifts, Assignment, EntryKind, FixedEntry, IndividualPermissions, PlanEmployee,
     PlannerConfig, PlanningInput, Progress, ShiftKind, Source, Wish, WishPriority,
+};
+use super::position_generator::{
+    diagnose_position_assignments, generate_positions, PositionSearchConfig, PositionSlotDiagnosis,
 };
 use super::position_validate::{
     validate_positions, PositionAssignment, PositionEntryKind, PositionFixedEntry,
     PositionPlanReport, PositionPlanningInput, PositionRules,
 };
 use super::validate::{validate, EmployeeStats, PlanReport, PlanStatus};
-use super::GENERATOR_VERSION;
+use super::{GENERATOR_VERSION, POSITION_GENERATOR_VERSION};
 use chrono::NaiveDate;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 
 pub const STATUS_DRAFT: &str = "Entwurf";
 pub const STATUS_APPLIED: &str = "Übernommen";
@@ -66,6 +71,9 @@ pub struct DraftReport {
     /// Vollständiger positionsbasierter Bericht (nur Planungsmodell 2).
     #[serde(default)]
     pub position: Option<PositionPlanReport>,
+    /// Begründungen offener Positionen (nur Planungsmodell 2).
+    #[serde(default)]
+    pub position_unfilled: Vec<PositionSlotDiagnosis>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -637,6 +645,7 @@ fn build_report(
         unfilled: diagnose_assignments(input, assignments)?,
         feasibility,
         position: None,
+        position_unfilled: Vec::new(),
     })
 }
 
@@ -715,6 +724,7 @@ pub fn generate_draft(
         unfilled: plan.unfilled.clone(),
         feasibility: Some(feasibility),
         position: None,
+        position_unfilled: Vec::new(),
     };
 
     progress(Progress {
@@ -814,9 +824,11 @@ pub fn update_draft_assignment(
     }
     ensure_current_model(&row)?;
     if row.summary.planning_model == PLANNING_MODEL_POSITIONS {
-        return Err("Positionsbasierte Entwürfe können erst mit der neuen Dienstplanoberfläche bearbeitet werden \
-             (Phase 6, Schritt 7)."
-            .into());
+        return Err(
+            "Positionsbasierte Entwürfe werden über die Positionsauswahl bearbeitet \
+             (Position, Mitarbeiter, Tag)."
+                .into(),
+        );
     }
     let context = MonthContext::new(row.summary.year, row.summary.month)?;
     if !context.contains(date) {
@@ -1380,6 +1392,7 @@ pub fn build_position_report(
         plan: to_plan_report(&position),
         unfilled: Vec::new(),
         feasibility: None,
+        position_unfilled: diagnose_position_assignments(input, assignments)?,
         position: Some(position),
     })
 }
@@ -1515,4 +1528,288 @@ fn insert_position_assignments(
         inserted += 1;
     }
     Ok(inserted)
+}
+
+// ---------------------------------------------------------------------------
+// Positionsbasierter Generator und Bearbeitung (Modell 2) – Phase 6, Schritt 6
+// ---------------------------------------------------------------------------
+
+/// Erzeugt einen positionsbasierten Entwurf (planning_model = 2). Schreibt
+/// ausschließlich in die Entwurfstabellen; das Ergebnis wird unabhängig
+/// validiert.
+pub fn generate_position_draft(
+    connection: &mut Connection,
+    year: i32,
+    month: u32,
+    seed: u64,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<DraftDetail, String> {
+    let context = MonthContext::new(year, month)?;
+    progress(Progress {
+        phase: "laden".into(),
+        percent: 1,
+        message: "Daten aus SQLite laden".into(),
+    });
+    let input = load_position_planning_input(connection, year, month)?;
+    let base_fingerprint = fingerprint_for_model(connection, &context, PLANNING_MODEL_POSITIONS)?;
+    let search = PositionSearchConfig {
+        seed,
+        ..PositionSearchConfig::default()
+    };
+
+    let plan = generate_positions(&input, &search, progress)?;
+
+    progress(Progress {
+        phase: "validierung".into(),
+        percent: 96,
+        message: "Unabhängige Validierung".into(),
+    });
+    let report = build_position_report(&input, &plan.assignments)?;
+
+    progress(Progress {
+        phase: "speichern".into(),
+        percent: 98,
+        message: "Entwurf speichern".into(),
+    });
+    let config = PlannerConfig {
+        seed,
+        ..PlannerConfig::default()
+    };
+    let draft_id = new_id(connection)?;
+    let config_json =
+        serde_json::to_string(&config).map_err(|error| format!("Konfiguration: {error}"))?;
+    let report_json =
+        serde_json::to_string(&report).map_err(|error| format!("Bericht: {error}"))?;
+    let codes: BTreeMap<&str, &str> = input
+        .catalog
+        .positions
+        .iter()
+        .map(|position| (position.id.as_str(), position.code.as_str()))
+        .collect();
+
+    let transaction = connection
+        .transaction()
+        .map_err(|error| format!("Entwurf konnte nicht gespeichert werden: {error}"))?;
+    let draft_count: i64 = transaction
+        .query_row(
+            "SELECT COUNT(*) FROM schedule_drafts WHERE plan_year = ?1 AND plan_month = ?2",
+            params![year, month],
+            |row| row.get(0),
+        )
+        .map_err(|error| format!("Entwurf konnte nicht gespeichert werden: {error}"))?;
+    transaction
+        .execute(
+            r#"
+            INSERT INTO schedule_drafts (id, plan_year, plan_month, status, title, generator_version,
+                seed, config_json, report_json, base_fingerprint, validated_at, planning_model)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CURRENT_TIMESTAMP, ?11)
+            "#,
+            params![
+                draft_id,
+                year,
+                month,
+                STATUS_DRAFT,
+                format!("Positionsentwurf {} {:02}/{}", draft_count + 1, month, year),
+                POSITION_GENERATOR_VERSION,
+                seed as i64,
+                config_json,
+                report_json,
+                base_fingerprint,
+                PLANNING_MODEL_POSITIONS,
+            ],
+        )
+        .map_err(|error| format!("Entwurf konnte nicht gespeichert werden: {error}"))?;
+    for assignment in &plan.assignments {
+        write_position_assignment(
+            &transaction,
+            &draft_id,
+            assignment,
+            codes.get(assignment.position_id.as_str()).copied(),
+        )?;
+    }
+    transaction
+        .commit()
+        .map_err(|error| format!("Entwurf konnte nicht gespeichert werden: {error}"))?;
+
+    progress(Progress {
+        phase: "fertig".into(),
+        percent: 100,
+        message: "Entwurf gespeichert".into(),
+    });
+    get_draft(connection, &draft_id)
+}
+
+/// Schreibt (oder ersetzt) einen positionsbasierten Entwurfsdienst.
+fn write_position_assignment(
+    connection: &Connection,
+    draft_id: &str,
+    assignment: &PositionAssignment,
+    code: Option<&str>,
+) -> Result<(), String> {
+    let id = new_id(connection)?;
+    connection
+        .execute(
+            r#"
+            INSERT INTO schedule_draft_assignments (id, draft_id, employee_id, shift_date, shift_type, source, position_id)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            ON CONFLICT (draft_id, employee_id, shift_date)
+            DO UPDATE SET shift_type = excluded.shift_type, source = excluded.source,
+                          position_id = excluded.position_id, updated_at = CURRENT_TIMESTAMP
+            "#,
+            params![
+                id,
+                draft_id,
+                assignment.employee_id,
+                assignment.date.to_string(),
+                code.unwrap_or(assignment.position_id.as_str()),
+                assignment.source.label(),
+                assignment.position_id,
+            ],
+        )
+        .map(|_| ())
+        .map_err(|error| format!("Entwurfsdienst konnte nicht gespeichert werden: {error}"))
+}
+
+/// Eine manuelle Änderung an einem positionsbasierten Entwurf:
+/// `position_id = None` entfernt den Entwurfsdienst des Mitarbeiters an dem Tag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionDraftChange {
+    pub employee_id: String,
+    pub date: NaiveDate,
+    pub position_id: Option<String>,
+}
+
+/// Schlüssel eines harten Fehlers (zum Vergleich vorher/nachher).
+fn error_keys(
+    report: &PositionPlanReport,
+) -> BTreeMap<(u32, Option<String>, Option<NaiveDate>), String> {
+    report
+        .conflicts
+        .iter()
+        .filter(|conflict| conflict.severity == Severity::Error)
+        .map(|conflict| {
+            (
+                (
+                    conflict.code as u32,
+                    conflict.employee_id.clone(),
+                    conflict.date,
+                ),
+                conflict.message.clone(),
+            )
+        })
+        .collect()
+}
+
+/// Wendet manuelle Änderungen atomar an. Die Änderungen werden nur
+/// gespeichert, wenn die unabhängige Validierung danach **keinen neuen harten
+/// Fehler** findet; sonst wird alles zurückgerollt und abgewiesen.
+/// Fixierte produktive Einträge werden nie verändert.
+pub fn apply_position_draft_changes(
+    connection: &mut Connection,
+    draft_id: &str,
+    changes: &[PositionDraftChange],
+) -> Result<DraftDetail, String> {
+    if changes.is_empty() {
+        return get_draft(connection, draft_id);
+    }
+    let row = read_draft_row(connection, draft_id)?;
+    if row.summary.status != STATUS_DRAFT {
+        return Err(format!(
+            "Der Entwurf hat den Status „{}“ und kann nicht bearbeitet werden.",
+            row.summary.status
+        ));
+    }
+    ensure_current_model(&row)?;
+    if row.summary.planning_model != PLANNING_MODEL_POSITIONS {
+        return Err("Dieser Entwurf ist nicht positionsbasiert.".into());
+    }
+    let context = MonthContext::new(row.summary.year, row.summary.month)?;
+
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|error| format!("Änderung konnte nicht gestartet werden: {error}"))?;
+    let input = load_position_planning_input(&transaction, row.summary.year, row.summary.month)?;
+    let before = validate_positions(&input, &load_position_assignments(&transaction, draft_id)?)?;
+
+    for change in changes {
+        if !context.contains(change.date) {
+            return Err("Das Datum liegt außerhalb des Planungsmonats.".into());
+        }
+        let employee = input
+            .employees
+            .iter()
+            .find(|employee| employee.id == change.employee_id)
+            .ok_or_else(|| format!("Mitarbeiter '{}' wurde nicht gefunden.", change.employee_id))?;
+        let fixed = input
+            .fixed
+            .iter()
+            .any(|entry| entry.employee_id == change.employee_id && entry.date == change.date);
+        if fixed {
+            return Err(format!(
+                "Für {} ist am {} bereits ein fester Eintrag im Dienstplan (fixiert, nicht änderbar).",
+                employee.display_name,
+                change.date.format("%d.%m.%Y")
+            ));
+        }
+        match &change.position_id {
+            Some(position_id) => {
+                if employee.excluded {
+                    return Err(format!(
+                        "{} ist von der automatischen Dienstplanung ausgeschlossen und kann im Entwurf nicht eingeplant werden.",
+                        employee.display_name
+                    ));
+                }
+                let position = input
+                    .catalog
+                    .position(position_id)
+                    .ok_or_else(|| format!("Position '{position_id}' wurde nicht gefunden."))?;
+                write_position_assignment(
+                    &transaction,
+                    draft_id,
+                    &PositionAssignment {
+                        employee_id: change.employee_id.clone(),
+                        date: change.date,
+                        position_id: position.id.clone(),
+                        source: Source::Manual,
+                    },
+                    Some(&position.code),
+                )?;
+            }
+            None => {
+                transaction
+                    .execute(
+                        "DELETE FROM schedule_draft_assignments WHERE draft_id = ?1 AND employee_id = ?2 AND shift_date = ?3",
+                        params![draft_id, change.employee_id, change.date.to_string()],
+                    )
+                    .map_err(|error| format!("Entwurfsdienst konnte nicht entfernt werden: {error}"))?;
+            }
+        }
+    }
+
+    let assignments = load_position_assignments(&transaction, draft_id)?;
+    let after = validate_positions(&input, &assignments)?;
+    let previous = error_keys(&before);
+    let new_errors: Vec<String> = error_keys(&after)
+        .into_iter()
+        .filter(|(key, _)| !previous.contains_key(key))
+        .map(|(_, message)| message)
+        .collect();
+    if !new_errors.is_empty() {
+        // Transaktion wird ohne Commit verworfen → keine Änderung gespeichert.
+        return Err(format!("Änderung abgelehnt: {}", new_errors.join(" · ")));
+    }
+
+    let report = DraftReport {
+        plan: to_plan_report(&after),
+        unfilled: Vec::new(),
+        feasibility: None,
+        position_unfilled: diagnose_position_assignments(&input, &assignments)?,
+        position: Some(after),
+    };
+    store_report(&transaction, draft_id, &report)?;
+    transaction
+        .commit()
+        .map_err(|error| format!("Änderung konnte nicht gespeichert werden: {error}"))?;
+    get_draft(connection, draft_id)
 }

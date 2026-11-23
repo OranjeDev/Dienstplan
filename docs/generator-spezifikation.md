@@ -481,7 +481,7 @@ Tagesbedarf: Mo–Fr 9, Sa/So 8. Planungseinheit: Kalendertag × Position.
 | 3 | Schicht- und Positionsverwaltung | erledigt |
 | 4 | Mitarbeiterberechtigungen und Berechtigungsmatrix | erledigt |
 | 5 | Positionsbasierte unabhängige Validierung | erledigt |
-| 6 | Positionsbasierter Generator (hebt die Sperre auf) | offen |
+| 6 | Positionsbasierter Generator | erledigt |
 | 7 | Dienstplan- und Generatoroberfläche inkl. Palme | offen |
 | 8 | Gesamttests, Produktionsbuild, Starttest, Abnahme | offen |
 
@@ -683,6 +683,52 @@ historische Zeiten. Der Fingerprint von Modell 2 umfasst zusätzlich
 Einsatzberechtigungen und planungsrelevante Mitarbeiterdaten; Modell 3 (und 1)
 behalten ihren bisherigen Fingerprint. Manuelle Bearbeitung von
 Modell-2-Entwürfen folgt mit der neuen Oberfläche (Schritt 7).
+
+### Positionsbasierter Generator (Schritt 6)
+
+Modul `scheduler/position_generator.rs` erzeugt Entwürfe im Planungsmodell 2
+vollständig dynamisch aus Katalog und Berechtigungen (keine fest hinterlegten
+Schichten, Positionen, IDs oder Mitarbeiter). Planungseinheit: Kalendertag ×
+Position, je Position so viele Personen wie ihr Bedarf.
+
+- **Harte Regeln:** ausdrückliche Berechtigung, aktive Position und Schicht,
+  Arbeitstage der Schicht, planbare Mitarbeiter, ein Dienst je Tag, fixierte
+  Einträge, Urlaub/Krank/Frei, Fest-Wünsche, Obergrenze Soll + 8 h. Die
+  zeitlichen Regeln (Ruhezeit, Nachtblöcke, Nächte und Arbeitstage am Stück,
+  ISO-Woche, Mitternacht) prüft der Generator mit **demselben** Modul wie die
+  Validierung (`sequence_rules`). Lässt sich eine Position nicht regelkonform
+  besetzen, bleibt sie offen.
+- **Weiche Ziele:** gleichmäßige Dienste je Mitarbeiter (Erfüllungsquote des
+  Solls), gleichmäßige Verteilung über die berechtigten Positionen, wenige
+  Schicht- und Positionswechsel, Normal-/Wichtig-Wünsche, ausgewogene Nacht-
+  und Wochenenddienste, keine Rückwärtsrotation, keine einzelnen Nächte.
+- **Verfahren:** deterministische Konstruktion (knappste Position zuerst) und
+  lokale Suche (Verschieben, Tauschen, Blocktausch, Reparatur, Wunschzug);
+  gleicher Seed → gleicher Plan. Anschließend unabhängige Validierung.
+- **Offene Positionen** werden mit Begründung ausgewiesen
+  (`DraftReport.positionUnfilled`, z. B. „3× keine Berechtigung, 2×
+  Ruhezeit/Folgeregeln“).
+- **Laufzeit:** ca. 0,3 s für einen vollständigen Monat (16 Mitarbeiter,
+  9 Positionen, Release-Build).
+
+**Manuelle Bearbeitung** (`apply_position_draft_changes`, Kommando
+`update_position_draft_command`): Position ändern, Dienst entfernen, offene
+Position besetzen, Position an anderen Mitarbeiter übergeben (mehrere
+Änderungen atomar). Jede Änderung wird vor dem Speichern unabhängig
+validiert; erzeugt sie einen **neuen harten Fehler**, wird sie vollständig
+zurückgerollt und mit Begründung abgewiesen. Fixierte Einträge und
+ausgeschlossene Mitarbeiter sind gesperrt.
+
+**Oberfläche:** Im Generator wählt man das Planungsmodell
+(„Positionsbasiert“ als Standard oder „Übergang (Schichttypen)“).
+Positionsentwürfe zeigen je Zelle das Positionskürzel in der Positionsfarbe
+(Palme 🌴 oben, Kürzel darunter), je Position eine Besetzungszeile
+(`Ist/Soll`; offene Plätze anklickbar zum Besetzen) und im Prüfbericht die
+offenen Positionen mit Begründung. Der Bearbeitungsdialog trennt Mitarbeiter,
+Tag, Position, Schicht und Dienstzeit.
+
+Die Modelle bleiben getrennt: Modell 3 (Übergang) unverändert, Modell 1
+gesperrt.
 
 ## 17. Verbindliche Designvorgabe für den positionsbasierten Dienstplan (Schritt 7)
 

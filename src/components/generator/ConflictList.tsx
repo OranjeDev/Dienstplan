@@ -1,22 +1,29 @@
 import { useState } from "react"
-import type { Conflict, Severity, SlotDiagnosis } from "../../types/planning"
+import type { Conflict, PositionSlotDiagnosis, Severity, SlotDiagnosis } from "../../types/planning"
 import { SEVERITY_TEXT, formatDay } from "./format"
 
 type Props = {
   conflicts: Conflict[]
   unfilled: SlotDiagnosis[]
+  /** Offene Positionen (Planungsmodell 2); ersetzt `unfilled`, wenn gesetzt. */
+  openPositions?: PositionSlotDiagnosis[]
+  /** Offene Position manuell besetzen (nur bei bearbeitbaren Entwürfen). */
+  onFillPosition?: (date: string, positionId: string) => void
   onFocus: (employeeId: string | null, date: string | null) => void
 }
 
 const ORDER: Severity[] = ["Error", "Warning", "Info"]
 
-function ConflictList({ conflicts, unfilled, onFocus }: Props) {
+function ConflictList({ conflicts, unfilled, openPositions, onFillPosition, onFocus }: Props) {
   const [open, setOpen] = useState<Record<Severity, boolean>>({ Error: true, Warning: true, Info: false })
 
   // Offene Plätze werden separat mit Begründung gezeigt.
   const grouped = ORDER.map((severity) => ({
     severity,
-    items: conflicts.filter((conflict) => conflict.severity === severity && conflict.code !== "UNFILLED_SLOT"),
+    items: conflicts.filter(
+      (conflict) =>
+        conflict.severity === severity && conflict.code !== "UNFILLED_SLOT" && conflict.code !== "UNFILLED_POSITION",
+    ),
   }))
 
   return (
@@ -26,6 +33,34 @@ function ConflictList({ conflicts, unfilled, onFocus }: Props) {
         <span className="gen-muted">Unabhängige Validierung</span>
       </div>
 
+      {openPositions ? (
+        <div className="gen-conflict-group">
+          <div className={`gen-conflict-title ${openPositions.length > 0 ? "sev-warning" : "sev-ok"}`}>
+            <strong>Offene Positionen</strong>
+            <span>{openPositions.reduce((sum, slot) => sum + slot.missing, 0)}</span>
+          </div>
+          {openPositions.length === 0 ? (
+            <p className="gen-muted">Alle benötigten Positionen sind besetzt.</p>
+          ) : (
+            <ul className="gen-plain-list">
+              {openPositions.slice(0, 80).map((slot) => (
+                <li key={`${slot.date}-${slot.positionId}`} className="sev-warning">
+                  <button type="button" className="gen-link" onClick={() => onFocus(null, slot.date)}>
+                    {formatDay(slot.date)} · Position {slot.code}: {slot.missing} offen
+                  </button>
+                  <small> – {slot.message}</small>
+                  {onFillPosition && (
+                    <button type="button" className="gen-inline-action" onClick={() => onFillPosition(slot.date, slot.positionId)}>
+                      Besetzen
+                    </button>
+                  )}
+                </li>
+              ))}
+              {openPositions.length > 80 && <li className="gen-muted">… {openPositions.length - 80} weitere</li>}
+            </ul>
+          )}
+        </div>
+      ) : (
       <div className="gen-conflict-group">
         <div className={`gen-conflict-title ${unfilled.length > 0 ? "sev-warning" : "sev-ok"}`}>
           <strong>Offene Besetzungen</strong>
@@ -47,6 +82,7 @@ function ConflictList({ conflicts, unfilled, onFocus }: Props) {
           </ul>
         )}
       </div>
+      )}
 
       {grouped.map(({ severity, items }) => (
         <div className="gen-conflict-group" key={severity}>

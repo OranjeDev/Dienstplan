@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import "./ScheduleGenerator.css"
 import * as api from "../api/planning"
+import { getCatalogOverview } from "../api/catalog"
+import { getPermissionMatrix } from "../api/permissions"
 import type {
   DraftDetail,
   DraftSummary,
   FeasibilityReport,
   GenerationProgress,
+  PositionDraftChange,
   ShiftKind,
 } from "../types/planning"
 import ApplyDialog from "./generator/ApplyDialog"
@@ -14,6 +17,10 @@ import ConfirmDialog from "./generator/ConfirmDialog"
 import ConflictList from "./generator/ConflictList"
 import DraftGrid, { type CellFocus } from "./generator/DraftGrid"
 import DraftList from "./generator/DraftList"
+import PositionCellEditor, { type PositionEditTarget } from "./generator/PositionCellEditor"
+import PositionDraftGrid from "./generator/PositionDraftGrid"
+import type { PositionContext } from "./generator/positionHelpers"
+import { PLANNING_MODEL_POSITIONS, PLANNING_MODEL_TRANSITIONAL } from "../types/planning"
 import FeasibilityPanel from "./generator/FeasibilityPanel"
 import HoursTable from "./generator/HoursTable"
 import ProgressPanel from "./generator/ProgressPanel"
@@ -51,6 +58,9 @@ function ScheduleGenerator({ initialYear, initialMonth, onBack, onApplied }: Pro
   const [editCell, setEditCell] = useState<{ employeeId: string; date: string } | null>(null)
   const [editError, setEditError] = useState("")
   const [focus, setFocus] = useState<CellFocus | null>(null)
+  const [planningModel, setPlanningModel] = useState(PLANNING_MODEL_POSITIONS)
+  const [positionContext, setPositionContext] = useState<PositionContext | null>(null)
+  const [positionEdit, setPositionEdit] = useState<PositionEditTarget | null>(null)
   const generatingRef = useRef(false)
 
   const openDrafts = drafts.filter((draft) => draft.status === "Entwurf")
@@ -132,7 +142,7 @@ function ScheduleGenerator({ initialYear, initialMonth, onBack, onApplied }: Pro
     setProgress(null)
     setNotice(null)
     try {
-      const created = await api.generateDraft(year, month, setProgress)
+      const created = await api.generateDraft(year, month, planningModel, setProgress)
       setDetail(created)
       setFocus(null)
       await refreshList()
@@ -287,6 +297,37 @@ function ScheduleGenerator({ initialYear, initialMonth, onBack, onApplied }: Pro
           ? "Entwurf ist ungültig (Invalid)"
           : ""
 
+  const isPositional = detail?.draft.planningModel === PLANNING_MODEL_POSITIONS
+
+  // Katalog und Berechtigungen für positionsbasierte Entwürfe laden.
+  useEffect(() => {
+    if (!isPositional) return
+    let cancelled = false
+    Promise.all([getCatalogOverview(), getPermissionMatrix()])
+      .then(([catalog, matrix]) => !cancelled && setPositionContext({ catalog, matrix }))
+      .catch((error) => !cancelled && setNotice({ kind: "error", text: `Positionen konnten nicht geladen werden: ${String(error)}` }))
+    return () => {
+      cancelled = true
+    }
+  }, [isPositional, detail?.draft.id])
+
+  /** Manuelle Änderung eines positionsbasierten Entwurfs (Prüfung im Backend). */
+  const applyPositionChanges = async (changes: PositionDraftChange[]) => {
+    if (!detail) return
+    setBusyAction("edit")
+    setEditError("")
+    try {
+      const updated = await api.updatePositionDraft(detail.draft.id, changes)
+      setDetail(updated)
+      setPositionEdit(null)
+      await refreshList()
+    } catch (error) {
+      setEditError(String(error))
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
   const editEmployee = useMemo(
     () => (editCell && detail ? detail.employees.find((employee) => employee.id === editCell.employeeId) : undefined),
     [editCell, detail],
@@ -348,7 +389,14 @@ function ScheduleGenerator({ initialYear, initialMonth, onBack, onApplied }: Pro
         </div>
 
         <div className="gen-toolbar-actions">
-          <button className="secondary-button" onClick={() => void runFeasibility()} disabled={busy}>
+          <label className="gen-model-select" title="Planungsmodell der nächsten Generierung">
+            <span>Planungsmodell</span>
+            <select value={planningModel} onChange={(event) => setPlanningModel(Number(event.target.value))} disabled={busy}>
+              <option value={PLANNING_MODEL_POSITIONS}>Positionsbasiert</option>
+              <option value={PLANNING_MODEL_TRANSITIONAL}>Übergang (Schichttypen)</option>
+            </select>
+          </label>
+          <button className="secondary-button" onClick={() => void runFeasibility()} disabled={busy || planningModel === PLANNING_MODEL_POSITIONS} title={planningModel === PLANNING_MODEL_POSITIONS ? "Die Machbarkeitsprüfung gilt für das Übergangsmodell; offene Positionen zeigt der Entwurf mit Begründung." : undefined}>
             {busyAction === "feasibility" ? "Prüfe …" : "Machbarkeit prüfen"}
           </button>
           <button className="primary-button gen-generate-button" onClick={requestGenerate} disabled={busy}>
@@ -447,15 +495,38 @@ function ScheduleGenerator({ initialYear, initialMonth, onBack, onApplied }: Pro
                 {applyBlockReason && <span className="gen-muted">Übernahme nicht möglich: {applyBlockReason}</span>}
               </div>
 
-              <DraftGrid
-                detail={detail}
-                editable={isOpenDraft && !busy}
-                focus={focus}
-                onCellClick={(employeeId, date) => {
-                  setEditError("")
-                  setEditCell({ employeeId, date })
-                }}
-              />
+              {isPositional ? (
+                positionContext ? (
+                  <PositionDraftGrid
+                    detail={detail}
+                    context={positionContext}
+                    editable={isOpenDraft && !busy}
+                    focus={focus}
+                    onCellClick={(employeeId, date) => {
+                      setEditError("")
+                      setPositionEdit({ kind: "cell", employeeId, date })
+                    }}
+                    onOpenSlot={(date, positionId) => {
+                      setEditError("")
+                      setPositionEdit({ kind: "open", date, positionId })
+                    }}
+                  />
+                ) : (
+                  <section className="gen-card gen-empty">
+                    <h2>Positionen werden geladen …</h2>
+                  </section>
+                )
+              ) : (
+                <DraftGrid
+                  detail={detail}
+                  editable={isOpenDraft && !busy}
+                  focus={focus}
+                  onCellClick={(employeeId, date) => {
+                    setEditError("")
+                    setEditCell({ employeeId, date })
+                  }}
+                />
+              )}
 
               <HoursTable stats={detail.report.plan.employees} onFocusEmployee={(id) => focusCell(id, null)} />
 
@@ -463,6 +534,15 @@ function ScheduleGenerator({ initialYear, initialMonth, onBack, onApplied }: Pro
                 <ConflictList
                   conflicts={detail.report.plan.conflicts}
                   unfilled={detail.report.unfilled}
+                  openPositions={isPositional ? detail.report.positionUnfilled ?? [] : undefined}
+                  onFillPosition={
+                    isPositional && isOpenDraft && !busy && positionContext
+                      ? (date, positionId) => {
+                          setEditError("")
+                          setPositionEdit({ kind: "open", date, positionId })
+                        }
+                      : undefined
+                  }
                   onFocus={focusCell}
                 />
                 <div className="gen-stack">
@@ -531,6 +611,18 @@ function ScheduleGenerator({ initialYear, initialMonth, onBack, onApplied }: Pro
         >
           <p>Der Entwurf „{detail.draft.title}“ und alle seine Entwurfsdienste werden endgültig gelöscht. Der Dienstplan bleibt unverändert.</p>
         </ConfirmDialog>
+      )}
+
+      {positionEdit && detail && positionContext && (
+        <PositionCellEditor
+          target={positionEdit}
+          detail={detail}
+          context={positionContext}
+          busy={busyAction === "edit"}
+          error={editError}
+          onApply={(changes) => void applyPositionChanges(changes)}
+          onClose={() => setPositionEdit(null)}
+        />
       )}
 
       {editCell && editEmployee && detail && (

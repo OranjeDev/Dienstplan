@@ -32,6 +32,7 @@ pub mod feasibility;
 pub mod generator;
 pub mod model;
 pub mod permission_commands;
+pub mod position_generator;
 pub mod position_validate;
 pub mod repository;
 pub mod rules;
@@ -45,6 +46,10 @@ mod catalog_repository_tests;
 #[cfg(test)]
 mod permission_tests;
 #[cfg(test)]
+mod position_edit_tests;
+#[cfg(test)]
+mod position_generator_tests;
+#[cfg(test)]
 mod position_repository_tests;
 #[cfg(test)]
 mod position_validate_tests;
@@ -57,6 +62,9 @@ mod transitional_tests;
 
 /// Version der Planungslogik; wird in Entwürfen gespeichert.
 pub const GENERATOR_VERSION: &str = "1.0.0";
+
+/// Version des positionsbasierten Generators (Planungsmodell 2).
+pub const POSITION_GENERATOR_VERSION: &str = "2.0.0";
 
 /// Phase 6: Die Generierung im **alten** Planungsmodell (Entwürfe mit
 /// `planning_model = 1`) ist dauerhaft gesperrt. Für die Zeit bis zur

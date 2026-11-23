@@ -155,6 +155,28 @@ export type DraftReport = {
   feasibility: FeasibilityReport | null
   /** Positionsbasierter Bericht (nur Planungsmodell 2) */
   position?: PositionPlanReport | null
+  /** Begründungen offener Positionen (nur Planungsmodell 2) */
+  positionUnfilled?: PositionSlotDiagnosis[]
+}
+
+/** Planungsmodelle: 1 = alt (gesperrt), 2 = positionsbasiert, 3 = Übergang (Schichttypen) */
+export const PLANNING_MODEL_POSITIONS = 2
+export const PLANNING_MODEL_TRANSITIONAL = 3
+
+export type PositionSlotDiagnosis = {
+  date: string
+  positionId: string
+  code: string
+  missing: number
+  reasons: [string, number][]
+  message: string
+}
+
+/** Manuelle Änderung eines positionsbasierten Entwurfs; `positionId = null` entfernt den Dienst. */
+export type PositionDraftChange = {
+  employeeId: string
+  date: string
+  positionId: string | null
 }
 
 export type DraftSummary = {

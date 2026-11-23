@@ -1058,3 +1058,226 @@ div.gen-conflict-title {
   margin-top: 2px;
   accent-color: #d89b27;
 }
+
+/* =========================================================
+   POSITIONSBASIERTE ENTWÜRFE (Planungsmodell 2)
+   ========================================================= */
+
+.gen-model-select {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  color: #625b52;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.gen-model-select select {
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid #d6d0c5;
+  border-radius: 7px;
+  background: #fffdf9;
+  color: #302c27;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.gen-toolbar-actions {
+  align-items: flex-end;
+}
+
+/* Zelle zweizeilig: Palme oben (Markierung), Kürzel darunter. */
+.gen-cell.gen-cell-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  min-height: 38px;
+  line-height: 1.05;
+}
+
+.gen-cell-label {
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.gen-cell-wish-top {
+  font-size: 12px;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.gen-cell-wish-top.violated {
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px #c85a50;
+  background: #fff0ef;
+}
+
+button.gen-coverage-cell {
+  padding: 0;
+  border: 0;
+  border-right: 1px solid #e5e0d8;
+  background: transparent;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+button.gen-coverage-cell.missing {
+  background: #fbe1de;
+}
+
+button.gen-coverage-cell.over {
+  background: #fff0d2;
+}
+
+button.gen-coverage-cell.clickable {
+  cursor: pointer;
+}
+
+button.gen-coverage-cell.clickable:hover {
+  box-shadow: inset 0 0 0 2px #e9a11c;
+}
+
+button.gen-coverage-cell:disabled {
+  color: #8a8278;
+  cursor: default;
+}
+
+button.gen-coverage-cell.missing:disabled {
+  color: #9b3b33;
+}
+
+.gen-inline-action {
+  margin-left: 6px;
+  padding: 1px 8px;
+  border: 1px solid #e3b55f;
+  border-radius: 6px;
+  background: #fff9ed;
+  color: #b66f09;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* ---------- Bearbeitungsdialog ---------- */
+
+.gen-position-modal {
+  width: min(640px, 100%);
+}
+
+.gen-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid #e4ddd2;
+  border-radius: 8px;
+  background: #fffdf9;
+  font-size: 12px;
+}
+
+.gen-facts dt {
+  color: #8a8278;
+  font-weight: 700;
+}
+
+.gen-facts dd {
+  margin: 0;
+  color: #302c27;
+  font-weight: 600;
+}
+
+.gen-field-title {
+  margin: 10px 0 6px;
+  color: #625b52;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.gen-pos-group {
+  margin-bottom: 8px;
+}
+
+.gen-pos-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  color: #4f4941;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.gen-pos-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gen-pos-option {
+  min-width: 82px;
+  padding: 6px 10px;
+  border: 1px solid rgba(48, 44, 39, 0.15);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  color: #302c27;
+  cursor: pointer;
+}
+
+.gen-pos-option small {
+  font-size: 10px;
+}
+
+.gen-pos-option.active {
+  box-shadow: inset 0 0 0 2px #302c27;
+}
+
+.gen-pos-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.gen-pos-option.active:disabled {
+  opacity: 1;
+}
+
+.gen-employee-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gen-handover {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #ece7de;
+}
+
+.gen-handover-row {
+  display: flex;
+  gap: 8px;
+}
+
+.gen-handover-row select {
+  flex: 1;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid #d6d0c5;
+  border-radius: 7px;
+  background: #fffdf9;
+  font-size: 13px;
+}

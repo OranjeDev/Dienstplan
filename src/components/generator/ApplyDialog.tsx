@@ -14,6 +14,10 @@ function ApplyDialog({ detail, busy, onConfirm, onCancel }: Props) {
   const plan = detail.report.plan
   const incomplete = plan.status === "Incomplete"
   const [acknowledged, setAcknowledged] = useState(false)
+  // Positionsbasiert: offene Positionen; Übergangsmodell: offene Schichtplätze.
+  const openLabels = detail.report.position
+    ? (detail.report.positionUnfilled ?? []).map((slot) => `${formatDay(slot.date)} ${slot.code} (−${slot.missing})`)
+    : plan.openSlots.map((slot) => `${formatDay(slot.date)} ${slot.shift} (−${slot.missing})`)
 
   return (
     <ConfirmDialog
@@ -38,11 +42,8 @@ function ApplyDialog({ detail, busy, onConfirm, onCancel }: Props) {
         <div className="gen-callout warning">
           <strong>{plan.summary.openSlots} Schichtplätze bleiben unbesetzt:</strong>
           <span>
-            {plan.openSlots
-              .slice(0, 12)
-              .map((slot) => `${formatDay(slot.date)} ${slot.shift} (−${slot.missing})`)
-              .join(" · ")}
-            {plan.openSlots.length > 12 ? ` · … ${plan.openSlots.length - 12} weitere` : ""}
+            {openLabels.slice(0, 12).join(" · ")}
+            {openLabels.length > 12 ? ` · … ${openLabels.length - 12} weitere` : ""}
           </span>
           <label className="gen-check">
             <input

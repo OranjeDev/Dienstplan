@@ -50,15 +50,51 @@ pub async fn generate_schedule_draft_command(
     app: AppHandle,
     year: i32,
     month: u32,
+    planning_model: Option<i64>,
     on_progress: Channel<Progress>,
 ) -> Result<DraftDetail, String> {
     super::ensure_generation_allowed()?;
+    // Ohne Angabe: Übergangsmodell (bisheriges Verhalten des Kommandos).
+    let model = planning_model.unwrap_or(repository::PLANNING_MODEL_TRANSITIONAL);
+    if model != repository::PLANNING_MODEL_TRANSITIONAL
+        && model != super::catalog::PLANNING_MODEL_POSITIONS
+    {
+        return Err(format!(
+            "Planungsmodell {model} kann nicht generiert werden."
+        ));
+    }
     blocking(move || {
         let mut connection = open_connection(&app)?;
         let mut progress = |update: Progress| {
             let _ = on_progress.send(update);
         };
-        repository::generate_draft(&mut connection, year, month, new_seed(), &mut progress)
+        if model == super::catalog::PLANNING_MODEL_POSITIONS {
+            repository::generate_position_draft(
+                &mut connection,
+                year,
+                month,
+                new_seed(),
+                &mut progress,
+            )
+        } else {
+            repository::generate_draft(&mut connection, year, month, new_seed(), &mut progress)
+        }
+    })
+    .await
+}
+
+/// Manuelle Bearbeitung positionsbasierter Entwürfe (Modell 2). Mehrere
+/// Änderungen werden atomar angewendet und nur gespeichert, wenn dadurch kein
+/// neuer harter Fehler entsteht.
+#[tauri::command]
+pub async fn update_position_draft_command(
+    app: AppHandle,
+    draft_id: String,
+    changes: Vec<repository::PositionDraftChange>,
+) -> Result<DraftDetail, String> {
+    blocking(move || {
+        let mut connection = open_connection(&app)?;
+        repository::apply_position_draft_changes(&mut connection, &draft_id, &changes)
     })
     .await
 }

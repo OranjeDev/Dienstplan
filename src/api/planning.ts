@@ -6,6 +6,7 @@ import type {
   DraftSummary,
   FeasibilityReport,
   GenerationProgress,
+  PositionDraftChange,
   ShiftKind,
 } from "../types/planning"
 
@@ -17,9 +18,14 @@ export function checkFeasibility(year: number, month: number) {
 }
 
 /** Erzeugt immer einen zusätzlichen Entwurf; der Dienstplan bleibt unverändert. */
+/**
+ * Erzeugt immer einen zusätzlichen Entwurf; der Dienstplan bleibt unverändert.
+ * `planningModel`: 2 = positionsbasiert, 3 = Übergang (Schichttypen).
+ */
 export function generateDraft(
   year: number,
   month: number,
+  planningModel: number,
   onProgress: (progress: GenerationProgress) => void,
 ) {
   const channel = new Channel<GenerationProgress>()
@@ -27,8 +33,14 @@ export function generateDraft(
   return invoke<DraftDetail>("generate_schedule_draft_command", {
     year,
     month,
+    planningModel,
     onProgress: channel,
   })
+}
+
+/** Manuelle Änderungen an einem positionsbasierten Entwurf (atomar, mit Prüfung). */
+export function updatePositionDraft(draftId: string, changes: PositionDraftChange[]) {
+  return invoke<DraftDetail>("update_position_draft_command", { draftId, changes })
 }
 
 export function listDrafts(year: number, month: number) {

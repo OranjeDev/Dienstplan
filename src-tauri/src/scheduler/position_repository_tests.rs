@@ -135,7 +135,7 @@ fn position_draft_is_validated_with_position_rules() {
         None
     )
     .unwrap_err()
-    .contains("Schritt 7"));
+    .contains("Positionsauswahl"));
 }
 
 #[test]
