@@ -93,6 +93,10 @@ pub struct DraftDetail {
     pub fixed: Vec<FixedCell>,
     pub assignments: Vec<Assignment>,
     pub report: DraftReport,
+    /// Freiwünsche des Monats, bei jedem Laden live aus `free_requests`.
+    /// Grundlage der Wunschfrei-Markierung (🌴) – rein visuell, unabhängig
+    /// von der Erfüllung.
+    pub wishes: Vec<Wish>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -457,6 +461,7 @@ pub fn get_draft(connection: &Connection, draft_id: &str) -> Result<DraftDetail,
     Ok(DraftDetail {
         employees: draft_employees(&input),
         fixed: fixed_cells(connection, &context)?,
+        wishes: input.wishes.clone(),
         assignments,
         report,
         draft: row.summary,

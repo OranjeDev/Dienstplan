@@ -720,6 +720,27 @@
   line-height: 1;
 }
 
+/* Wunschfrei-Markierung: kleines Eckzeichen, ersetzt nie den Zellinhalt
+   und ist dadurch nicht mit einem eingetragenen Frei-Dienst verwechselbar. */
+.gen-cell-wish {
+  position: absolute;
+  top: 0;
+  left: 1px;
+  font-size: 9px;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.gen-cell-wish.violated {
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px #c85a50;
+  background: #fff0ef;
+}
+
+.lg-wish {
+  font-size: 11px;
+}
+
 .gen-cell-manual {
   position: absolute;
   right: 2px;

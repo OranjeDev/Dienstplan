@@ -26,6 +26,7 @@ function WishList({ wishes, employees, onFocus }: Props) {
           {wishes.map((wish) => (
             <li key={wish.wishId}>
               <button type="button" className="gen-link" onClick={() => onFocus(wish.employeeId, wish.date)}>
+                <span aria-hidden="true">🌴 </span>
                 {formatDay(wish.date)} · {name(wish.employeeId)}
               </button>
               <span className={`priority-badge ${wish.priority.toLowerCase()}`}>{wish.priority}</span>

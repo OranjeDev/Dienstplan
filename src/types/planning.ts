@@ -198,6 +198,8 @@ export type DraftDetail = {
   fixed: FixedCell[]
   assignments: Assignment[]
   report: DraftReport
+  /** Freiwünsche des Monats (live geladen) – Grundlage der 🌴-Markierung. */
+  wishes: { id: string; employeeId: string; date: string; priority: WishPriority }[]
 }
 
 export type ApplyOutcome =

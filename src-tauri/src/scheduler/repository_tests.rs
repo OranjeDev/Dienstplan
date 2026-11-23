@@ -337,3 +337,40 @@ fn planning_input_reads_flags_and_auto_free_entries() {
     assert!(input.fixed.iter().any(|f| f.employee_id == "e02" && !f.auto_from_wish));
     assert_eq!(input.wishes.len(), 1);
 }
+
+#[test]
+fn wish_markers_survive_edit_revalidation_and_reopen() {
+    let mut connection = database("wish-marker");
+    connection
+        .execute_batch(
+            "INSERT INTO free_requests (id, employee_id, request_date, request_type, priority) VALUES \
+             ('wn', 'e01', '2026-12-10', 'Frei', 'Normal'), \
+             ('wf', 'e02', '2026-12-11', 'Frei', 'Fest');",
+        )
+        .unwrap();
+    let has_markers = |detail: &DraftDetail| {
+        let ids: Vec<&str> = detail.wishes.iter().map(|wish| wish.id.as_str()).collect();
+        ids.contains(&"wn") && ids.contains(&"wf")
+    };
+
+    let detail = generate(&mut connection, 12);
+    assert!(has_markers(&detail));
+    assert!(detail.report.plan.wishes.iter().all(|wish| wish.fulfilled));
+
+    // Manuell einen Dienst auf den Normal-Wunsch legen → Wunsch nicht erfüllt,
+    // Markierung bleibt erhalten.
+    let edited =
+        update_draft_assignment(&connection, &detail.draft.id, "e01", d(2026, 12, 10), Some(ShiftKind::Day)).unwrap();
+    assert!(has_markers(&edited));
+    let normal = edited.report.plan.wishes.iter().find(|wish| wish.wish_id == "wn").unwrap();
+    assert!(!normal.fulfilled);
+
+    let rechecked = revalidate_draft(&mut connection, &detail.draft.id).unwrap();
+    assert!(has_markers(&rechecked));
+
+    let reopened = get_draft(&connection, &detail.draft.id).unwrap();
+    assert!(has_markers(&reopened));
+    assert!(!reopened.report.plan.wishes.iter().find(|wish| wish.wish_id == "wn").unwrap().fulfilled);
+    // Die Markierung erzeugt keinen Eintrag in shifts oder im Entwurf.
+    assert!(!reopened.fixed.iter().any(|cell| cell.date == d(2026, 12, 11) && cell.employee_id == "e02"));
+}

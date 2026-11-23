@@ -43,6 +43,16 @@ function DraftGrid({ detail, editable, focus, onCellClick }: Props) {
     return map
   }, [detail.report.plan.conflicts])
 
+  // Wunschfrei-Markierung (🌴): rein visuell, unabhängig von der Erfüllung.
+  const wishMap = useMemo(() => {
+    const fulfilled = new Map(detail.report.plan.wishes.map((outcome) => [outcome.wishId, outcome.fulfilled]))
+    const map = new Map<string, { priority: string; fulfilled: boolean | undefined }>()
+    for (const wish of detail.wishes) {
+      map.set(`${wish.employeeId}|${wish.date}`, { priority: wish.priority, fulfilled: fulfilled.get(wish.id) })
+    }
+    return map
+  }, [detail.wishes, detail.report.plan.wishes])
+
   const coverageMap = useMemo(
     () => new Map(detail.report.plan.coverage.map((day) => [day.date, day])),
     [detail.report.plan.coverage],
@@ -62,6 +72,7 @@ function DraftGrid({ detail, editable, focus, onCellClick }: Props) {
       <div className="gen-card-head">
         <h2>Entwurf</h2>
         <div className="gen-grid-legend">
+          <span><span className="lg-wish">🌴</span> Wunschfrei (nur Markierung, kein Dienst)</span>
           <span><i className="lg-fixed" /> fixiert (unverändert)</span>
           <span><i className="lg-manual" /> manuell geändert</span>
           <span><i className="lg-error" /> Fehler</span>
@@ -106,6 +117,12 @@ function DraftGrid({ detail, editable, focus, onCellClick }: Props) {
                 const fixed = fixedMap.get(key)
                 const assignment = assignmentMap.get(key)
                 const severity = conflictMap.get(key)
+                const wish = wishMap.get(key)
+                const wishText = wish
+                  ? ` · 🌴 Wunschfrei (${wish.priority})${
+                      wish.fulfilled === undefined ? "" : wish.fulfilled ? " – erfüllt" : " – nicht erfüllt"
+                    }`
+                  : ""
                 const focused =
                   focus &&
                   (focus.employeeId === null || focus.employeeId === employee.id) &&
@@ -127,11 +144,12 @@ function DraftGrid({ detail, editable, focus, onCellClick }: Props) {
                   .filter(Boolean)
                   .join(" ")
 
-                const title = fixed
-                  ? `${employee.name}, ${formatDay(day.iso)}: ${fixed.label} (fixiert${fixed.autoFromWish ? ", aus Freiwunsch" : ""})`
-                  : assignment
-                    ? `${employee.name}, ${formatDay(day.iso)}: ${assignment.shift} (${assignment.source})`
-                    : `${employee.name}, ${formatDay(day.iso)}: frei`
+                const title =
+                  (fixed
+                    ? `${employee.name}, ${formatDay(day.iso)}: ${fixed.label} (fixiert${fixed.autoFromWish ? ", aus Freiwunsch" : ""})`
+                    : assignment
+                      ? `${employee.name}, ${formatDay(day.iso)}: ${assignment.shift} (${assignment.source})`
+                      : `${employee.name}, ${formatDay(day.iso)}: kein Dienst`) + wishText
 
                 return (
                   <button
@@ -146,6 +164,14 @@ function DraftGrid({ detail, editable, focus, onCellClick }: Props) {
                     onClick={() => onCellClick(employee.id, day.iso)}
                   >
                     {label ? shortLabel(label) : "·"}
+                    {wish && (
+                      <span
+                        className={`gen-cell-wish ${wish.fulfilled === false ? "violated" : ""}`}
+                        aria-hidden="true"
+                      >
+                        🌴
+                      </span>
+                    )}
                     {fixed && <span className="gen-cell-lock">🔒</span>}
                     {assignment?.source === "manuell" && <span className="gen-cell-manual">M</span>}
                   </button>

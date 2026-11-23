@@ -132,6 +132,24 @@ in Konflikt stünde.
 - **Normal:** weiches Ziel (Gewicht 800).
 - Der Bericht listet jeden Wunsch mit Erfüllung und Ursache (fixiert/Entwurf).
 
+### Wunschfrei-Markierung (🌴)
+
+- Jeder eingetragene Freiwunsch (alle Prioritäten) wird im Entwurfsraster der
+  Generator-Ansicht mit einer Palme in der betreffenden Mitarbeiter-/Tageszelle
+  markiert.
+- Die Palme ist **ausschließlich eine visuelle Kennzeichnung**. Sie ist ein
+  kleines Eckzeichen und ersetzt nie den Zellinhalt; ein eingetragener
+  „Frei“-Dienst wird weiterhin als „Frei“ angezeigt. Sie erzeugt keinen Eintrag
+  in `shifts` oder im Entwurf.
+- Sie ist unabhängig von der Erfüllung sichtbar. Ist der Wunsch nicht erfüllt,
+  erhält die Palme einen roten Ring; der Tooltip nennt Priorität und
+  „erfüllt“/„nicht erfüllt“. Die Liste „Freiwünsche“ der Ergebnisübersicht zeigt
+  für jeden Wunsch 🌴 mit Erfüllungsstatus.
+- Die Wünsche werden bei jedem Laden des Entwurfs live aus `free_requests`
+  gelesen (`DraftDetail.wishes`). Die Markierung bleibt dadurch nach manueller
+  Bearbeitung, „Erneut prüfen“ und erneutem Öffnen erhalten.
+- Fachliche Regeln und Prioritäten der Freiwünsche bleiben unverändert.
+
 ## 7. Optimierungsziele und Bewertung
 
 Reihenfolge: Besetzung → faire Erfüllungsquote → Abweichung vom Soll →
@@ -365,8 +383,8 @@ ISO-Woche, Sollstunden, +8-h-Grenze, Urlaub/Krank, Freiwünsche, fixierte Dienst
 bestehende Verstöße, unvollständige und ungültige Entwürfe, Determinismus,
 Migrationen.
 
-Stand Abschluss Phase 3: 50 Tests (6 Migration, 1 Seed-Import, 33 Planung und
-Validierung, 10 Entwürfe und Übernahme) – alle bestanden.
+Stand: 51 Tests (6 Migration, 1 Seed-Import, 33 Planung und
+Validierung, 11 Entwürfe, Übernahme und Wunschfrei-Markierung) – alle bestanden.
 
 Frontend: `npm run build` (TypeScript-Prüfung + Vite-Produktionsbuild).
 Gesamtanwendung: `npx tauri build --no-bundle`.
@@ -401,6 +419,14 @@ einen Beispielplan als Textraster aus.
     Entwürfe lassen sich nicht löschen.
 13. Bestehende Funktionen: Mitarbeiter anlegen/bearbeiten/löschen, Freiwünsche,
     manuelle Dienste (inkl. neuem Typ „Tag“), Wochenstunden-Leiste.
+14. Wunschfrei-Markierung: Freiwünsche mit Normal, Wichtig und Fest anlegen →
+    Generieren → jede betroffene Zelle zeigt 🌴 in der linken oberen Ecke; der
+    Zellinhalt („Frei“, Dienst oder leer) bleibt unverändert lesbar.
+15. Einen Dienst manuell auf einen Normal-Wunsch legen → 🌴 bleibt, erhält einen
+    roten Ring; Tooltip und Liste „Freiwünsche“ zeigen „nicht erfüllt“.
+    Dienst wieder entfernen → „erfüllt“.
+16. „Erneut prüfen“ sowie App neu starten und Entwurf erneut öffnen → alle 🌴
+    sind weiterhin vorhanden.
 
 ## 15. Bekannte Grenzen
 
