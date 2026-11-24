@@ -9,8 +9,8 @@
 //! bestehenden positionsbasierten Validierung (`validate_positions`), die hier
 //! ausschließlich über die produktiven Dienste (ohne Entwurf) läuft. Damit
 //! gelten dieselben Regeln wie überall: Bedarf nur an Arbeitstagen aktiver
-//! Positionen, Altdienste ohne Position zählen nicht, Monatssoll nach
-//! Wochenstunden / 5 × Werktage, Urlaub/Krank mit 8 h.
+//! Positionen, Altdienste ohne Position zählen nicht, einheitliches Monatsziel
+//! 176 h je aktivem Mitarbeiter, Urlaub/Krank mit 8 h.
 
 use super::calendar::MonthContext;
 use super::catalog::{is_valid_color, PlanningCatalog};
@@ -128,6 +128,8 @@ pub struct EmployeeHours {
     /// Gesamt − Soll (negativ = verbleibend, positiv = überschritten).
     pub difference_h: f64,
     pub legacy_entries: u32,
+    /// Unterdeckung / Soll erreicht / Überschreitung / kein Planungsziel.
+    pub target_status: String,
 }
 
 /// Arbeitsstunden je Mitarbeiter und ISO-Woche (Beginn Montag).
@@ -337,6 +339,7 @@ pub fn month_view(input: &PositionPlanningInput) -> Result<MonthView, String> {
             total_h: stats.total_hours,
             difference_h: stats.deviation_hours,
             legacy_entries: stats.legacy_entries,
+            target_status: stats.target_status.clone(),
         })
         .collect();
 

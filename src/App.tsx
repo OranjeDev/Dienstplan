@@ -654,6 +654,9 @@ function App() {
       {selectedShift && (
         <ShiftCellDialog
           employeeId={selectedShift.employeeId}
+          employeeActive={
+            employees.find((employee) => employee.id === selectedShift.employeeId)?.active ?? false
+          }
           employeeName={
             matrixEmployees.find((employee) => employee.id === selectedShift.employeeId)?.name ??
             selectedShift.employeeId

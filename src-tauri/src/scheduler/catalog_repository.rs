@@ -779,3 +779,48 @@ pub fn resolve_position_for_date(
     }
     Ok((position, shift))
 }
+
+/// Verbindliche Prüfung einer manuellen Positionszuweisung (Phase 6,
+/// Schritt 8): Mitarbeiter vorhanden und aktiv, Position und Schicht aktiv,
+/// Arbeitstag der Schicht und **ausdrückliche Berechtigung**. Dieselbe Regel
+/// wie im Generator und in der Validierung; das Frontend zeigt sie nur an.
+pub fn check_manual_assignment(
+    connection: &Connection,
+    employee_id: &str,
+    position_id: &str,
+    date: chrono::NaiveDate,
+) -> Result<(Position, ShiftDefinition), String> {
+    let employee: Option<(String, bool)> = connection
+        .query_row(
+            "SELECT TRIM(first_name || ' ' || last_name), active FROM employees WHERE id = ?1",
+            params![employee_id],
+            |row| Ok((row.get(0)?, row.get::<_, i64>(1)? != 0)),
+        )
+        .optional()
+        .map_err(|error| format!("Mitarbeiter konnte nicht geprüft werden: {error}"))?;
+    let Some((name, active)) = employee else {
+        return Err(format!("Unbekannter Mitarbeiter „{employee_id}“."));
+    };
+    if !active {
+        return Err(format!(
+            "{name} ist inaktiv und kann keine Position übernehmen."
+        ));
+    }
+    let (position, shift) = resolve_position_for_date(connection, position_id, date)?;
+    let allowed: bool = connection
+        .query_row(
+            "SELECT allowed FROM employee_position_permissions WHERE employee_id = ?1 AND position_id = ?2",
+            params![employee_id, position.id],
+            |row| Ok(row.get::<_, i64>(0)? != 0),
+        )
+        .optional()
+        .map_err(|error| format!("Berechtigung konnte nicht geprüft werden: {error}"))?
+        .unwrap_or(false);
+    if !allowed {
+        return Err(format!(
+            "{name} hat keine Berechtigung für die Position „{}“.",
+            position.code
+        ));
+    }
+    Ok((position, shift))
+}

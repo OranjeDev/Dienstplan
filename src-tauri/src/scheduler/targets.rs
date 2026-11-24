@@ -1,5 +1,8 @@
 //! Monatssoll, Gutschrift für Urlaub/Krankheit, Restsoll und Obergrenze.
 //!
+//! Positionsbasiertes Modell (2): einheitlich 176 h je aktivem Mitarbeiter
+//! (`position_monthly_target`). Übergangsmodell (3) unverändert:
+//!
 //! ```text
 //! Monatssoll  = weekly_hours / 5 × Werktage (Mo–Fr)
 //! Gutschrift  = 8 h × (Urlaubstage + Krankheitstage)
@@ -43,6 +46,55 @@ impl EmployeeTarget {
         ((self.cap_h + 1e-9) / shift_hours).floor().max(0.0) as u32
     }
 }
+
+// ---------------------------------------------------------------------------
+// Positionsbasiertes Modell (2): einheitliches Monatsziel (Phase 6, Schritt 8)
+// ---------------------------------------------------------------------------
+
+/// Einheitliches Monatsziel je aktivem Mitarbeiter im positionsbasierten
+/// Modell – unabhängig von Monatslänge und Wochenstunden.
+pub const POSITION_MONTHLY_TARGET_H: f64 = 176.0;
+
+/// Kennung der Sollregel von Modell 2; Teil des Modell-2-Fingerprints, damit
+/// Entwürfe nach einer Regeländerung als veraltet erkannt werden.
+pub const POSITION_TARGET_RULE: &str = "soll-176h-aktiv-v1";
+
+/// Planungsziel eines Mitarbeiters im Modell 2 (einzige Berechnungsstelle):
+/// 176 h für aktive Mitarbeiter, kein Ziel (0 h) für inaktive.
+pub fn position_monthly_target(employee: &PlanEmployee) -> f64 {
+    if employee.active {
+        POSITION_MONTHLY_TARGET_H
+    } else {
+        0.0
+    }
+}
+
+/// Stundenlage gegenüber dem Monatsziel (Modell 2).
+pub const STATUS_UNDER: &str = "Unterdeckung";
+pub const STATUS_REACHED: &str = "Soll erreicht";
+pub const STATUS_OVER: &str = "Überschreitung";
+pub const STATUS_NO_TARGET: &str = "kein Planungsziel";
+
+/// Unter 176 h = Unterdeckung, genau 176 h = Soll erreicht, darüber =
+/// Überschreitung; inaktive Mitarbeiter haben kein Planungsziel. Reine
+/// Auswertungsgröße – beeinflusst den Planstatus nicht.
+pub fn position_target_status(active: bool, total_h: f64, target_h: f64) -> &'static str {
+    if !active {
+        return STATUS_NO_TARGET;
+    }
+    let difference = round2(total_h - target_h);
+    if difference < 0.0 {
+        STATUS_UNDER
+    } else if difference > 0.0 {
+        STATUS_OVER
+    } else {
+        STATUS_REACHED
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Übergangsmodell (3) und Altmodell: Soll aus Wochenstunden (unverändert)
+// ---------------------------------------------------------------------------
 
 pub fn monthly_target_hours(weekly_hours: f64, context: &MonthContext) -> f64 {
     round2(weekly_hours.max(0.0) / 5.0 * weekdays_in_month(context) as f64)

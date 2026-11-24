@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react"
 import type { MonthView } from "../../types/schedule"
 import type { MatrixEmployee } from "./MonthMatrix"
-import { addDays, formatHours, formatShortDate, weekStartOf } from "./scheduleHelpers"
+import { addDays, formatHours, formatShortDate, targetStatusClass, weekStartOf } from "./scheduleHelpers"
 
 const WORKTIME_WARNING_RATIO = 0.9
 
@@ -19,7 +19,11 @@ function weekStatus(hours: number, target: number) {
   return "ok"
 }
 
-/** Wochenarbeitszeit (tatsächliche Dienstdauer) je Mitarbeiter. */
+/**
+ * Wochenarbeitszeit (tatsächliche Dienstdauer) je Mitarbeiter. Vergleichswert
+ * sind die Wochenstunden laut Mitarbeiterprofil – nur zur Orientierung; das
+ * verbindliche Planungsziel ist das Monatsziel (176 h) in „Soll / Ist“.
+ */
 export function WeeklyHoursBar({ view, employees, referenceDate }: Props) {
   const weeks = useMemo(() => {
     const starts: string[] = []
@@ -50,6 +54,7 @@ export function WeeklyHoursBar({ view, employees, referenceDate }: Props) {
         <span>
           Arbeitszeit · Woche {formatShortDate(week)} – {formatShortDate(addDays(week, 6))}
         </span>
+        <small className="sched-weekly-note">Vergleich: Wochenstunden laut Profil (nur Information, Planungsziel ist das Monatsziel)</small>
         <button
           type="button"
           className="sched-mini-button"
@@ -65,7 +70,11 @@ export function WeeklyHoursBar({ view, employees, referenceDate }: Props) {
           const hours = hoursByEmployee.get(employee.id) ?? 0
           const target = weeklyTarget.get(employee.id) ?? 0
           return (
-            <div key={employee.id} className={`sched-weekly-item sched-status-${weekStatus(hours, target)}`}>
+            <div
+              key={employee.id}
+              className={`sched-weekly-item sched-status-${weekStatus(hours, target)}`}
+              title="Tatsächliche Stunden dieser Woche / Wochenstunden laut Profil (Information)"
+            >
               <span>{employee.name}</span>
               <strong>{target > 0 ? `${formatHours(hours)} / ${formatHours(target)} h` : "—"}</strong>
             </div>
@@ -76,7 +85,7 @@ export function WeeklyHoursBar({ view, employees, referenceDate }: Props) {
   )
 }
 
-/** Soll/Ist im Monat aus der bestehenden Sollberechnung des Backends. */
+/** Soll/Ist im Monat: Werte unverändert aus der Validierung (Monatsziel 176 h). */
 function HoursSummary({ view, employees }: Omit<Props, "referenceDate">) {
   const hours = useMemo(() => new Map(view.hours.map((h) => [h.employeeId, h])), [view])
 
@@ -88,12 +97,12 @@ function HoursSummary({ view, employees }: Omit<Props, "referenceDate">) {
           <thead>
             <tr>
               <th>Mitarbeiter</th>
-              <th className="num">Wochenstd.</th>
-              <th className="num">Monatssoll</th>
+              <th className="num">Monatsziel</th>
               <th className="num">Gearbeitet</th>
               <th className="num">Gutschrift</th>
               <th className="num">Gesamt</th>
               <th className="num">Differenz</th>
+              <th>Status</th>
             </tr>
           </thead>
           <tbody>
@@ -112,14 +121,16 @@ function HoursSummary({ view, employees }: Omit<Props, "referenceDate">) {
                       </small>
                     )}
                   </td>
-                  <td className="num">{formatHours(item.weeklyHours)}</td>
-                  <td className="num">{formatHours(item.monthlyTargetH)}</td>
+                  <td className="num">{item.monthlyTargetH > 0 ? `${formatHours(item.monthlyTargetH)} h` : "—"}</td>
                   <td className="num">{formatHours(item.workedH)}</td>
                   <td className="num">{formatHours(item.absenceCreditH)}</td>
                   <td className="num">{formatHours(item.totalH)}</td>
                   <td className={`num ${diff > 0 ? "sched-text-over" : diff < 0 ? "sched-text-missing" : ""}`}>
                     {diff > 0 ? "+" : ""}
                     {formatHours(diff)}
+                  </td>
+                  <td>
+                    <span className={`sched-target-${targetStatusClass(item.targetStatus)}`}>{item.targetStatus}</span>
                   </td>
                 </tr>
               )
@@ -128,8 +139,9 @@ function HoursSummary({ view, employees }: Omit<Props, "referenceDate">) {
         </table>
       </div>
       <p className="sched-muted">
-        Monatssoll = Wochenstunden / 5 × Werktage (Mo–Fr) des Monats. Urlaub und Krank werden mit 8 h gutgeschrieben.
-        Negative Differenz = noch offen, positive = überschritten.
+        Monatsziel einheitlich 176 h je aktivem Mitarbeiter (unabhängig von Monatslänge und Wochenstunden). Urlaub und
+        Krank werden mit je 8 h gutgeschrieben. Gesamt = Gearbeitet + Gutschrift; Differenz = Gesamt − 176 h.
+        Unterdeckung ist kein Regelverstoß.
       </p>
     </section>
   )

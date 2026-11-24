@@ -1446,6 +1446,9 @@ pub fn fingerprint_for_model(
     }
     let mut hasher = Sha256::new();
     hasher.update(base.as_bytes());
+    // Sollregel (Schritt 8): Regeländerungen lassen Modell-2-Entwürfe veralten.
+    hasher.update(super::targets::POSITION_TARGET_RULE.as_bytes());
+    hasher.update([0x1e]);
     let mut statement = connection
         .prepare(
             r#"

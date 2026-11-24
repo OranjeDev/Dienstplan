@@ -65,6 +65,7 @@ export type DayTotal = {
 
 export type EmployeeHours = {
   employeeId: string
+  /** Wochenstunden laut Profil – nur Information, kein Planungsziel */
   weeklyHours: number
   monthlyTargetH: number
   absenceCreditH: number
@@ -72,6 +73,8 @@ export type EmployeeHours = {
   totalH: number
   differenceH: number
   legacyEntries: number
+  /** „Unterdeckung“ | „Soll erreicht“ | „Überschreitung“ | „kein Planungsziel“ */
+  targetStatus: string
 }
 
 export type WeekHours = {

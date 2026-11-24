@@ -498,22 +498,30 @@ fn more_than_three_nights_and_two_free_days_after_block() {
 #[test]
 fn monthly_target_and_plus_8_hour_cap() {
     let mut input = input();
-    input.employees[0].weekly_hours = 5.0; // Dezember 2026: 5/5 × 23 = 23 h, Obergrenze 31 h
-    let three: Vec<_> = [1, 3, 5].iter().map(|&day| a("e1", day, "f1")).collect();
-    let report = validate(&input, &three);
+    // Wochenstunden bestimmen das Ziel nicht mehr (Schritt 8): 176 h, Obergrenze 184 h.
+    input.employees[0].weekly_hours = 5.0;
+    // 21 Urlaubstage = 168 h Gutschrift; zwei Dienste → 184 h (zulässig).
+    for day in 1..=21 {
+        input
+            .fixed
+            .push(fixed("e1", d(day), PositionEntryKind::Vacation));
+    }
+    let two: Vec<_> = [23, 25].iter().map(|&day| a("e1", day, "f1")).collect();
+    let report = validate(&input, &two);
     let e1 = report
         .employees
         .iter()
         .find(|s| s.employee_id == "e1")
         .unwrap();
-    assert_eq!(e1.target.monthly_target_h, 23.0);
-    assert_eq!(e1.target.max_total_h, 31.0);
-    assert_eq!(e1.total_hours, 24.0);
+    assert_eq!(e1.target.monthly_target_h, 176.0);
+    assert_eq!(e1.target.max_total_h, 184.0);
+    assert_eq!(e1.total_hours, 184.0);
+    assert_eq!(e1.target_status, "Überschreitung");
     assert!(!has(&report, ConflictCode::CapExceeded, Severity::Error));
 
-    let four: Vec<_> = [1, 3, 5, 7].iter().map(|&day| a("e1", day, "f1")).collect();
+    let three: Vec<_> = [23, 25, 27].iter().map(|&day| a("e1", day, "f1")).collect();
     assert!(has(
-        &validate(&input, &four),
+        &validate(&input, &three),
         ConflictCode::CapExceeded,
         Severity::Error
     ));

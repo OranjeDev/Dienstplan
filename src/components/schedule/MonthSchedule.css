@@ -44,14 +44,17 @@
   --sched-warning-border: #e8c98e;
 }
 
+/* Dunkles Systemfarbschema: Die App selbst bleibt hell; die Kopfzeile nutzt
+   kräftigere Töne, die auf hellem und dunklem Grund eindeutig grün, gelb und
+   rot bleiben (Laufzeittest Schritt 8). */
 @media (prefers-color-scheme: dark) {
   :root {
-    --sched-weekday-bg: #24432a;
-    --sched-weekday-fg: #cdebd2;
-    --sched-saturday-bg: #4d4115;
-    --sched-saturday-fg: #f7e6a6;
-    --sched-sunday-bg: #57231f;
-    --sched-sunday-fg: #f7cdc8;
+    --sched-weekday-bg: #8fcf98;
+    --sched-weekday-fg: #12361a;
+    --sched-saturday-bg: #f4d35e;
+    --sched-saturday-fg: #4a3800;
+    --sched-sunday-bg: #e8877d;
+    --sched-sunday-fg: #4a0f0a;
   }
 }
 
@@ -278,13 +281,13 @@
 
 .sched-palm {
   display: block;
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1;
   pointer-events: none;
 }
 
 .sched-palm-normal {
-  opacity: 0.55;
+  opacity: 0.8;
 }
 
 .sched-cell-label {
@@ -684,8 +687,32 @@
   font-size: 10px;
 }
 
-.sched-pos-option.unpermitted {
-  border: 2px dashed var(--sched-conflict);
+/* Gesperrt (Berechtigung, Arbeitstag, Aktivität): ausgegraut, Schloss und
+   Begründung als Text – nicht nur farblich. */
+.sched-pos-option.locked {
+  filter: grayscale(0.85);
+  border-style: dashed;
+}
+
+.sched-hint {
+  margin: 0 0 8px;
+  font-size: 11px;
+  color: var(--sched-muted);
+}
+
+.sched-target-under {
+  color: var(--sched-missing-fg);
+  font-weight: 700;
+}
+
+.sched-target-reached {
+  color: var(--sched-ok-fg);
+  font-weight: 700;
+}
+
+.sched-target-over {
+  color: var(--sched-over-fg);
+  font-weight: 700;
 }
 
 .sched-pos-option.active,
@@ -738,4 +765,13 @@
 .sched-danger-button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+.sched-weekly-note {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--sched-muted);
 }

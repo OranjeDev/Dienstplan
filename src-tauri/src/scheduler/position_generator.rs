@@ -18,7 +18,7 @@ use super::position_validate::{PositionAssignment, PositionEntryKind, PositionPl
 use super::sequence_rules::{
     absolute_minute, check_sequence, involves_draft, SequenceLimits, TimedWork,
 };
-use super::targets::monthly_target_hours;
+use super::targets::position_monthly_target;
 use chrono::{Datelike, NaiveDate, Weekday};
 use rand::seq::{IndexedRandom, SliceRandom};
 use rand::{Rng, SeedableRng};
@@ -275,10 +275,7 @@ impl State {
         }
 
         let rules = &input.rules;
-        let target_h: Vec<f64> = employees
-            .iter()
-            .map(|employee| monthly_target_hours(employee.weekly_hours, &context))
-            .collect();
+        let target_h: Vec<f64> = employees.iter().map(position_monthly_target).collect();
         let base_h: Vec<f64> = (0..employees.len())
             .map(|e| absence_days[e] as f64 * rules.absence_credit_h + fixed_min[e] as f64 / 60.0)
             .collect();

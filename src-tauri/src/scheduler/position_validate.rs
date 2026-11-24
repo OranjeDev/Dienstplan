@@ -7,9 +7,9 @@
 //! aufgelöst; unbekannte oder manipulierte IDs werden als Fehler erkannt.
 //!
 //! Gemeinsam mit der Validierung des Übergangsmodells genutzt werden nur:
-//! Kalender, Sollformel, zeitliche Regeln (`sequence_rules`) sowie die
-//! Bewertung von Freiwünschen und Stunden (`validate::wish_conflict`,
-//! `validate::assess_hours`).
+//! Kalender, zeitliche Regeln (`sequence_rules`) sowie die Bewertung von
+//! Freiwünschen (`validate::wish_conflict`). Das Monatsziel ist einheitlich
+//! 176 h je aktivem Mitarbeiter (`targets::position_monthly_target`).
 
 use super::calendar::MonthContext;
 use super::catalog::{PlanningCatalog, PositionPermission};
@@ -20,8 +20,11 @@ use super::model::{
 use super::sequence_rules::{
     absolute_minute, anchor, check_sequence, involves_draft, SequenceLimits, TimedWork,
 };
-use super::targets::{monthly_target_hours, round2, EmployeeTarget};
-use super::validate::{assess_hours, wish_conflict, PlanStatus, Summary, WishOutcome};
+use super::targets::{
+    position_monthly_target, position_target_status, round2, EmployeeTarget, STATUS_OVER,
+    STATUS_UNDER,
+};
+use super::validate::{wish_conflict, PlanStatus, Summary, WishOutcome};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -232,6 +235,57 @@ struct Slot {
 
 fn fmt(date: NaiveDate) -> String {
     date.format("%d.%m.%Y").to_string()
+}
+
+/// Stundenbewertung gegen das Monatsziel (Modell 2). Die Obergrenze
+/// (Ziel + Toleranz) ist eine harte Regel für Entwurfsdienste; Unterdeckung
+/// und Überschreitung des Ziels sind nur Hinweise und ändern den Planstatus
+/// nicht. Inaktive Mitarbeiter haben kein Ziel und werden nicht bewertet.
+fn assess_position_hours(
+    employee: &PlanEmployee,
+    total: f64,
+    target_h: f64,
+    max_total_h: f64,
+    status: &str,
+    has_draft: bool,
+) -> Option<Conflict> {
+    if !employee.active {
+        return None;
+    }
+    let name = &employee.display_name;
+    let deviation = round2(total - target_h);
+    let conflict = if total > max_total_h + 1e-9 {
+        if has_draft {
+            Conflict::new(
+                ConflictCode::CapExceeded,
+                Severity::Error,
+                format!(
+                    "{name}: {total:.0} h geplant, Obergrenze {max_total_h:.0} h (Monatsziel {target_h:.0} h + Toleranz)."
+                ),
+            )
+        } else {
+            Conflict::new(
+                ConflictCode::PreexistingConflict,
+                Severity::Warning,
+                format!("{name}: bestehende Einträge ergeben {total:.0} h und liegen über der Obergrenze {max_total_h:.0} h."),
+            )
+        }
+    } else if employee.is_plannable() && status == STATUS_UNDER {
+        Conflict::new(
+            ConflictCode::TargetUnder,
+            Severity::Info,
+            format!("{name}: Unterdeckung – {total:.0} h von {target_h:.0} h Monatsziel ({deviation:+.0} h)."),
+        )
+    } else if employee.is_plannable() && status == STATUS_OVER {
+        Conflict::new(
+            ConflictCode::TargetOver,
+            Severity::Info,
+            format!("{name}: Überschreitung – {total:.0} h bei {target_h:.0} h Monatsziel ({deviation:+.0} h, innerhalb der Obergrenze)."),
+        )
+    } else {
+        return None;
+    };
+    Some(conflict.employee(&employee.id))
 }
 
 pub fn validate_positions(
@@ -673,7 +727,7 @@ pub fn validate_positions(
             continue;
         }
 
-        let monthly_target_h = monthly_target_hours(employee.weekly_hours, &context);
+        let monthly_target_h = position_monthly_target(employee);
         let absence_credit_h = absence_days as f64 * rules.absence_credit_h;
         let fixed_work_h = fixed_min as f64 / 60.0;
         let draft_hours = draft_min as f64 / 60.0;
@@ -681,17 +735,15 @@ pub fn validate_positions(
         let already = absence_credit_h + fixed_work_h;
         let total = already + draft_hours;
         let plannable = employee.is_plannable();
-        let (status, hours_conflict) = assess_hours(
-            &employee.display_name,
-            &employee.id,
+        let status = position_target_status(employee.active, total, monthly_target_h);
+        conflicts.extend(assess_position_hours(
+            employee,
             total,
             monthly_target_h,
             max_total_h,
-            rules.over_target_tolerance_h,
-            plannable,
+            status,
             draft_shifts > 0,
-        );
-        conflicts.extend(hours_conflict);
+        ));
         if employee.active && employee.excluded {
             conflicts.push(
                 Conflict::new(

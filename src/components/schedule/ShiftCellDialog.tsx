@@ -8,6 +8,8 @@ import { CELL_KIND_LABEL, cellTimeLabel, formatLongDate, readableTextColor } fro
 type Props = {
   employeeName: string
   employeeId: string
+  /** Inaktive Mitarbeiter können keine Position übernehmen. */
+  employeeActive: boolean
   date: string
   cell: ViewCell | undefined
   wish: FreeRequest | undefined
@@ -46,6 +48,7 @@ function positionGroups(catalog: CatalogOverview) {
 function ShiftCellDialog({
   employeeName,
   employeeId,
+  employeeActive,
   date,
   cell,
   wish,
@@ -102,8 +105,13 @@ function ShiftCellDialog({
         )}
 
         <div className="sched-field-title">Position</div>
-        {!catalog ? (
-          <p className="sched-muted">Katalog wird geladen …</p>
+        <p className="sched-hint">
+          {employeeActive
+            ? "Auswählbar sind nur Positionen, für die eine Einsatzberechtigung besteht und die an diesem Tag stattfinden. Gesperrte Positionen nennen den Grund."
+            : `${employeeName} ist inaktiv und kann keine Position übernehmen.`}
+        </p>
+        {!catalog || !matrix ? (
+          <p className="sched-muted">Katalog und Berechtigungen werden geladen …</p>
         ) : (
           positionGroups(catalog).map(({ shift, positions }) => {
             const runs = shiftRunsOn(shift, date)
@@ -116,26 +124,44 @@ function ShiftCellDialog({
                 </div>
                 <div className="sched-pos-options">
                   {positions.map((position) => {
-                    const permitted = matrix ? isPermitted({ catalog, matrix }, employeeId, position.id) : true
+                    const permitted = isPermitted({ catalog, matrix }, employeeId, position.id)
                     const isCurrent = cell?.kind === "position" && cell.positionId === position.id
-                    const disabledReason = !position.active ? "inaktiv" : !runs ? "kein Arbeitstag" : ""
-                    const hint = disabledReason || (!permitted ? "keine Berechtigung" : "")
+                    // Dieselben Regeln wie im Backend (check_manual_assignment).
+                    const lockReason = !employeeActive
+                      ? "Mitarbeiter inaktiv"
+                      : !position.active
+                        ? "Position inaktiv"
+                        : !runs
+                          ? "kein Arbeitstag"
+                          : !permitted
+                            ? "keine Berechtigung"
+                            : ""
                     return (
                       <button
                         key={position.id}
                         type="button"
-                        className={`sched-pos-option ${isCurrent ? "active" : ""} ${!permitted ? "unpermitted" : ""}`}
+                        className={`sched-pos-option ${isCurrent ? "active" : ""} ${lockReason ? "locked" : ""}`}
                         style={{ background: position.effectiveColor, color: readableTextColor(position.effectiveColor) }}
-                        disabled={busy || isCurrent || Boolean(disabledReason)}
+                        disabled={busy || isCurrent || Boolean(lockReason)}
+                        aria-disabled={Boolean(lockReason) || isCurrent}
                         title={
-                          hint
-                            ? `${position.code}: ${hint}${!permitted && !disabledReason ? " – Einsatz wird bei der Prüfung gemeldet" : ""}`
+                          lockReason
+                            ? `${position.code} gesperrt: ${lockReason}`
                             : `Position ${position.code} · ${shift.name} · ${shiftTimeLabel(shift)}`
                         }
                         onClick={() => onSelectPosition(position.id)}
                       >
-                        <strong>{position.code}</strong>
-                        <small>{hint || (position.name && position.name !== position.code ? position.name : shift.name)}</small>
+                        <strong>
+                          {lockReason && !isCurrent && <span aria-hidden="true">🔒 </span>}
+                          {position.code}
+                        </strong>
+                        <small>
+                          {lockReason
+                            ? `gesperrt: ${lockReason}`
+                            : position.name && position.name !== position.code
+                              ? position.name
+                              : shift.name}
+                        </small>
                       </button>
                     )
                   })}

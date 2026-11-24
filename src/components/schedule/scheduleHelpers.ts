@@ -97,3 +97,17 @@ export function addDays(isoDate: string, days: number) {
   date.setDate(date.getDate() + days)
   return toIsoDate(date)
 }
+
+/** CSS-Klasse und Kurztext zur Stundenlage gegenüber dem Monatsziel. */
+export function targetStatusClass(status: string) {
+  switch (status) {
+    case "Unterdeckung":
+      return "under"
+    case "Soll erreicht":
+      return "reached"
+    case "Überschreitung":
+      return "over"
+    default:
+      return "none"
+  }
+}

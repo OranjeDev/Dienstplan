@@ -382,13 +382,15 @@ fn hours_match_existing_target_calculation() {
         assert_eq!(hours.difference_h, stats.deviation_hours);
     }
     let e2 = view.hours.iter().find(|h| h.employee_id == "e2").unwrap();
-    // 20 h / 5 × 23 Werktage = 92 h; 8 h Arbeit + 8 h Gutschrift.
-    assert_eq!(e2.monthly_target_h, 92.0);
+    // Einheitliches Monatsziel 176 h (Wochenstunden 20 h ohne Einfluss);
+    // 8 h Arbeit + 8 h Gutschrift.
+    assert_eq!(e2.monthly_target_h, 176.0);
     assert_eq!(
         (e2.worked_h, e2.absence_credit_h, e2.total_h),
         (8.0, 8.0, 16.0)
     );
-    assert_eq!(e2.difference_h, -76.0);
+    assert_eq!(e2.difference_h, -160.0);
+    assert_eq!(e2.target_status, "Unterdeckung");
 }
 
 #[test]
@@ -475,6 +477,14 @@ fn database(name: &str) -> Connection {
             )
             .unwrap();
     }
+    // Testmitarbeiter sind für alle Positionen berechtigt (nur temporäre DB);
+    // die Berechtigungsprüfung selbst testet `manual_assignment_tests`.
+    connection
+        .execute(
+            "INSERT INTO employee_position_permissions (employee_id, position_id, allowed)              SELECT e.id, p.id, 1 FROM employees e CROSS JOIN positions p",
+            [],
+        )
+        .unwrap();
     connection
 }
 

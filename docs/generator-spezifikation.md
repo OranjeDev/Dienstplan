@@ -61,7 +61,7 @@ ausdrücklicher Entscheidung des Auftraggebers zulässig.
 ## 4. Stundenberechnung
 
 ```text
-Monatssoll  = weekly_hours / 5 × Werktage (Mo–Fr) des Monats
+Monatssoll  = weekly_hours / 5 × Werktage (Mo–Fr) des Monats   (nur Modell 3; Modell 2: 176 h, siehe Abschnitt 18)
 Gutschrift  = 8 h × (Urlaubstage + Krankheitstage im Monat)
 Fixiert     = Stunden bestehender Arbeitsdienste im Monat
 Restsoll    = max(0, Monatssoll − Gutschrift − Fixiert)
@@ -483,7 +483,8 @@ Tagesbedarf: Mo–Fr 9, Sa/So 8. Planungseinheit: Kalendertag × Position.
 | 5 | Positionsbasierte unabhängige Validierung | erledigt |
 | 6 | Positionsbasierter Generator | erledigt |
 | 7 | Positionsbasierte Dienstplanansicht (Monatsansicht) | erledigt |
-| 8 | Gesamttests, Produktionsbuild, Starttest, Abnahme | offen |
+| 8 | Laufzeittest, Berechtigungsschutz bei manuellen Eintragungen, Monatsziel 176 h | erledigt |
+| – | Produktionsbuild und Abnahme | offen |
 
 ### Datenmodell (Schritt 1)
 
@@ -796,3 +797,56 @@ Ende dieses Kapitels).
   Abwesenheit löscht Position und Zeiten.
 - **Navigation:** Vor/Zurück und „Aktueller Monat“; Monatslängen, Schaltjahre
   und Jahreswechsel über `MonthContext`.
+
+## 18. Phase 6 / Schritt 8 – Monatsziel 176 h und Berechtigungsschutz
+
+### Einheitliches Monatsziel (nur positionsbasiertes Modell 2)
+
+- **Monatsziel = 176 h je aktivem Mitarbeiter**, unabhängig von Monatslänge
+  (28–31 Tage) und Wochenstunden. Inaktive Mitarbeiter haben kein
+  Planungsziel (0 h, Status „kein Planungsziel“).
+- Einzige Berechnungsstelle: `targets::position_monthly_target`; genutzt von
+  Generator (`position_generator`), Validierung/Prüfbericht
+  (`position_validate`) und Monatsansicht (`schedule_view`, über die
+  Validierung). Dadurch zeigen Prüfbericht und Monatsansicht identische Werte.
+- Gearbeitet = tatsächliche Dauer der Arbeitsdienste; Gutschrift = 8 h je
+  Urlaubs-/Krankheitstag (ein Eintrag je Tag, keine Doppelanrechnung);
+  Gesamt = Gearbeitet + Gutschrift; Differenz = Gesamt − 176 h.
+- **Status:** unter 176 h „Unterdeckung“, genau 176 h „Soll erreicht“, darüber
+  „Überschreitung“ (`targets::position_target_status`). Nur Hinweise (Info);
+  `Complete`/`Incomplete`/`Invalid` hängen weiterhin ausschließlich an
+  Positionsbesetzung und harten Regeln.
+- **Obergrenze** (harte Regel, unverändert Soll + 8 h): 184 h.
+- **Generator:** Die bestehende Kostenfunktion (Erfüllungsquote Gesamt/Ziel,
+  Abweichung vom Ziel) arbeitet jetzt mit dem einheitlichen Ziel; Gutschriften
+  und fixierte Dienste zählen zu den Gesamtstunden. Bei vergleichbaren
+  Bedingungen erhält daher, wer weniger Stunden hat, den Dienst. Es werden nur
+  konfigurierte, benötigte Positionen besetzt; fehlende Stunden bis 176 h
+  werden als Unterdeckung ausgewiesen, nicht durch zusätzliche Dienste.
+- **Veralten:** Die Regelkennung `POSITION_TARGET_RULE` ist Teil des
+  Modell-2-Fingerprints; Modell-2-Entwürfe aus der Zeit vor Schritt 8 gelten
+  als veraltet und müssen erneut geprüft bzw. neu generiert werden.
+- **Wochenstunden** bleiben als Mitarbeiterinformation erhalten. Die
+  Wochenleiste der Monatsansicht zeigt die tatsächlichen Wochenstunden mit den
+  Wochenstunden laut Profil als reinen Orientierungswert (ausdrücklich nicht
+  das Planungsziel). „Planbar“ setzt weiterhin Wochenstunden > 0 voraus
+  (`PlanEmployee::is_plannable`, gemeinsam mit Modell 3).
+- **Modell 3** (Übergang) bleibt unverändert: Soll aus Wochenstunden,
+  bisheriger Fingerprint und Prüfbericht. Modell 1 bleibt gesperrt.
+
+### Berechtigungen bei manuellen Eintragungen
+
+- Backend (`catalog_repository::check_manual_assignment`, aufgerufen beim
+  Anlegen und Ändern produktiver Dienste): Mitarbeiter vorhanden und aktiv,
+  Position und Schicht aktiv, Arbeitstag der Schicht, **ausdrückliche
+  Berechtigung**. Ohne Position sind nur Frei, Urlaub und Krank zulässig.
+  Abweisungen mit verständlicher Meldung; bestehende Einträge bleiben
+  unverändert.
+- Zelldialog: gesperrte Positionen bleiben sichtbar, sind deaktiviert und
+  nennen den Grund als Text („gesperrt: keine Berechtigung“, „kein
+  Arbeitstag“, „Position inaktiv“, „Mitarbeiter inaktiv“).
+
+### Laufzeittest
+
+Entwicklungsbuilds lesen optional `DIENSTPLAN_DB_PATH` (im Release ohne
+Wirkung), damit `tauri dev` gegen eine Datenbankkopie getestet werden kann.

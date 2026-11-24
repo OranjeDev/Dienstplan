@@ -85,6 +85,19 @@ pub fn initialize_database(app: &AppHandle) -> Result<(), String> {
 }
 
 pub fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
+    // Nur Entwicklungsbuilds: Laufzeittests gegen eine Datenbankkopie, damit
+    // `tauri dev` die reale Datenbank nicht berührt. Im Release wirkungslos.
+    #[cfg(debug_assertions)]
+    if let Some(path) = std::env::var_os("DIENSTPLAN_DB_PATH").filter(|path| !path.is_empty()) {
+        let path = PathBuf::from(path);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|error| {
+                format!("Testverzeichnis konnte nicht erstellt werden: {error}")
+            })?;
+        }
+        return Ok(path);
+    }
+
     let app_data_dir = app
         .path()
         .app_data_dir()
@@ -606,20 +619,36 @@ pub fn update_shift_command(app: AppHandle, shift: Shift) -> Result<Shift, Strin
 /// Historische Positionswerte eines Dienstes: (Beginn, Dauer, Nachtregeln).
 type PositionSnapshot = (Option<i64>, Option<i64>, Option<bool>);
 
+/// Eintragsarten, die ohne Position gespeichert werden dürfen (E15).
+const ABSENCE_SHIFT_TYPES: [&str; 3] = ["Frei", "Urlaub", "Krank"];
+
 /// Löst die Position eines Dienstes auf: Kürzel als Diensttyp und
 /// historische Zeiten (E10). Ohne Position bleiben die Positionsfelder leer.
+///
+/// Verbindlich im Backend (Schritt 8): Arbeitsdienste nur mit Position und
+/// nur bei ausdrücklicher Berechtigung (`check_manual_assignment`); ohne
+/// Position sind ausschließlich Frei, Urlaub und Krank zulässig. Bestehende
+/// Einträge werden dabei nicht verändert – geprüft wird nur, was gespeichert
+/// werden soll.
 fn shift_position_values(
     connection: &Connection,
     shift: &mut Shift,
 ) -> Result<PositionSnapshot, String> {
     let Some(position_id) = shift.position_id.clone().filter(|id| !id.is_empty()) else {
+        if !ABSENCE_SHIFT_TYPES.contains(&shift.shift_type.as_str()) {
+            return Err(format!(
+                "„{}“ kann nicht ohne Position gespeichert werden. Arbeitsdienste bitte über eine Position eintragen.",
+                shift.shift_type
+            ));
+        }
         shift.position_id = None;
         return Ok((None, None, None));
     };
     let date = chrono::NaiveDate::parse_from_str(&shift.date, "%Y-%m-%d")
         .map_err(|_| format!("Ungültiges Datum: {}", shift.date))?;
-    let (position, definition) = crate::scheduler::catalog_repository::resolve_position_for_date(
+    let (position, definition) = crate::scheduler::catalog_repository::check_manual_assignment(
         connection,
+        &shift.employee_id,
         &position_id,
         date,
     )?;
