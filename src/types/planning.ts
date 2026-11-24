@@ -159,6 +159,8 @@ export type DraftReport = {
   positionUnfilled?: PositionSlotDiagnosis[]
   /** Verteilungsübersicht (nur Planungsmodell 2; ältere Entwürfe ohne) */
   distribution?: DistributionReport | null
+  /** Qualitäts- und Belastungsanalyse (nur Planungsmodell 2; ältere Entwürfe ohne) */
+  quality?: QualityReport | null
 }
 
 /** Planungsmodelle: 1 = alt (gesperrt), 2 = positionsbasiert, 3 = Übergang (Schichttypen) */
@@ -388,5 +390,122 @@ export type DistributionSummary = {
 export type DistributionReport = {
   employees: EmployeeDistribution[]
   summary: DistributionSummary
+  notes: string[]
+}
+
+// ---------------------------------------------------------------------------
+// Qualitäts- und Belastungsanalyse (Phase 7, Schritt 2)
+// ---------------------------------------------------------------------------
+
+export type QualityLevel = "balanced" | "slight" | "clear"
+
+export type QualityDeviation = {
+  actual: number
+  expected: number
+  deviation: number
+  level: QualityLevel
+}
+
+export type HoursQuality = {
+  workedH: number
+  creditH: number
+  totalH: number
+  targetH: number
+  differenceH: number
+  status: string
+  teamDeviation: QualityDeviation | null
+}
+
+export type PositionQuality = {
+  code: string
+  count: number
+  permitted: boolean
+  deviation: QualityDeviation | null
+}
+
+export type SequenceEventKind =
+  | "shiftChange"
+  | "nightDayChange"
+  | "positionChange"
+  | "backwardRotation"
+  | "singleNight"
+  | "thirdNight"
+  | "isolatedWork"
+  | "isolatedFree"
+  | "sixthDay"
+  | "splitWeekend"
+
+export type SequenceEntry = {
+  date: string
+  kind: SequenceEventKind
+  /** Ergonomische Auffälligkeit; sonst zulässige, weniger günstige Folge */
+  notable: boolean
+  message: string
+}
+
+export type EmployeeQuality = {
+  employeeId: string
+  name: string
+  active: boolean
+  plannable: boolean
+  hours: HoursQuality
+  nights: QualityDeviation | null
+  saturdays: QualityDeviation | null
+  sundays: QualityDeviation | null
+  positions: PositionQuality[]
+  positionsLevel: QualityLevel | null
+  events: SequenceEvents
+  sequence: SequenceEntry[]
+}
+
+export type Recovery = "violation" | "minimum" | "comfortable"
+
+export type NightBlock = {
+  employeeId: string
+  name: string
+  start: string
+  end: string
+  length: number
+  freeDaysAfter: number
+  followedByDuty: boolean
+  requiredFreeDays: number
+  recovery: Recovery
+}
+
+export type FindingClass = "violation" | "notable" | "deviation" | "notice"
+
+export type Finding = {
+  class: FindingClass
+  employeeId: string | null
+  employeeName: string | null
+  date: string | null
+  dimension: string | null
+  message: string
+}
+
+export type DimensionQuality = {
+  key: "hours" | "nights" | "saturdays" | "sundays" | "positions"
+  members: number
+  rmsDeviation: number
+  level: QualityLevel
+  flagged: number
+}
+
+export type TeamQuality = {
+  status: PlanStatus
+  violations: number
+  warnings: number
+  openPositions: number
+  notable: number
+  unfavourable: number
+  flaggedEmployees: number
+  dimensions: DimensionQuality[]
+}
+
+export type QualityReport = {
+  team: TeamQuality
+  employees: EmployeeQuality[]
+  nightBlocks: NightBlock[]
+  findings: Finding[]
   notes: string[]
 }

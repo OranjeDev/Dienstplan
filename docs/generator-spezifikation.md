@@ -486,6 +486,7 @@ Tagesbedarf: Mo–Fr 9, Sa/So 8. Planungseinheit: Kalendertag × Position.
 | 8 | Laufzeittest, Berechtigungsschutz bei manuellen Eintragungen, Monatsziel 176 h | erledigt |
 | 9 | Berechtigungsmatrix zeigt neue Schichten, Wunschanzeige, Dashboard-Sortierung | erledigt |
 | P7-1 | Ausgewogene Optimierung der Dienstverteilung (Phase 7, Schritt 1) | erledigt |
+| P7-2 | Qualitäts- und Belastungsanalyse (Phase 7, Schritt 2) | erledigt |
 | – | Produktionsbuild und Abnahme | offen |
 
 ### Datenmodell (Schritt 1)
@@ -979,3 +980,41 @@ Spannweiten je Bereich, Gruppengrößen, Positionsverteilung, Dienstfolgen und
 Erläuterungen. Mitarbeiter außerhalb einer Vergleichsgruppe sind dort
 gekennzeichnet („–“), es wird keine Gleichverteilung vorgetäuscht. Ältere
 Entwürfe ohne Übersicht laden unverändert; „Erneut prüfen“ ergänzt sie.
+
+## 21. Phase 7 / Schritt 2 – Qualitäts- und Belastungsanalyse
+
+Reine Auswertung eines fertigen Plans (`quality.rs`, nur Modell 2). Sie ändert
+niemals Dienste, Berechtigungen, Wünsche oder Abwesenheiten und führt keine
+neue Prüf- oder Fairnesslogik ein:
+
+| Inhalt | Quelle (wiederverwendet) |
+|---|---|
+| Regelverletzungen, Warnungen, offene Positionen, Stunden, Monatsziel 176 h, Gutschrift, Status | unabhängige Validierung (`position_validate`) |
+| Ist-Werte, faire Anteile, Vergleichsgruppen, Streuung | Verteilungsübersicht (`distribution`, Fair-Share aus `position_balance`) |
+| Dienstfolgen mit Datum | Ereignisbestimmung von `position_balance` (`sequence_event_list`; die Zähler der Bewertung werden daraus abgeleitet – Balanced-Ergebnisse bitgenau unverändert) |
+| Nachtblöcke, Erholungstage | gleiche Zählweise wie `sequence_rules` (freie Kalendertage ab dem Tag nach der letzten Nacht) |
+
+**Klassen (strikt getrennt):** *Regelverletzung* (harter Fehler, Plan ungültig) –
+*ergonomische Auffälligkeit* (einzelne oder dritte Nacht, sechster Arbeitstag,
+Wechsel Nacht ↔ Tag) – *zulässige, weniger günstige Dienstfolge* (Schicht-,
+Positionswechsel, Rückwärtsrotation, einzelne Arbeits-/freie Tage, getrenntes
+Wochenende) – *Abweichung* vom fairen Anteil (kein Fehler) – *Hinweis*
+(z. B. keine Einsatzberechtigung). Keine neuen harten Regeln.
+
+**Einordnung der Abweichung** (in Diensten): bis 1 ausgewogen, bis 2 leicht
+ungleich, darüber deutlich ungleich. Teamweit zeigt die Analyse die typische
+Abweichung je Bereich (Wurzel der vorhandenen mittleren quadratischen
+Abweichung); Samstag und Sonntag bleiben getrennt. Nicht vergleichbare
+Mitarbeiter (keine Berechtigung/Verfügbarkeit, inaktiv) werden als „–“
+dargestellt und lösen keine Abweichungswarnung aus.
+
+**Oberfläche** (`QualityAnalysis.tsx`, ersetzt das Panel „Verteilung im Team“):
+1 Teamqualität, 2 Stundenverteilung (bestehende Tabelle), 3 Nacht- und
+Wochenendbelastung, 4 Positionsverteilung (Details je Mitarbeiter aufklappbar),
+5 Ergonomie und Dienstfolgen (Nachtblöcke und Details aufklappbar),
+6 Auffälligkeiten und Regelverletzungen (rot bzw. amber getrennt).
+
+**Ältere Entwürfe:** `DraftReport.quality` hat einen Standardwert; beim Laden
+eines nicht veralteten Entwurfs ohne Analyse wird sie rein lesend im Speicher
+aus dem gespeicherten Validierungsbericht ergänzt (nichts wird geschrieben).
+Veraltete Entwürfe zeigen stattdessen einen Hinweis. Keine Migration.

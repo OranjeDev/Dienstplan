@@ -492,21 +492,85 @@ impl SequenceEvents {
     }
 }
 
-/// Ereignisse der Dienstfolge über das Ladefenster. `duties`/`absent`/`dates`
-/// haben die Länge des Fensters; bewertet werden Tage des Monats und der
-/// Übergang vom Vortag des Monats (bestehende Dienstfolge aus dem Vormonat).
-pub fn sequence_events(
+/// Art eines ergonomisch ungünstigen Ereignisses in der Dienstfolge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SequenceEventKind {
+    ShiftChange,
+    NightDayChange,
+    PositionChange,
+    BackwardRotation,
+    SingleNight,
+    ThirdNight,
+    IsolatedWork,
+    IsolatedFree,
+    SixthDay,
+    SplitWeekend,
+}
+
+impl SequenceEventKind {
+    /// Ergonomische Auffälligkeit (stärker belastend). Alle anderen Ereignisse
+    /// sind zulässige, aber weniger günstige Dienstfolgen. Beides sind weiche
+    /// Ziele und niemals Regelverletzungen.
+    pub fn is_notable(self) -> bool {
+        matches!(
+            self,
+            SequenceEventKind::SingleNight
+                | SequenceEventKind::ThirdNight
+                | SequenceEventKind::SixthDay
+                | SequenceEventKind::NightDayChange
+        )
+    }
+}
+
+/// Ein Ereignis an einem Tag des Ladefensters (bei Übergängen der erste Tag).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SequenceEvent {
+    pub kind: SequenceEventKind,
+    /// Fensterindex des Tages.
+    pub index: usize,
+}
+
+impl SequenceEvents {
+    /// Zähler aus einer Ereignisliste.
+    pub fn from_list(list: &[SequenceEvent]) -> SequenceEvents {
+        let mut events = SequenceEvents::default();
+        for event in list {
+            let counter = match event.kind {
+                SequenceEventKind::ShiftChange => &mut events.shift_changes,
+                SequenceEventKind::NightDayChange => &mut events.night_day_changes,
+                SequenceEventKind::PositionChange => &mut events.position_changes,
+                SequenceEventKind::BackwardRotation => &mut events.backward_rotations,
+                SequenceEventKind::SingleNight => &mut events.single_nights,
+                SequenceEventKind::ThirdNight => &mut events.third_nights,
+                SequenceEventKind::IsolatedWork => &mut events.isolated_work,
+                SequenceEventKind::IsolatedFree => &mut events.isolated_free,
+                SequenceEventKind::SixthDay => &mut events.sixth_days,
+                SequenceEventKind::SplitWeekend => &mut events.split_weekends,
+            };
+            *counter += 1;
+        }
+        events
+    }
+}
+
+/// Ereignisse der Dienstfolge über das Ladefenster, jeweils mit Tag. `duties`,
+/// `absent` und `dates` haben die Länge des Fensters; bewertet werden Tage des
+/// Monats und der Übergang vom Vortag des Monats (bestehende Dienstfolge aus
+/// dem Vormonat). Einzige Quelle für Bewertung und Bericht.
+pub fn sequence_event_list(
     duties: &[Option<Duty>],
     absent: &[bool],
     dates: &[NaiveDate],
     month: Range<usize>,
-) -> SequenceEvents {
+) -> Vec<SequenceEvent> {
     let window = duties.len() as isize;
     let work = |i: isize| i >= 0 && i < window && duties[i as usize].is_some();
     let night = |i: isize| {
         i >= 0 && i < window && duties[i as usize].as_ref().is_some_and(|duty| duty.night)
     };
-    let mut events = SequenceEvents::default();
+    let mut list = Vec::new();
+    let mut push = |kind: SequenceEventKind, index: usize| list.push(SequenceEvent { kind, index });
 
     // Übergänge zwischen aufeinanderfolgenden Diensten, einschließlich des
     // Übergangs vom letzten Tag vor dem Monat in den Monat.
@@ -517,15 +581,15 @@ pub fn sequence_events(
         };
         if a.shift != b.shift {
             if a.night != b.night {
-                events.night_day_changes += 1;
+                push(SequenceEventKind::NightDayChange, i);
             } else {
-                events.shift_changes += 1;
+                push(SequenceEventKind::ShiftChange, i);
             }
         } else if a.position != b.position {
-            events.position_changes += 1;
+            push(SequenceEventKind::PositionChange, i);
         }
         if !a.night && !b.night && b.start_min < a.start_min {
-            events.backward_rotations += 1;
+            push(SequenceEventKind::BackwardRotation, i);
         }
     }
 
@@ -534,27 +598,37 @@ pub fn sequence_events(
         if duties[i].is_some() {
             let is_night = night(ii);
             if is_night && !night(ii - 1) && !night(ii + 1) {
-                events.single_nights += 1;
+                push(SequenceEventKind::SingleNight, i);
             }
             if is_night && night(ii - 1) && night(ii - 2) {
-                events.third_nights += 1;
+                push(SequenceEventKind::ThirdNight, i);
             }
             if !work(ii - 1) && !work(ii + 1) {
-                events.isolated_work += 1;
+                push(SequenceEventKind::IsolatedWork, i);
             }
             let mut run = 1;
             while run < 7 && work(ii - run as isize) {
                 run += 1;
             }
             if run == 6 {
-                events.sixth_days += 1;
+                push(SequenceEventKind::SixthDay, i);
             }
         } else if !absent[i] && work(ii - 1) && work(ii + 1) {
-            events.isolated_free += 1;
+            push(SequenceEventKind::IsolatedFree, i);
         }
         if dates[i].weekday() == Weekday::Sat && work(ii) != work(ii + 1) {
-            events.split_weekends += 1;
+            push(SequenceEventKind::SplitWeekend, i);
         }
     }
-    events
+    list
+}
+
+/// Zähler der Ereignisse (für die Bewertung im Generator).
+pub fn sequence_events(
+    duties: &[Option<Duty>],
+    absent: &[bool],
+    dates: &[NaiveDate],
+    month: Range<usize>,
+) -> SequenceEvents {
+    SequenceEvents::from_list(&sequence_event_list(duties, absent, dates, month))
 }

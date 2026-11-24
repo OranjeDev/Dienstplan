@@ -298,12 +298,32 @@ impl Model {
     }
 }
 
+/// Zeitleisten der Mitarbeiter im Ladefenster (fixierte Dienste + Entwurf):
+/// Grundlage der Dienstfolgen-Auswertung. Wird von der Verteilungsübersicht und
+/// der Qualitätsanalyse gemeinsam genutzt (eine Berechnung, keine zweite Logik).
+pub(crate) struct Timelines {
+    pub model: Model,
+    pub dates: Vec<NaiveDate>,
+    pub duties: Vec<Vec<Option<Duty>>>,
+    pub absent: Vec<Vec<bool>>,
+}
+
 /// Verteilungsübersicht für einen Plan (fixierte Dienste + Entwurf).
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn build_distribution(
     input: &PositionPlanningInput,
     assignments: &[PositionAssignment],
     report: &PositionPlanReport,
 ) -> Result<DistributionReport, String> {
+    analyze_distribution(input, assignments, report).map(|(distribution, _)| distribution)
+}
+
+/// Wie `build_distribution`, liefert zusätzlich die Zeitleisten.
+pub(crate) fn analyze_distribution(
+    input: &PositionPlanningInput,
+    assignments: &[PositionAssignment],
+    report: &PositionPlanReport,
+) -> Result<(DistributionReport, Timelines), String> {
     let model = Model::new(input)?;
     let context = model.context;
     let window = context.window_len();
@@ -534,9 +554,17 @@ pub fn build_distribution(
             .to_string(),
     );
 
-    Ok(DistributionReport {
-        employees: rows,
-        summary,
-        notes,
-    })
+    Ok((
+        DistributionReport {
+            employees: rows,
+            summary,
+            notes,
+        },
+        Timelines {
+            model,
+            dates,
+            duties,
+            absent,
+        },
+    ))
 }

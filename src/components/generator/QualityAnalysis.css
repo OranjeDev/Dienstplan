@@ -1,0 +1,145 @@
+/* Qualitäts- und Belastungsanalyse (Phase 7, Schritt 2).
+   Farben als Tokens. Die Flächen des Generators sind hell; die Farben sind so
+   gewählt, dass sie darauf auch bei dunklem Systemfarbschema lesbar bleiben. */
+
+:root {
+  --q-ok-fg: #2f6a3a;
+  --q-ok-bg: #e5f3e7;
+  --q-warn-fg: #8a5a17;
+  --q-warn-bg: #fff4dc;
+  --q-bad-fg: #a23b31;
+  --q-bad-bg: #fbe3e0;
+  --q-info-fg: #4a4f58;
+  --q-info-bg: #eceae5;
+  --q-border: #e4ddd2;
+}
+
+.q-headline {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.q-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.q-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.q-chip-ok {
+  background: var(--q-ok-bg);
+  color: var(--q-ok-fg);
+}
+
+.q-chip-warn {
+  background: var(--q-warn-bg);
+  color: var(--q-warn-fg);
+}
+
+.q-chip-bad {
+  background: var(--q-bad-bg);
+  color: var(--q-bad-fg);
+}
+
+.q-chip-info {
+  background: var(--q-info-bg);
+  color: var(--q-info-fg);
+}
+
+/* Einordnung der Abweichung vom fairen Anteil (kein Fehler). */
+.q-balanced {
+  color: var(--q-ok-fg);
+}
+
+.q-slight {
+  color: var(--q-warn-fg);
+  font-weight: 700;
+}
+
+.q-clear {
+  color: var(--q-warn-fg);
+  font-weight: 800;
+  background: var(--q-warn-bg);
+}
+
+.q-none {
+  color: #9a8f80;
+}
+
+.q-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.q-details {
+  border: 1px solid var(--q-border);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.q-details > summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  padding: 3px 0;
+  font-weight: 600;
+}
+
+.q-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 0;
+  border-top: 1px dashed var(--q-border);
+}
+
+.q-box {
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--q-border);
+  border-left-width: 4px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.q-box ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.q-box li {
+  margin: 2px 0;
+}
+
+/* Regelverletzungen (rot) sind klar von weichen Auffälligkeiten (amber) getrennt. */
+.q-box-violation {
+  border-left-color: var(--q-bad-fg);
+}
+
+.q-box-soft {
+  border-left-color: #d9a441;
+}
+
+.q-box-notice {
+  border-left-color: #b9b2a5;
+}
+
+.q-ok-text {
+  margin: 4px 0 0;
+  color: var(--q-ok-fg);
+  font-weight: 700;
+}

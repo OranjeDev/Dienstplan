@@ -9,7 +9,7 @@
 use super::calendar::MonthContext;
 use super::catalog::{PlanningCatalog, PLANNING_MODEL_POSITIONS};
 use super::catalog_repository;
-use super::distribution::{build_distribution, DistributionReport};
+use super::distribution::DistributionReport;
 use super::feasibility::{check_feasibility, FeasibilityReport};
 use super::generator::{diagnose_assignments, generate, SlotDiagnosis};
 use super::model::Severity;
@@ -24,6 +24,7 @@ use super::position_validate::{
     validate_positions, PositionAssignment, PositionEntryKind, PositionFixedEntry,
     PositionPlanReport, PositionPlanningInput, PositionRules,
 };
+use super::quality::{analyze_plan, QualityReport};
 use super::validate::{validate, EmployeeStats, PlanReport, PlanStatus};
 use super::{GENERATOR_VERSION, POSITION_GENERATOR_VERSION};
 use chrono::NaiveDate;
@@ -80,6 +81,10 @@ pub struct DraftReport {
     /// nicht und zeigen sie nach „Erneut prüfen“.
     #[serde(default)]
     pub distribution: Option<DistributionReport>,
+    /// Qualitäts- und Belastungsanalyse (nur Planungsmodell 2, Phase 7
+    /// Schritt 2). Reine Auswertung; ältere Entwürfe haben sie nicht.
+    #[serde(default)]
+    pub quality: Option<QualityReport>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -589,7 +594,18 @@ pub fn get_draft(connection: &Connection, draft_id: &str) -> Result<DraftDetail,
     };
 
     let report = match row.report {
-        Some(report) => report,
+        Some(mut report) => {
+            if positional && !row.summary.is_stale {
+                complete_analysis(
+                    connection,
+                    row.summary.year,
+                    row.summary.month,
+                    &position_assignments,
+                    &mut report,
+                )?;
+            }
+            report
+        }
         None if positional => build_position_report(
             &load_position_planning_input(connection, row.summary.year, row.summary.month)?,
             &position_assignments,
@@ -606,6 +622,30 @@ pub fn get_draft(connection: &Connection, draft_id: &str) -> Result<DraftDetail,
         report,
         draft: row.summary,
     })
+}
+
+/// Ergänzt Verteilungsübersicht und Qualitätsanalyse bei älteren (nicht
+/// veralteten) Positionsentwürfen. Rein lesend und nur im Speicher: Der
+/// gespeicherte Bericht und der Plan bleiben unverändert; die Auswertung nutzt
+/// den gespeicherten Validierungsbericht.
+fn complete_analysis(
+    connection: &Connection,
+    year: i32,
+    month: u32,
+    assignments: &[PositionAssignment],
+    report: &mut DraftReport,
+) -> Result<(), String> {
+    if report.distribution.is_some() && report.quality.is_some() {
+        return Ok(());
+    }
+    let Some(position) = report.position.as_ref() else {
+        return Ok(());
+    };
+    let input = load_position_planning_input(connection, year, month)?;
+    let (distribution, quality) = analyze_plan(&input, assignments, position)?;
+    report.distribution.get_or_insert(distribution);
+    report.quality.get_or_insert(quality);
+    Ok(())
 }
 
 fn draft_employees(input: &PlanningInput) -> Vec<DraftEmployee> {
@@ -653,6 +693,7 @@ fn build_report(
         position: None,
         position_unfilled: Vec::new(),
         distribution: None,
+        quality: None,
     })
 }
 
@@ -733,6 +774,7 @@ pub fn generate_draft(
         position: None,
         position_unfilled: Vec::new(),
         distribution: None,
+        quality: None,
     };
 
     progress(Progress {
@@ -1396,12 +1438,14 @@ pub fn build_position_report(
     assignments: &[PositionAssignment],
 ) -> Result<DraftReport, String> {
     let position = validate_positions(input, assignments)?;
+    let (distribution, quality) = analyze_plan(input, assignments, &position)?;
     Ok(DraftReport {
         plan: to_plan_report(&position),
         unfilled: Vec::new(),
         feasibility: None,
         position_unfilled: diagnose_position_assignments(input, assignments)?,
-        distribution: Some(build_distribution(input, assignments, &position)?),
+        distribution: Some(distribution),
+        quality: Some(quality),
         position: Some(position),
     })
 }
@@ -1812,12 +1856,14 @@ pub fn apply_position_draft_changes(
         return Err(format!("Änderung abgelehnt: {}", new_errors.join(" · ")));
     }
 
+    let (distribution, quality) = analyze_plan(&input, &assignments, &after)?;
     let report = DraftReport {
         plan: to_plan_report(&after),
         unfilled: Vec::new(),
         feasibility: None,
         position_unfilled: diagnose_position_assignments(&input, &assignments)?,
-        distribution: Some(build_distribution(&input, &assignments, &after)?),
+        distribution: Some(distribution),
+        quality: Some(quality),
         position: Some(after),
     };
     store_report(&transaction, draft_id, &report)?;

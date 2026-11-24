@@ -1226,3 +1226,20 @@ fn wishes_are_fulfilled_at_least_as_well_as_before() {
         "Wünsche erfüllt: vorher {before}, nachher {after}"
     );
 }
+
+/// Fingerabdrücke des Balanced-Profils (Regressionsanker für Umbauten an der
+/// Ereignisbestimmung): `cargo test balanced_capture -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn balanced_capture() {
+    for (name, input) in [
+        ("team14", team14()),
+        ("team14_busy", team14_busy()),
+        ("uniform16", uniform16()),
+    ] {
+        for seed in [1u64, 2] {
+            let (plan, _) = run(&input, seed);
+            println!("BAL {name} {seed} {:016x}", fingerprint(&plan));
+        }
+    }
+}
