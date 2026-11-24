@@ -1,4 +1,5 @@
 import type { DraftEmployee, WishOutcome } from "../../types/planning"
+import { wishStatusLabel } from "../../lib/wishStatus"
 import { formatDay } from "./format"
 
 type Props = {
@@ -34,7 +35,7 @@ function WishList({ wishes, employees, onFocus }: Props) {
                 <span className="gen-tag status-complete">erfüllt</span>
               ) : (
                 <span className="gen-tag status-invalid">
-                  nicht erfüllt ({wish.shift}, {wish.violatedBy})
+                  {wishStatusLabel(wish)}
                 </span>
               )}
             </li>

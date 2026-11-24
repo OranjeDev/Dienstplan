@@ -89,7 +89,9 @@ function ShiftPositionManagement({ onBack }: Props) {
   const persistShift = (shift: ShiftDefinition) =>
     run(
       () => (shift.id ? api.updateShift(shift) : api.createShift(shift)),
-      shift.id ? `Schicht „${shift.name}“ gespeichert.` : `Schicht „${shift.name}“ angelegt.`,
+      shift.id
+        ? `Schicht „${shift.name}“ gespeichert.`
+        : `Schicht „${shift.name}“ angelegt. Für Planung und Einsatzberechtigungen wird noch mindestens eine Position benötigt.`,
       dialog !== null,
     )
 

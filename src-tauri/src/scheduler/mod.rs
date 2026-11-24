@@ -47,6 +47,8 @@ mod catalog_repository_tests;
 #[cfg(test)]
 mod manual_assignment_tests;
 #[cfg(test)]
+mod matrix_refresh_tests;
+#[cfg(test)]
 mod monthly_target_tests;
 #[cfg(test)]
 mod permission_tests;

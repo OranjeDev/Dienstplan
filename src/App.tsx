@@ -16,6 +16,7 @@ import HoursSummary, { WeeklyHoursBar } from "./components/schedule/HoursSummary
 import ScheduleLegend from "./components/schedule/ScheduleLegend"
 import ShiftCellDialog from "./components/schedule/ShiftCellDialog"
 import { cellKey, indexMonthView, toIsoDate } from "./components/schedule/scheduleHelpers"
+import { sortEmployeesByName } from "./lib/employeeOrder"
 import "./components/schedule/MonthSchedule.css"
 import { getMonthSchedule } from "./api/schedule"
 import { getCatalogOverview } from "./api/catalog"
@@ -227,7 +228,9 @@ function App() {
   /** Zeilen: aktive Mitarbeiter sowie inaktive mit Einträgen im Monat. */
   const matrixEmployees = useMemo<MatrixEmployee[]>(() => {
     const withEntries = new Set(monthView?.cells.map((cell) => cell.employeeId))
-    return employees
+    // Einheitliche Reihenfolge für alle Mitarbeiterbereiche des Dashboards
+    // (Matrix, Wochenleiste, Soll/Ist): Familienname, Vorname, de-DE.
+    return sortEmployeesByName(employees)
       .filter((employee) => employee.active || withEntries.has(employee.id))
       .map((employee) => ({
         id: employee.id,

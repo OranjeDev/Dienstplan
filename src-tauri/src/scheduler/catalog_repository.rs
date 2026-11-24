@@ -647,6 +647,25 @@ pub struct MatrixPosition {
     pub effective_color: String,
     /// Position und Schicht aktiv – nur dann darf neu freigegeben werden.
     pub assignable: bool,
+    /// Schicht der Position aktiv (für die Kennzeichnung der Gruppe).
+    pub shift_active: bool,
+}
+
+/// Schicht in der Matrix – auch ohne Positionen, damit eine neu angelegte
+/// Schicht sichtbar bleibt und der Hinweis „Keine Position“ erscheinen kann.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MatrixShift {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    pub active: bool,
+    pub start_min: i64,
+    pub end_min: i64,
+    /// Alle Positionen der Schicht (aktiv und inaktiv).
+    pub position_count: u32,
+    /// Davon aktuell planbar (Position und Schicht aktiv).
+    pub plannable_position_count: u32,
 }
 
 /// Anzahl und Kürzel der gültigen Berechtigungen eines Mitarbeiters
@@ -664,6 +683,8 @@ pub struct EmployeePermissionSummary {
 pub struct PermissionMatrix {
     pub employees: Vec<MatrixEmployee>,
     pub positions: Vec<MatrixPosition>,
+    /// Alle Schichten in Anzeigereihenfolge (auch ohne Positionen).
+    pub shifts: Vec<MatrixShift>,
     /// Nur Einträge mit „Ja“; fehlende Kombination = „Nein“.
     pub allowed: Vec<PositionPermission>,
     pub summaries: Vec<EmployeePermissionSummary>,
@@ -710,7 +731,30 @@ pub fn permission_matrix(connection: &Connection) -> Result<PermissionMatrix, St
                 shift_color: shift.color.clone(),
                 effective_color: position.effective_color(shift).to_string(),
                 assignable: catalog.is_plannable(position),
+                shift_active: shift.active,
             })
+        })
+        .collect();
+
+    let mut ordered_shifts: Vec<&ShiftDefinition> = catalog.shifts.iter().collect();
+    ordered_shifts.sort_by_key(|shift| (shift.sort_order, shift.name.to_lowercase()));
+    let shifts: Vec<MatrixShift> = ordered_shifts
+        .into_iter()
+        .map(|shift| {
+            let own: Vec<&Position> = catalog.positions_of_shift(&shift.id);
+            MatrixShift {
+                id: shift.id.clone(),
+                name: shift.name.clone(),
+                color: shift.color.clone(),
+                active: shift.active,
+                start_min: shift.start_min,
+                end_min: shift.end_min,
+                position_count: own.len() as u32,
+                plannable_position_count: own
+                    .iter()
+                    .filter(|position| catalog.is_plannable(position))
+                    .count() as u32,
+            }
         })
         .collect();
 
@@ -744,6 +788,7 @@ pub fn permission_matrix(connection: &Connection) -> Result<PermissionMatrix, St
     Ok(PermissionMatrix {
         employees,
         positions,
+        shifts,
         allowed,
         summaries,
     })

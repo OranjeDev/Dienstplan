@@ -484,6 +484,7 @@ Tagesbedarf: Mo–Fr 9, Sa/So 8. Planungseinheit: Kalendertag × Position.
 | 6 | Positionsbasierter Generator | erledigt |
 | 7 | Positionsbasierte Dienstplanansicht (Monatsansicht) | erledigt |
 | 8 | Laufzeittest, Berechtigungsschutz bei manuellen Eintragungen, Monatsziel 176 h | erledigt |
+| 9 | Berechtigungsmatrix zeigt neue Schichten, Wunschanzeige, Dashboard-Sortierung | erledigt |
 | – | Produktionsbuild und Abnahme | offen |
 
 ### Datenmodell (Schritt 1)
@@ -850,3 +851,23 @@ Ende dieses Kapitels).
 
 Entwicklungsbuilds lesen optional `DIENSTPLAN_DB_PATH` (im Release ohne
 Wirkung), damit `tauri dev` gegen eine Datenbankkopie getestet werden kann.
+
+## 19. Phase 6 / Schritt 9 – Matrix, Wunschanzeige, Dashboard-Sortierung
+
+- **Berechtigungsmatrix:** Die Matrix liest bei jedem Öffnen den aktuellen
+  Katalog (kein Cache). Spalten sind Positionen; neu ist, dass die Matrix auch
+  die Schichten selbst liefert (`PermissionMatrix.shifts`). Eine aktive Schicht
+  ohne (aktive) Position erscheint als eigene Gruppe mit dem Hinweis „keine
+  Position“, statt stillschweigend zu fehlen. Inaktive Schichten erscheinen nur,
+  solange für ihre Positionen noch Berechtigungen gespeichert sind
+  (gekennzeichnet). Neue Positionen erzeugen keine Berechtigungszeilen – alle
+  stehen auf „Nein“. Bestehende Berechtigungen werden nie angefasst.
+- **Wunschanzeige:** `src/lib/wishStatus.ts`. Leere Bestandteile (z. B. die
+  fehlende Schichtart im Modell 2) werden nicht mehr angezeigt:
+  „nicht erfüllt (fixiert)“ statt „nicht erfüllt (, fixiert)“.
+- **Dashboard-Sortierung:** `src/lib/employeeOrder.ts`, einmal zentral für
+  Dienstplanmatrix, Wochenleiste und Soll/Ist: Familienname, Vorname, ID mit
+  `Intl.Collator("de-DE")`. Keine Speicherung, keine Migration; andere
+  Bereiche (Mitarbeiterverwaltung, Berechtigungsmatrix) behalten ihre Reihenfolge.
+- **Frontend-Tests:** `npm run test:ui` (`node --test tests/ui/`, ohne zusätzliche
+  Abhängigkeit) für die reine Logik.

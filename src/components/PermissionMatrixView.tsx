@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react"
 import "./PermissionMatrixView.css"
-import { groupPositionsByShift, isAllowed, visiblePositions } from "../types/catalog"
+import { isAllowed, matrixGroups, visiblePositions } from "../types/catalog"
 import { saveStateLabel, usePermissionMatrix } from "./permissions/usePermissionMatrix"
 
 type Props = {
@@ -17,7 +17,7 @@ function PermissionMatrixView({ onBack }: Props) {
   const [showInactive, setShowInactive] = useState(true)
 
   const columns = useMemo(() => (matrix ? visiblePositions(matrix) : []), [matrix])
-  const groups = useMemo(() => groupPositionsByShift(columns), [columns])
+  const groups = useMemo(() => (matrix ? matrixGroups(matrix, columns) : []), [matrix, columns])
   const employees = useMemo(
     () => (matrix ? matrix.employees.filter((employee) => showInactive || employee.active) : []),
     [matrix, showInactive],
@@ -64,7 +64,7 @@ function PermissionMatrixView({ onBack }: Props) {
             </label>
           </div>
 
-          {columns.length === 0 ? (
+          {groups.length === 0 ? (
             <section className="empty-schedule">
               <h2>Keine aktiven Positionen</h2>
               <p>Lege unter „Schichten &amp; Positionen“ zuerst Positionen an.</p>
@@ -81,11 +81,12 @@ function PermissionMatrixView({ onBack }: Props) {
                       {groups.map((group) => (
                         <th
                           key={group.shiftId}
-                          colSpan={group.positions.length}
+                          colSpan={Math.max(1, group.positions.length)}
                           className="perm-group-head"
                           style={{ background: tint(group.shiftColor, "55"), borderBottomColor: group.shiftColor }}
                         >
                           {group.shiftName}
+                          {!group.active && <em className="perm-inactive"> inaktiv</em>}
                         </th>
                       ))}
                       <th className="perm-total-head" rowSpan={2}>
@@ -94,7 +95,20 @@ function PermissionMatrixView({ onBack }: Props) {
                     </tr>
                     <tr>
                       {groups.flatMap((group) =>
-                        group.positions.map((position, index) => (
+                        group.positions.length === 0
+                          ? [
+                              <th
+                                key={`empty-${group.shiftId}`}
+                                className="perm-code-head perm-empty-head group-start"
+                                style={{ background: tint(group.shiftColor, "22") }}
+                                title="Positionen werden unter „Schichten & Positionen“ angelegt."
+                              >
+                                <em className="perm-inactive">
+                                  {group.positionCount === 0 ? "keine Position" : "keine aktive Position"}
+                                </em>
+                              </th>,
+                            ]
+                          : group.positions.map((position, index) => (
                           <th
                             key={position.id}
                             className={`perm-code-head ${index === 0 ? "group-start" : ""}`}
@@ -124,7 +138,17 @@ function PermissionMatrixView({ onBack }: Props) {
                             </small>
                           </th>
                           {groups.flatMap((group) =>
-                            group.positions.map((position, index) => {
+                            group.positions.length === 0
+                              ? [
+                                  <td
+                                    key={`empty-${group.shiftId}`}
+                                    className="group-start perm-empty-cell"
+                                    style={{ background: tint(group.shiftColor, "10") }}
+                                  >
+                                    –
+                                  </td>,
+                                ]
+                              : group.positions.map((position, index) => {
                               const allowed = isAllowed(matrix, employee.id, position.id)
                               const pending = isPending(employee.id, position.id)
                               const disabled = pending || (!position.assignable && !allowed)

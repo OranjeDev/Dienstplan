@@ -144,6 +144,22 @@ export type MatrixPosition = {
   effectiveColor: string
   /** Position und Schicht aktiv – nur dann darf neu freigegeben werden */
   assignable: boolean
+  /** Schicht der Position aktiv (Kennzeichnung der Gruppe) */
+  shiftActive: boolean
+}
+
+/** Schicht in der Matrix – auch ohne Positionen */
+export type MatrixShift = {
+  id: string
+  name: string
+  color: string
+  active: boolean
+  startMin: number
+  endMin: number
+  /** Alle Positionen der Schicht (aktiv und inaktiv) */
+  positionCount: number
+  /** Davon planbar (Position und Schicht aktiv) */
+  plannablePositionCount: number
 }
 
 export type EmployeePermissionSummary = {
@@ -156,6 +172,8 @@ export type EmployeePermissionSummary = {
 export type PermissionMatrix = {
   employees: MatrixEmployee[]
   positions: MatrixPosition[]
+  /** Alle Schichten in Anzeigereihenfolge (auch ohne Positionen) */
+  shifts: MatrixShift[]
   /** Nur „Ja“-Einträge; fehlende Kombination = „Nein“ */
   allowed: PositionPermission[]
   summaries: EmployeePermissionSummary[]
@@ -171,6 +189,44 @@ export function groupPositionsByShift(positions: MatrixPosition[]) {
       groups.push(group)
     }
     group.positions.push(position)
+  }
+  return groups
+}
+
+export type MatrixGroup = {
+  shiftId: string
+  shiftName: string
+  shiftColor: string
+  active: boolean
+  /** Alle Positionen der Schicht laut Katalog (für den Hinweis bei leeren Gruppen) */
+  positionCount: number
+  /** Sichtbare Spalten; leer = Schicht ohne aktive Position */
+  positions: MatrixPosition[]
+}
+
+/**
+ * Spaltengruppen der Matrix aus dem aktuellen Katalog: jede aktive Schicht
+ * erscheint – auch ohne Position (Hinweis statt stillem Fehlen) –, inaktive
+ * Schichten nur, solange für ihre Positionen noch Berechtigungen gespeichert
+ * sind (gekennzeichnet).
+ */
+export function matrixGroups(matrix: PermissionMatrix, columns: MatrixPosition[]): MatrixGroup[] {
+  const columnsByShift = groupPositionsByShift(columns)
+  const groups: MatrixGroup[] = []
+  for (const shift of matrix.shifts) {
+    const own = columnsByShift.find((group) => group.shiftId === shift.id)
+    if (own) {
+      groups.push({ ...own, active: shift.active, positionCount: shift.positionCount })
+    } else if (shift.active) {
+      groups.push({
+        shiftId: shift.id,
+        shiftName: shift.name,
+        shiftColor: shift.color,
+        active: true,
+        positionCount: shift.positionCount,
+        positions: [],
+      })
+    }
   }
   return groups
 }
