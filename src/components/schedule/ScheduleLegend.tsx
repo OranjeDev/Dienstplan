@@ -21,7 +21,13 @@ function ScheduleLegend({ view }: { view: MonthView }) {
         <span className="sched-legend-swatch sched-cell-free">frei</span> Frei
       </span>
       <span className="sched-legend-item">
-        <span className="sched-legend-swatch sched-cell-vacation">Url</span> Urlaub
+        <span className="sched-legend-swatch sched-cell-vacation">Url</span> Urlaub genehmigt
+      </span>
+      <span className="sched-legend-item">
+        <span className="sched-legend-swatch sched-cell-planned">vorm.</span> Urlaub vorgemerkt
+      </span>
+      <span className="sched-legend-item">
+        <span className="sched-legend-swatch sched-swatch-holiday">F</span> Feiertag
       </span>
       <span className="sched-legend-item">
         <span className="sched-legend-swatch sched-cell-sick">Krk</span> Krank

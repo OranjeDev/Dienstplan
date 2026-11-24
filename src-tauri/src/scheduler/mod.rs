@@ -31,6 +31,7 @@ pub mod commands;
 pub mod distribution;
 pub mod feasibility;
 pub mod generator;
+pub mod holidays;
 pub mod model;
 pub mod permission_commands;
 pub mod position_balance;
@@ -43,6 +44,9 @@ pub mod schedule_view;
 pub mod scoring;
 pub mod sequence_rules;
 pub mod targets;
+pub mod vacation;
+pub mod vacation_commands;
+pub mod vacation_repository;
 pub mod validate;
 
 #[cfg(test)]
@@ -53,6 +57,8 @@ mod balance_repository_tests;
 mod balance_tests;
 #[cfg(test)]
 mod catalog_repository_tests;
+#[cfg(test)]
+mod holiday_vacation_tests;
 #[cfg(test)]
 mod manual_assignment_tests;
 #[cfg(test)]
@@ -79,6 +85,8 @@ mod schedule_view_tests;
 mod tests;
 #[cfg(test)]
 mod transitional_tests;
+#[cfg(test)]
+mod vacation_planning_tests;
 
 /// Version der Planungslogik; wird in Entwürfen gespeichert.
 pub const GENERATOR_VERSION: &str = "1.0.0";

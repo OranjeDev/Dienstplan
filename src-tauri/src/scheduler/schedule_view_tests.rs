@@ -104,6 +104,7 @@ fn input_for(year: i32, month: u32, catalog: PlanningCatalog) -> PositionPlannin
         fixed: Vec::new(),
         wishes: Vec::new(),
         rules: PositionRules::default(),
+        holidays: Vec::new(),
     }
 }
 

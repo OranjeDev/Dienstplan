@@ -13,6 +13,7 @@
 
 use super::calendar::MonthContext;
 use super::catalog::{PlanningCatalog, PositionPermission};
+use super::holidays::Holiday;
 use super::model::{
     default_shift_defs, Conflict, ConflictCode, PlanEmployee, PlannerConfig, Severity, ShiftKind,
     Source, Wish,
@@ -48,6 +49,10 @@ pub enum PositionEntryKind {
     },
     Free,
     Vacation,
+    /// Tag einer genehmigten Urlaubsspanne ohne Abzug und ohne Gutschrift
+    /// (vertraglich frei oder gesetzlicher Feiertag). Blockiert die Planung wie
+    /// Urlaub, zählt aber nicht als Abwesenheitstag mit 8 h Gutschrift.
+    VacationUncredited,
     Sick,
     Unknown {
         label: String,
@@ -55,8 +60,14 @@ pub enum PositionEntryKind {
 }
 
 impl PositionEntryKind {
+    /// Abwesenheit mit Stundengutschrift (Urlaub, Krank).
     pub fn is_absence(&self) -> bool {
         matches!(self, PositionEntryKind::Vacation | PositionEntryKind::Sick)
+    }
+
+    /// Urlaubstag ohne Gutschrift (nicht gezählter Tag einer genehmigten Spanne).
+    pub fn is_uncredited_vacation(&self) -> bool {
+        matches!(self, PositionEntryKind::VacationUncredited)
     }
 
     /// Ordnet einen Eintrag aus `shifts` zu. Historische Angaben haben Vorrang,
@@ -172,6 +183,11 @@ pub struct PositionPlanningInput {
     pub fixed: Vec<PositionFixedEntry>,
     pub wishes: Vec<Wish>,
     pub rules: PositionRules,
+    /// Gesetzliche Feiertage im Ladefenster (leer, wenn kein Bundesland
+    /// festgelegt ist). Grundlage der Feiertagsfairness; Feiertage bleiben
+    /// eine eigene Kategorie, unabhängig von Wochentag und Sonntag.
+    #[serde(default)]
+    pub holidays: Vec<Holiday>,
 }
 
 // ---------------------------------------------------------------------------
@@ -458,7 +474,7 @@ pub fn validate_positions(
         let i = context.index_of(date).expect("Monatstag liegt im Fenster");
         match &timeline[e][i] {
             Some(Slot { draft: false, kind }) => {
-                let (code_, what) = if kind.is_absence() {
+                let (code_, what) = if kind.is_absence() || kind.is_uncredited_vacation() {
                     (ConflictCode::AbsenceOverlap, "Urlaub/Krankheit")
                 } else {
                     (

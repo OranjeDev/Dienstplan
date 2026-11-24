@@ -36,6 +36,9 @@ pub struct ViewDay {
     /// „Mo“ … „So“
     pub weekday: String,
     pub kind: DayKind,
+    /// Name des gesetzlichen Feiertags – unabhängig von Wochentag und Dienst.
+    /// Ein Feiertag am Samstag oder Sonntag bleibt als Feiertag erkennbar.
+    pub holiday: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +50,8 @@ pub enum CellKind {
     Legacy,
     Free,
     Vacation,
+    /// Tag einer genehmigten Urlaubsspanne ohne Abzug und Gutschrift.
+    VacationUncredited,
     Sick,
     /// Unbekannter Eintragstyp.
     Other,
@@ -153,6 +158,16 @@ pub struct MonthView {
     pub day_totals: Vec<DayTotal>,
     pub hours: Vec<EmployeeHours>,
     pub week_hours: Vec<WeekHours>,
+    /// Vorgemerkter (noch nicht genehmigter) Urlaub – nur Anzeige, keine
+    /// feste Abwesenheit und ohne Wirkung auf die Planung.
+    pub planned_vacation: Vec<ViewPlanned>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewPlanned {
+    pub employee_id: String,
+    pub date: NaiveDate,
 }
 
 const WEEKDAY_SHORT: [&str; 7] = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
@@ -171,6 +186,7 @@ pub fn month_days(context: &MonthContext) -> Vec<ViewDay> {
                 Weekday::Sun => DayKind::Sunday,
                 _ => DayKind::Weekday,
             },
+            holiday: None,
         })
         .collect()
 }
@@ -250,6 +266,7 @@ pub fn month_view(input: &PositionPlanningInput) -> Result<MonthView, String> {
             }
             PositionEntryKind::Free => cell(CellKind::Free, "Frei"),
             PositionEntryKind::Vacation => cell(CellKind::Vacation, "Urlaub"),
+            PositionEntryKind::VacationUncredited => cell(CellKind::VacationUncredited, "Urlaub"),
             PositionEntryKind::Sick => cell(CellKind::Sick, "Krank"),
             PositionEntryKind::Unknown { label } => cell(CellKind::Other, label),
         });
@@ -357,7 +374,17 @@ pub fn month_view(input: &PositionPlanningInput) -> Result<MonthView, String> {
     Ok(MonthView {
         year: input.year,
         month: input.month,
-        days: month_days(&context),
+        days: {
+            let mut days = month_days(&context);
+            for day in &mut days {
+                day.holiday = input
+                    .holidays
+                    .iter()
+                    .find(|holiday| holiday.date == day.date)
+                    .map(|holiday| holiday.name.clone());
+            }
+            days
+        },
         cells,
         wishes,
         positions: rows,
@@ -371,5 +398,6 @@ pub fn month_view(input: &PositionPlanningInput) -> Result<MonthView, String> {
                 hours,
             })
             .collect(),
+        planned_vacation: Vec::new(),
     })
 }

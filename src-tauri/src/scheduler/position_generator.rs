@@ -189,6 +189,8 @@ struct State {
     shift_ids: Vec<String>,
     /// Kalendertage des Ladefensters.
     dates: Vec<NaiveDate>,
+    /// Gesetzlicher Feiertag je Fensterindex (eigene Fairnesskategorie).
+    is_holiday: Vec<bool>,
 }
 
 impl State {
@@ -352,17 +354,28 @@ impl State {
             night_position: &night_flags,
             position_hours: &position_hours,
             static_hours: &static_hours,
+            holiday: &(0..context.days_in_month)
+                .map(|day| {
+                    let date = context.date_at(month_start + day);
+                    input.holidays.iter().any(|h| h.date == date)
+                })
+                .collect::<Vec<bool>>(),
             demand: &demand,
             dates: &month_dates,
             unavailable: &unavailable,
         });
         let dates: Vec<NaiveDate> = (0..window).map(|i| context.date_at(i)).collect();
+        let is_holiday: Vec<bool> = dates
+            .iter()
+            .map(|date| input.holidays.iter().any(|h| h.date == *date))
+            .collect();
 
         Ok(State {
             scoring,
             pools,
             shift_ids,
             dates,
+            is_holiday,
             limits: SequenceLimits {
                 min_rest_min: rules.min_rest_min,
                 max_consecutive_days: rules.max_consecutive_days,
@@ -595,6 +608,8 @@ struct Aggregate {
     /// Getrennte Zähler (Profil Balanced).
     saturdays: u32,
     sundays: u32,
+    /// Dienste an gesetzlichen Feiertagen.
+    holidays: u32,
     /// Dienste je Position (fixiert + Entwurf).
     pos_counts: Vec<u32>,
 }
@@ -605,6 +620,7 @@ fn aggregate(state: &State, e: usize) -> Aggregate {
     let mut weekends = 0;
     let mut saturdays = 0;
     let mut sundays = 0;
+    let mut holidays = 0;
     let mut pos_counts = vec![0u32; state.positions.len()];
     for i in state.context.month_indices() {
         if let Some((_, _, night, _)) = state.work_at(e, i) {
@@ -616,6 +632,9 @@ fn aggregate(state: &State, e: usize) -> Aggregate {
                 Weekday::Sat => saturdays += 1,
                 Weekday::Sun => sundays += 1,
                 _ => {}
+            }
+            if state.is_holiday[i] {
+                holidays += 1;
             }
         }
         match &state.cells[e][i] {
@@ -647,6 +666,7 @@ fn aggregate(state: &State, e: usize) -> Aggregate {
         weekends,
         saturdays,
         sundays,
+        holidays,
         pos_counts,
     }
 }
@@ -657,6 +677,7 @@ fn counts_of(state: &State, e: usize, aggregate: &Aggregate) -> Counts {
         nights: aggregate.nights,
         saturdays: aggregate.saturdays,
         sundays: aggregate.sundays,
+        holidays: aggregate.holidays,
         positions: aggregate.pos_counts.clone(),
     }
 }
@@ -1375,7 +1396,14 @@ fn fairness_move(
     change: &mut Change,
 ) -> bool {
     let n = state.employees.len();
-    let dimension = rng.random_range(0..5usize);
+    // Mit Feiertagen im Monat kommt ein sechster Bereich hinzu; ohne Feiertage
+    // bleibt der Zufallsstrom (und damit das Ergebnis) unverändert.
+    let dimensions = if state.pools.holiday.iter().any(|&m| m) {
+        6
+    } else {
+        5
+    };
+    let dimension = rng.random_range(0..dimensions);
     let mut focus_position = None;
 
     // Mitglieder der Vergleichsgruppe und Abweichung vom fairen Anteil (Dienste).
@@ -1405,6 +1433,9 @@ fn fairness_move(
             }),
             3 => share(&pools.sunday, &pools.fair_sundays, &|e| {
                 ev.counts[e].sundays as f64
+            }),
+            5 => share(&pools.holiday, &pools.fair_holidays, &|e| {
+                ev.counts[e].holidays as f64
             }),
             _ => {
                 let candidates: Vec<usize> = (0..state.positions.len())
@@ -1453,6 +1484,7 @@ fn fairness_move(
             1 => state.positions[q].night,
             2 => state.dates[i].weekday() == Weekday::Sat,
             3 => state.dates[i].weekday() == Weekday::Sun,
+            5 => state.is_holiday[i],
             _ => Some(q) == focus_position,
         };
         if !relevant || !state.permitted[poor][q] {

@@ -12,9 +12,11 @@ export type ViewDay = {
   /** „Mo“ … „So“ */
   weekday: string
   kind: DayKind
+  /** Name des gesetzlichen Feiertags (auch an Samstag/Sonntag); sonst null */
+  holiday?: string | null
 }
 
-export type CellKind = "position" | "legacy" | "free" | "vacation" | "sick" | "other"
+export type CellKind = "position" | "legacy" | "free" | "vacation" | "vacationUncredited" | "sick" | "other"
 
 export type ViewCell = {
   employeeId: string
@@ -94,4 +96,6 @@ export type MonthView = {
   dayTotals: DayTotal[]
   hours: EmployeeHours[]
   weekHours: WeekHours[]
+  /** Vorgemerkter Urlaub – nur Anzeige, keine feste Abwesenheit */
+  plannedVacation?: { employeeId: string; date: string }[]
 }

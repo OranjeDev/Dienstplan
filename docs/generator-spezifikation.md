@@ -1018,3 +1018,91 @@ Wochenendbelastung, 4 Positionsverteilung (Details je Mitarbeiter aufklappbar),
 eines nicht veralteten Entwurfs ohne Analyse wird sie rein lesend im Speicher
 aus dem gespeicherten Validierungsbericht ergänzt (nichts wird geschrieben).
 Veraltete Entwürfe zeigen stattdessen einen Hinweis. Keine Migration.
+
+## 22. Phase 7 / Schritt 3 – Urlaubs- und Feiertagsverwaltung
+
+**Datenmodell (Migration v3, `user_version` 2 → 3, nur neue Tabellen, automatische
+Sicherung durch das Migrationsframework):**
+
+| Tabelle | Inhalt |
+| --- | --- |
+| `app_settings` | Betriebseinstellungen: Bundesland (`holiday_state`), regionale Schalter (`holiday_options`) |
+| `employee_work_week` | vertragliche Arbeitstage je Mitarbeiter als Bitmaske (Bit 0 = Montag, 1…127) |
+| `vacation_entitlements` | Jahresanspruch und Übertrag je Mitarbeiter und Jahr |
+| `vacation_entries` | Urlaubszeiträume (Start, Ende, Status `vorgemerkt`/`genehmigt`/`storniert`, gezählte Tage, Notiz) |
+| `company_special_days` | betriebliche Sondertage, technisch getrennt von gesetzlichen Feiertagen |
+
+Es werden **keine Werte vorbelegt**: Arbeitstage, Anspruch, Übertrag und Bundesland
+sind leer, bis sie eingetragen werden. Ohne Arbeitstage wird kein Urlaub berechnet
+(Pflichtangabe, kein Standardwert); ohne Bundesland gibt es keine Feiertage (die
+Oberfläche weist darauf hin). Bestehende Tabellen, Dienste, Berechtigungen und
+Entwürfe bleiben unverändert.
+
+**Urlaubsberechnung (`vacation.rs`):** Die Berechnung folgt ausschließlich der
+vertraglichen Arbeitswoche, nie dem Dienstplan eines Monats. Je Kalendertag der
+Spanne:
+
+- Arbeitstag, kein Feiertag → zählt als 1 Urlaubstag;
+- kein Arbeitstag (z. B. Samstag/Sonntag bei Mo–Fr) → zählt nicht;
+- Feiertag auf einem Arbeitstag → zählt nicht (kein Abzug);
+- Feiertag auf einem ohnehin freien Tag → zählt nicht.
+
+5-Tage-Woche (Mo–Fr), 6-Tage-Woche (Mo–Sa) und frei wählbare Wochentage (z. B.
+Di–So oder Mo/Mi/Fr) nutzen dieselbe Bitmaske. Jeder Tag liefert eine
+verständliche Begründung für die Vorschau. Urlaub über den Jahreswechsel wird
+je Kalenderjahr gezählt. Rest = Anspruch + Übertrag − genommen − genehmigter
+kommender Urlaub; vorgemerkter Urlaub wird nicht abgezogen; ohne Anspruch ist der
+Rest „–“.
+
+**Feiertage (`holidays.rs`):** eigene regelbasierte Berechnung ohne externe
+Bibliothek: Ostersonntag nach Meeus/Jones/Butcher, bundesweite Feiertage und
+die Landestabelle der 16 Bundesländer mit Gültigkeit ab Einführungsjahr
+(Frauentag BE ab 2019 und MV ab 2023, Weltkindertag TH ab 2019, Reformationstag
+in den norddeutschen Ländern ab 2018 sowie einmalig 2017, Buß- und Bettag SN
+= Mittwoch vor dem 23. November). Regionale Feiertage (Augsburger Friedensfest,
+Mariä Himmelfahrt in Bayern, Fronleichnam in Sachsen/Thüringen) sind
+standardmäßig aus und nur per Betriebseinstellung aktivierbar. Unterstützt
+werden die Jahre 2017–2100. Einmalige Feiertage außerhalb dieser Regeln
+(z. B. der Reformationstag 2017 in allen Ländern, Sondertage) sind nur über
+betriebliche Sondertage abbildbar – diese zählen weder als Feiertag im
+Urlaub noch in der Feiertagsfairness.
+
+**Integration in die Planung:**
+
+- Genehmigter Urlaub wird beim Laden des Planungsmonats als feste Abwesenheit
+  überlagert (`repository::add_approved_vacation`): gezählte Tage →
+  `PositionEntryKind::Vacation` (8 h Gutschrift), übrige Tage der Spanne →
+  `VacationUncredited` (blockiert die Planung, ohne Gutschrift; im Validator
+  ein `AbsenceOverlap`-Fehler bei Diensten). Bestehende Produktiveinträge haben
+  Vorrang (keine Doppelgutschrift), ein „Frei“ weicht dem Urlaub.
+- Der Generator plant in der gesamten Spanne keine Dienste; manuelle Einträge
+  (Dienst/Krank) im genehmigten Urlaub werden vom Backend abgewiesen.
+- Das Monatsziel bleibt 176 h; Urlaubsverbrauch (Tage) und Stundengutschrift
+  (8 h je gezähltem Tag) sind getrennte Rechnungen.
+- Vorgemerkter Urlaub ist nur Anzeige (gelb) ohne Wirkung auf Planung und
+  Stunden. Planungsmodell 3 (Übergang) ignoriert die Urlaubstabellen.
+- Konsistenzprüfung: Überschneidungen, Dienste im genehmigten Urlaub,
+  Arbeitstage/Anspruch fehlen, gespeicherte und neu berechnete Tage weichen ab.
+
+**Feiertagsfairness:** Eigene Kategorie `PublicHoliday` (Dimension „Feiertage“)
+im Profil Balanced, gewichtet wie Sonntage (`ScoreWeights.holidays = 1.0`);
+verglichen werden nur berechtigte und verfügbare Mitarbeiter (Pool wie bei
+Sonntagen). Ein Feiertag am Sonntag erscheint in beiden Kategorien, zählt aber
+als ein Dienst (Schichten/Stunden nur einmal). In Monaten ohne Feiertag ist die
+Rechnung bitgleich zu vorher (Baseline und Balanced-Fingerabdrücke unverändert).
+
+**Qualitätsbericht:** Feiertagsdienste je Mitarbeiter, fairer Anteil, Abweichung,
+Anzahl der Feiertage im Monat (Liste im Teambereich), Belastung im Team; „–“ für
+nicht vergleichbare Mitarbeiter; Sonntag und Feiertag getrennt. Ältere Entwürfe
+laden weiter (Felder mit Standardwerten).
+
+**Oberfläche:** Menüpunkt „Urlaubsplanung“ (Jahresübersicht, Bundesland und
+Sondertage, Arbeitstage und Anspruch je Mitarbeiter, Urlaubserfassung mit
+Tagesvorschau, Genehmigen/Vormerken/Stornieren). Monatsansicht: Feiertag rot im
+Kopf (auch am Wochenende), Samstag dezent gelb, Sonntag dezent rot; genehmigter
+Urlaub grün schraffiert, nicht gezählte Tage der Spanne mit Rahmen, vorgemerkter
+Urlaub gelb; Positionsfarben bleiben unberührt.
+
+**Offene Entscheidungen:** Bundesland des Betriebs, regionale Feiertage,
+Arbeitstage und Urlaubsansprüche je Mitarbeiter sind vom Betrieb einzutragen
+(nichts wurde geraten); Handhabung halber Urlaubstage ist nicht vorgesehen.

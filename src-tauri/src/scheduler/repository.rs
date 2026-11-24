@@ -1297,8 +1297,12 @@ pub fn load_position_planning_input(
 ) -> Result<PositionPlanningInput, String> {
     let context = MonthContext::new(year, month)?;
     let catalog = catalog_repository::load_catalog(connection)?;
-    let fixed = load_position_fixed_entries(connection, &context, &catalog)?;
+    let mut fixed = load_position_fixed_entries(connection, &context, &catalog)?;
+    add_approved_vacation(connection, &context, &mut fixed)?;
+    let holidays = super::vacation_repository::load_calendar(connection)?
+        .between(context.window_start, context.window_end);
     Ok(PositionPlanningInput {
+        holidays,
         year,
         month,
         employees: load_employees(connection)?,
@@ -1308,6 +1312,49 @@ pub fn load_position_planning_input(
         rules: PositionRules::default(),
         catalog,
     })
+}
+
+/// Genehmigter Urlaub als feste Abwesenheit (nur Modell 2). Bestehende
+/// Produktiveinträge desselben Tages haben Vorrang – so wird Urlaub nie doppelt
+/// gutgeschrieben und kein Dienst überschrieben. Gezählte Arbeitstage werden
+/// zu „Urlaub“ (8 h Gutschrift), die übrigen Tage der Spanne blockieren die
+/// Planung ohne Gutschrift.
+fn add_approved_vacation(
+    connection: &Connection,
+    context: &MonthContext,
+    fixed: &mut Vec<PositionFixedEntry>,
+) -> Result<(), String> {
+    let days = super::vacation_repository::approved_days(
+        connection,
+        context.window_start,
+        context.window_end,
+    )?;
+    for day in days {
+        // Bestehende Produktiveinträge haben Vorrang (kein Dienst wird
+        // überschrieben, nichts doppelt gutgeschrieben) – nur ein „Frei“
+        // (z. B. automatisch aus einem Wunsch) weicht dem genehmigten Urlaub.
+        let existing = fixed
+            .iter()
+            .position(|entry| entry.employee_id == day.employee_id && entry.date == day.date);
+        match existing {
+            Some(index) if matches!(fixed[index].kind, PositionEntryKind::Free) => {
+                fixed.remove(index);
+            }
+            Some(_) => continue,
+            None => {}
+        }
+        fixed.push(PositionFixedEntry {
+            employee_id: day.employee_id,
+            date: day.date,
+            kind: if day.counted {
+                PositionEntryKind::Vacation
+            } else {
+                PositionEntryKind::VacationUncredited
+            },
+            auto_from_wish: false,
+        });
+    }
+    Ok(())
 }
 
 type PositionShiftRow = (
@@ -1883,5 +1930,15 @@ pub fn load_month_view(
     year: i32,
     month: u32,
 ) -> Result<super::schedule_view::MonthView, String> {
-    super::schedule_view::month_view(&load_position_planning_input(connection, year, month)?)
+    let mut view =
+        super::schedule_view::month_view(&load_position_planning_input(connection, year, month)?)?;
+    // Vorgemerkter Urlaub: nur Anzeige (keine feste Abwesenheit).
+    if let (Some(first), Some(last)) = (view.days.first(), view.days.last()) {
+        view.planned_vacation =
+            super::vacation_repository::planned_days(connection, first.date, last.date)?
+                .into_iter()
+                .map(|(employee_id, date)| super::schedule_view::ViewPlanned { employee_id, date })
+                .collect();
+    }
+    Ok(view)
 }

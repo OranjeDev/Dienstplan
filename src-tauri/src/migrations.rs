@@ -16,7 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Höchste von dieser Programmversion unterstützte Schemaversion.
-pub const LATEST_VERSION: i64 = 2;
+pub const LATEST_VERSION: i64 = 3;
 
 pub fn user_version(connection: &Connection) -> Result<i64, String> {
     connection
@@ -139,6 +139,7 @@ fn apply_migration(transaction: &Transaction, version: i64) -> rusqlite::Result<
     match version {
         1 => migration_v1(transaction),
         2 => migration_v2(transaction),
+        3 => migration_v3(transaction),
         _ => Err(rusqlite::Error::InvalidParameterName(format!(
             "Unbekannte Migration {version}"
         ))),
@@ -315,6 +316,72 @@ const V1_LEGACY_TIMES: [(&str, i64, i64, bool); 4] = [
     ("Spät", 14 * 60, 8 * 60, false),
     ("Nacht", 22 * 60, 8 * 60, true),
 ];
+
+/// Version 3 (Phase 7 / Schritt 3): Urlaubs- und Feiertagsverwaltung.
+///
+/// Ausschließlich **neue** Tabellen; bestehende Tabellen, Mitarbeiter, Dienste,
+/// Berechtigungen und Entwürfe bleiben unverändert. Es werden keine Werte
+/// angenommen oder vorbelegt: Arbeitstage, Urlaubsanspruch, Übertrag und
+/// Bundesland sind leer, bis sie eingetragen werden.
+///
+/// - `app_settings`: Betriebseinstellungen (u. a. Bundesland für Feiertage)
+/// - `employee_work_week`: vertragliche Arbeitstage (Bitmaske, Bit 0 = Montag)
+/// - `vacation_entitlements`: Jahresanspruch und Übertrag je Mitarbeiter
+/// - `vacation_entries`: Urlaubszeiträume mit Status
+/// - `company_special_days`: betriebliche Sondertage (getrennt von gesetzlichen
+///   Feiertagen, ohne Wirkung auf Urlaub und Fairness)
+fn migration_v3(transaction: &Transaction) -> rusqlite::Result<()> {
+    transaction.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY NOT NULL,
+            value TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS employee_work_week (
+            employee_id TEXT PRIMARY KEY NOT NULL,
+            weekdays INTEGER NOT NULL CHECK (weekdays BETWEEN 1 AND 127),
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS vacation_entitlements (
+            employee_id TEXT NOT NULL,
+            year INTEGER NOT NULL,
+            entitlement_days REAL CHECK (entitlement_days IS NULL OR entitlement_days >= 0),
+            carry_over_days REAL CHECK (carry_over_days IS NULL OR carry_over_days >= 0),
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (employee_id, year),
+            FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS vacation_entries (
+            id TEXT PRIMARY KEY NOT NULL,
+            employee_id TEXT NOT NULL,
+            start_date TEXT NOT NULL,
+            end_date TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('vorgemerkt', 'genehmigt', 'storniert')),
+            note TEXT NOT NULL DEFAULT '',
+            counted_days INTEGER,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (end_date >= start_date),
+            FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_vacation_entries_employee
+            ON vacation_entries(employee_id, start_date);
+
+        CREATE TABLE IF NOT EXISTS company_special_days (
+            id TEXT PRIMARY KEY NOT NULL,
+            special_date TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        "#,
+    )
+}
 
 /// Migration v2 – positionsbasierte Planung (Phase 6):
 /// - Tabellen `shift_definitions`, `positions`, `employee_position_permissions`
@@ -753,7 +820,7 @@ mod tests {
 
         let backup = run_migrations(&mut connection, &dir.join("backups")).unwrap();
 
-        assert_eq!(user_version(&connection).unwrap(), 2);
+        assert_eq!(user_version(&connection).unwrap(), LATEST_VERSION);
         assert_eq!(
             snapshot(&connection, EMPLOYEE_V1_COLUMNS),
             employees,

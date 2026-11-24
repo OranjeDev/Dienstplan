@@ -47,15 +47,24 @@ pub struct EmployeeDistribution {
     pub nights: u32,
     pub saturdays: u32,
     pub sundays: u32,
+    /// Dienste an gesetzlichen Feiertagen – eigene Kategorie. Fällt ein
+    /// Feiertag auf einen Sonntag, zählt derselbe Dienst unter `sundays` und
+    /// `holidays`, aber nur einmal in `shifts` und in den Stunden.
+    #[serde(default)]
+    pub holidays: u32,
     /// Erwartete Nacht-/Samstags-/Sonntagsdienste bei fairer Verteilung unter
     /// den Vergleichbaren; `None`, wenn der Mitarbeiter nicht dazugehört.
     pub nights_expected: Option<f64>,
     pub saturdays_expected: Option<f64>,
     pub sundays_expected: Option<f64>,
+    #[serde(default)]
+    pub holidays_expected: Option<f64>,
     pub in_hours_group: bool,
     pub in_night_group: bool,
     pub in_saturday_group: bool,
     pub in_sunday_group: bool,
+    #[serde(default)]
+    pub in_holiday_group: bool,
     pub positions: Vec<PositionCount>,
     pub events: SequenceEvents,
 }
@@ -111,6 +120,12 @@ pub struct DistributionSummary {
     pub nights: Spread,
     pub saturdays: Spread,
     pub sundays: Spread,
+    /// Feiertagsdienste (leer, wenn der Monat keinen Feiertag hat).
+    #[serde(default)]
+    pub holidays: Spread,
+    /// Anzahl gesetzlicher Feiertage im Planungsmonat.
+    #[serde(default)]
+    pub holiday_count: u32,
     pub positions: Vec<PositionSpread>,
     /// Summe der Ereignisse über alle Mitarbeiter.
     pub events: SequenceEvents,
@@ -146,6 +161,8 @@ pub(crate) struct Model {
     /// Gutschrift (Urlaub/Krank) und fixierte Dienste ohne planbare Position.
     pub static_hours: Vec<f64>,
     pub demand: Vec<Vec<u32>>,
+    /// Gesetzlicher Feiertag je Monatstag.
+    pub holiday: Vec<bool>,
     pub permitted: Vec<Vec<bool>>,
     pub unavailable: Vec<Vec<bool>>,
     pub shift_ids: Vec<String>,
@@ -198,6 +215,10 @@ impl Model {
             demand: plannable
                 .iter()
                 .map(|p| dates.iter().map(|d| catalog.demand_on(p, *d)).collect())
+                .collect(),
+            holiday: dates
+                .iter()
+                .map(|date| input.holidays.iter().any(|h| h.date == *date))
                 .collect(),
             permitted: Vec::new(),
             unavailable: vec![vec![false; dates.len()]; employees.len()],
@@ -291,6 +312,7 @@ impl Model {
             night_position: &self.position_night,
             position_hours: &self.position_hours,
             static_hours: &self.static_hours,
+            holiday: &self.holiday,
             demand: &self.demand,
             dates: &self.context.month_dates(),
             unavailable: &self.unavailable,
@@ -364,6 +386,9 @@ pub(crate) fn analyze_distribution(
             Weekday::Sun => counts[e].sundays += 1,
             _ => {}
         }
+        if model.holiday[(date - context.first).num_days() as usize] {
+            counts[e].holidays += 1;
+        }
         if let Some(p) = position {
             counts[e].positions[p] += 1;
         }
@@ -433,6 +458,7 @@ pub(crate) fn analyze_distribution(
     let night_expected = expected_of(&pools.night, &pools.fair_nights);
     let sat_expected = expected_of(&pools.saturday, &pools.fair_saturdays);
     let sun_expected = expected_of(&pools.sunday, &pools.fair_sundays);
+    let holiday_expected = expected_of(&pools.holiday, &pools.fair_holidays);
     let position_expected: Vec<Vec<Option<f64>>> = (0..positions)
         .map(|p| {
             let mut result = vec![None; n];
@@ -463,6 +489,9 @@ pub(crate) fn analyze_distribution(
             nights_expected: night_expected[e],
             saturdays_expected: sat_expected[e],
             sundays_expected: sun_expected[e],
+            holidays: counts[e].holidays,
+            holidays_expected: holiday_expected[e],
+            in_holiday_group: pools.holiday[e],
             in_hours_group: pools.hours[e],
             in_night_group: pools.night[e],
             in_saturday_group: pools.saturday[e],
@@ -514,6 +543,10 @@ pub(crate) fn analyze_distribution(
             counts[e].saturdays as f64
         })),
         sundays: spread(&group_values(&pools.sunday, &|e| counts[e].sundays as f64)),
+        holidays: spread(&group_values(&pools.holiday, &|e| {
+            counts[e].holidays as f64
+        })),
+        holiday_count: model.holiday.iter().filter(|&&h| h).count() as u32,
         positions: position_spreads,
         ergonomic_cost: total_events.cost(),
         events: total_events,

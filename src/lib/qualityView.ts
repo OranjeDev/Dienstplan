@@ -50,6 +50,7 @@ export const DIMENSION_LABEL: Record<string, string> = {
   nights: "Nachtdienste",
   saturdays: "Samstage",
   sundays: "Sonntage",
+  holidays: "Feiertage",
   positions: "Positionen",
 }
 

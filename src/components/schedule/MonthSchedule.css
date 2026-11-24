@@ -8,10 +8,14 @@
   /* Kopfzeile nach Wochentag */
   --sched-weekday-bg: #dcefd9;
   --sched-weekday-fg: #22502b;
-  --sched-saturday-bg: #fbefc2;
+  /* Samstag dezent gelb, Sonntag dezent rot; Feiertag kräftig rot (Phase 7 / 3) */
+  --sched-saturday-bg: #fbf3d2;
   --sched-saturday-fg: #6a5110;
-  --sched-sunday-bg: #f8d9d5;
+  --sched-sunday-bg: #f9e3e0;
   --sched-sunday-fg: #8a2b22;
+  --sched-holiday-bg: #d9483b;
+  --sched-holiday-fg: #ffffff;
+  --sched-holiday-tint: #fbdcd8;
   /* Spaltentönung im Raster (Wochenende) */
   --sched-saturday-tint: #fdf8e6;
   --sched-sunday-tint: #fcefed;
@@ -26,8 +30,12 @@
   --sched-cell-neutral: #e7e4de;
   --sched-cell-free-bg: #f1eee8;
   --sched-cell-free-fg: #6f665a;
-  --sched-cell-vacation-bg: #d9ecf7;
-  --sched-cell-vacation-fg: #1f5677;
+  /* Urlaub: genehmigt grün (schraffiert, damit er nie mit einer Position
+     verwechselt wird), vorgemerkt gelb */
+  --sched-cell-vacation-bg: #bfe3c4;
+  --sched-cell-vacation-fg: #1d4d27;
+  --sched-cell-planned-bg: #fff0b3;
+  --sched-cell-planned-fg: #6a5110;
   --sched-cell-sick-bg: #f3dcef;
   --sched-cell-sick-fg: #7a2d6c;
   --sched-cell-legacy-bg: #f4f2ee;
@@ -51,10 +59,12 @@
   :root {
     --sched-weekday-bg: #8fcf98;
     --sched-weekday-fg: #12361a;
-    --sched-saturday-bg: #f4d35e;
+    --sched-saturday-bg: #f1dc83;
     --sched-saturday-fg: #4a3800;
-    --sched-sunday-bg: #e8877d;
+    --sched-sunday-bg: #eaa39b;
     --sched-sunday-fg: #4a0f0a;
+    --sched-holiday-bg: #d9483b;
+    --sched-holiday-fg: #ffffff;
   }
 }
 
@@ -142,6 +152,16 @@
 .sched-day-head.sched-day-sunday {
   background: var(--sched-sunday-bg);
   color: var(--sched-sunday-fg);
+}
+
+/* Feiertag: bleibt auch am Wochenende als Feiertag erkennbar */
+.sched-day-head.sched-day-holiday {
+  background: var(--sched-holiday-bg);
+  color: var(--sched-holiday-fg);
+}
+
+.sched-td.sched-day-holiday {
+  background: var(--sched-holiday-tint);
 }
 
 .sched-weekday {
@@ -256,9 +276,27 @@
   font-weight: 600;
 }
 
-.sched-cell-vacation {
-  background: var(--sched-cell-vacation-bg);
+.sched-cell-vacation,
+.sched-cell-vacationUncredited {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--sched-cell-vacation-bg) 0 5px,
+    color-mix(in srgb, var(--sched-cell-vacation-bg) 70%, #ffffff) 5px 10px
+  );
   color: var(--sched-cell-vacation-fg);
+}
+
+/* Urlaubstag ohne Gutschrift (vertraglich frei / Feiertag): gleiche Farbe, aber gepunktet */
+.sched-cell-vacationUncredited {
+  box-shadow: inset 0 0 0 1px var(--sched-cell-vacation-fg);
+  opacity: 0.85;
+}
+
+.sched-cell-planned {
+  background: var(--sched-cell-planned-bg);
+  color: var(--sched-cell-planned-fg);
+  border: 1px dashed var(--sched-cell-planned-fg);
+  font-weight: 600;
 }
 
 .sched-cell-sick {
@@ -774,4 +812,10 @@
   text-transform: none;
   letter-spacing: 0;
   color: var(--sched-muted);
+}
+
+.sched-swatch-holiday {
+  background: var(--sched-holiday-bg);
+  color: var(--sched-holiday-fg);
+  font-weight: 700;
 }

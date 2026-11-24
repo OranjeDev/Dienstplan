@@ -141,6 +141,10 @@ pub struct EmployeeQuality {
     pub nights: Option<Deviation>,
     pub saturdays: Option<Deviation>,
     pub sundays: Option<Deviation>,
+    /// Feiertagsdienste – eigene Kategorie neben Sonntag; `None` außerhalb der
+    /// Vergleichsgruppe oder ohne Feiertag im Monat.
+    #[serde(default)]
+    pub holidays: Option<Deviation>,
     pub positions: Vec<PositionQuality>,
     /// Schlechteste Einordnung über alle vergleichbaren Positionen.
     pub positions_level: Option<QualityLevel>,
@@ -199,7 +203,7 @@ pub struct Finding {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DimensionQuality {
-    /// „hours“, „nights“, „saturdays“, „sundays“, „positions“
+    /// „hours“, „nights“, „saturdays“, „sundays“, „holidays“, „positions“
     pub key: String,
     /// Größe der Vergleichsgruppe (bei Positionen: Summe der Positionspools).
     pub members: u32,
@@ -225,6 +229,17 @@ pub struct TeamQuality {
     pub unfavourable: u32,
     pub flagged_employees: u32,
     pub dimensions: Vec<DimensionQuality>,
+    /// Gesetzliche Feiertage im Planungsmonat (leer ohne Bundesland).
+    #[serde(default)]
+    pub holidays_in_month: Vec<HolidayInfo>,
+}
+
+/// Gesetzlicher Feiertag im Planungsmonat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HolidayInfo {
+    pub date: NaiveDate,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -368,6 +383,7 @@ fn employee_quality(
         nights: deviation(row.nights as f64, row.nights_expected),
         saturdays: deviation(row.saturdays as f64, row.saturdays_expected),
         sundays: deviation(row.sundays as f64, row.sundays_expected),
+        holidays: deviation(row.holidays as f64, row.holidays_expected),
         positions,
         positions_level,
         events: row.events,
@@ -508,7 +524,7 @@ fn build_quality(
         }
     };
     let position_members: u32 = summary.positions.iter().map(|p| p.pool).sum();
-    let dimensions = vec![
+    let mut dimensions = vec![
         dimension(
             "hours",
             summary.hours.members,
@@ -540,6 +556,19 @@ fn build_quality(
             flagged(&|e| e.positions_level),
         ),
     ];
+    // Feiertage sind eine eigene Kategorie (nicht in Sonntagen enthalten) und
+    // erscheinen nur, wenn der Monat einen gesetzlichen Feiertag hat.
+    if summary.holiday_count > 0 {
+        dimensions.insert(
+            4,
+            dimension(
+                "holidays",
+                summary.holidays.members,
+                summary.costs.holidays,
+                flagged(&|e| e.holidays.map(|d| d.level)),
+            ),
+        );
+    }
 
     let ev = &summary.events;
     let notable = ev.single_nights + ev.third_nights + ev.sixth_days + ev.night_day_changes;
@@ -557,6 +586,7 @@ fn build_quality(
                 e.nights.map(|d| d.level),
                 e.saturdays.map(|d| d.level),
                 e.sundays.map(|d| d.level),
+                e.holidays.map(|d| d.level),
                 e.positions_level,
             ]
             .contains(&Some(QualityLevel::Clear))
@@ -573,6 +603,15 @@ fn build_quality(
         unfavourable,
         flagged_employees,
         dimensions,
+        holidays_in_month: input
+            .holidays
+            .iter()
+            .filter(|h| model.context.contains(h.date))
+            .map(|h| HolidayInfo {
+                date: h.date,
+                name: h.name.clone(),
+            })
+            .collect(),
     };
     QualityReport {
         team,
@@ -689,6 +728,9 @@ fn build_findings(report: &PositionPlanReport, employees: &[EmployeeQuality]) ->
         }
         if let Some(d) = employee.sundays {
             push(employee, "sundays", "Sonntagsdienste", d, "");
+        }
+        if let Some(d) = employee.holidays {
+            push(employee, "holidays", "Feiertagsdienste", d, "");
         }
         for position in &employee.positions {
             if let Some(d) = position.deviation {

@@ -10,6 +10,7 @@ import FreeRequests, {
 import ScheduleGenerator from "./components/ScheduleGenerator"
 import ShiftPositionManagement from "./components/ShiftPositionManagement"
 import PermissionMatrixView from "./components/PermissionMatrixView"
+import VacationPlanning from "./components/VacationPlanning"
 import MonthMatrix, { type MatrixEmployee } from "./components/schedule/MonthMatrix"
 import CoverageSummary from "./components/schedule/CoverageSummary"
 import HoursSummary, { WeeklyHoursBar } from "./components/schedule/HoursSummary"
@@ -34,7 +35,7 @@ type Shift = {
   positionId?: string | null
 }
 
-type View = "schedule" | "employees" | "requests" | "generator" | "catalog" | "permissions"
+type View = "schedule" | "employees" | "requests" | "generator" | "catalog" | "permissions" | "vacation"
 
 function App() {
   const [view, setView] = useState<View>("schedule")
@@ -418,6 +419,10 @@ function App() {
     return <PermissionMatrixView onBack={() => setView("employees")} />
   }
 
+  if (view === "vacation") {
+    return <VacationPlanning onBack={() => setView("schedule")} />
+  }
+
   if (view === "catalog") {
     return <ShiftPositionManagement onBack={() => setView("schedule")} />
   }
@@ -488,6 +493,14 @@ function App() {
           >
             <span className="nav-icon">✦</span>
             Generator
+          </button>
+
+          <button
+            className={`nav-button ${isActive("vacation") ? "active" : ""}`}
+            onClick={() => setView("vacation")}
+          >
+            <span className="nav-icon">☀</span>
+            Urlaubsplanung
           </button>
 
           <button

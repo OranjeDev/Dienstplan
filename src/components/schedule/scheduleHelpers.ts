@@ -9,7 +9,8 @@ export function indexMonthView(view: MonthView) {
   for (const cell of view.cells) cells.set(cellKey(cell.employeeId, cell.date), cell)
   const wishes = new Map<string, ViewWish>()
   for (const wish of view.wishes) wishes.set(cellKey(wish.employeeId, wish.date), wish)
-  return { cells, wishes }
+  const planned = new Set((view.plannedVacation ?? []).map((item) => cellKey(item.employeeId, item.date)))
+  return { cells, wishes, planned }
 }
 
 /** Kurzbeschriftung für schmale Zellen; Positionen zeigen ihr Kürzel. */
@@ -18,6 +19,8 @@ export function cellShortLabel(cell: ViewCell): string {
     case "free":
       return "frei"
     case "vacation":
+      return "Url"
+    case "vacationUncredited":
       return "Url"
     case "sick":
       return "Krk"
@@ -30,7 +33,8 @@ export const CELL_KIND_LABEL: Record<CellKind, string> = {
   position: "Position",
   legacy: "Altdienst ohne Position",
   free: "Frei",
-  vacation: "Urlaub",
+  vacation: "Urlaub (genehmigt, zählt 8 h)",
+  vacationUncredited: "Urlaub (genehmigt, kein Urlaubstag – ohne Gutschrift)",
   sick: "Krank",
   other: "Sonstiger Eintrag",
 }

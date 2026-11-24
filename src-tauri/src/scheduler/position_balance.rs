@@ -77,10 +77,17 @@ pub struct ScoreWeights {
     pub weekends: f64,
     pub positions: f64,
     pub ergonomics: f64,
+    /// Feiertagsfairness (eigene Kategorie, wie Sonntage gewichtet).
+    #[serde(default = "default_holiday_weight")]
+    pub holidays: f64,
 }
 
 fn default_unit() -> f64 {
     FAIRNESS_UNIT
+}
+
+fn default_holiday_weight() -> f64 {
+    1.0
 }
 
 impl Default for ScoreWeights {
@@ -92,6 +99,7 @@ impl Default for ScoreWeights {
             weekends: 1.0,
             positions: 1.0,
             ergonomics: 1.0,
+            holidays: 1.0,
         }
     }
 }
@@ -137,6 +145,10 @@ pub struct PoolSpec<'a> {
     /// Positionen hat: Gutschrift für Urlaub/Krank und fixierte Dienste ohne
     /// planbare Position (Altdienste).
     pub static_hours: &'a [f64],
+    /// `holiday[Monatstag]`: gesetzlicher Feiertag. Eigene Kategorie, auch wenn
+    /// der Tag ein Samstag oder Sonntag ist (dann zählt der Dienst in beiden
+    /// Kategorien, aber nur als ein Dienst).
+    pub holiday: &'a [bool],
 }
 
 /// Vergleichsgruppen und faire Anteile je Fairnessbereich.
@@ -150,6 +162,8 @@ pub struct Pools {
     pub night: Vec<bool>,
     pub saturday: Vec<bool>,
     pub sunday: Vec<bool>,
+    /// Feiertagsgruppe (leer, wenn der Monat keinen Feiertag mit Bedarf hat).
+    pub holiday: Vec<bool>,
     /// Mitarbeiter je Position (nur Positionen mit Bedarf im Monat).
     pub position_pool: Vec<Vec<usize>>,
     /// Fairer Anteil: Dienste an Position `p` für Mitarbeiter `e` (`[p][e]`).
@@ -158,6 +172,7 @@ pub struct Pools {
     pub fair_nights: Vec<f64>,
     pub fair_saturdays: Vec<f64>,
     pub fair_sundays: Vec<f64>,
+    pub fair_holidays: Vec<f64>,
 }
 
 impl Pools {
@@ -176,6 +191,8 @@ impl Pools {
         let mut days_all = vec![vec![0.0; employees]; positions];
         let mut days_sat = vec![vec![0.0; employees]; positions];
         let mut days_sun = vec![vec![0.0; employees]; positions];
+        let mut days_hol = vec![vec![0.0; employees]; positions];
+        let is_holiday = |d: usize| spec.holiday.get(d).copied().unwrap_or(false);
         let mut avail_days = vec![0.0; employees];
         for e in 0..employees {
             for d in 0..days {
@@ -193,6 +210,9 @@ impl Pools {
                         Weekday::Sun => days_sun[p][e] += 1.0,
                         _ => {}
                     }
+                    if is_holiday(d) {
+                        days_hol[p][e] += 1.0;
+                    }
                 }
             }
         }
@@ -207,11 +227,13 @@ impl Pools {
             night: vec![false; employees],
             saturday: vec![false; employees],
             sunday: vec![false; employees],
+            holiday: vec![false; employees],
             position_pool: vec![Vec::new(); positions],
             fair_position: vec![vec![0.0; employees]; positions],
             fair_nights: vec![0.0; employees],
             fair_saturdays: vec![0.0; employees],
             fair_sundays: vec![0.0; employees],
+            fair_holidays: vec![0.0; employees],
         };
         for e in 0..employees {
             // Gruppen nach Berechtigung, Bedarf und tatsächlicher Verfügbarkeit.
@@ -220,6 +242,7 @@ impl Pools {
             pools.night[e] = (0..positions).any(|p| spec.night_position[p] && allowed(e, p));
             pools.saturday[e] = (0..positions).any(|p| allowed(e, p) && days_sat[p][e] > 0.0);
             pools.sunday[e] = (0..positions).any(|p| allowed(e, p) && days_sun[p][e] > 0.0);
+            pools.holiday[e] = (0..positions).any(|p| allowed(e, p) && days_hol[p][e] > 0.0);
             for p in 0..positions {
                 if spec.plannable[e] && spec.permitted[e][p] && has_demand[p] {
                     pools.position_pool[p].push(e);
@@ -274,6 +297,7 @@ impl Pools {
                     if days_all[p][e] > 0.0 {
                         pools.fair_saturdays[e] += value * days_sat[p][e] / days_all[p][e];
                         pools.fair_sundays[e] += value * days_sun[p][e] / days_all[p][e];
+                        pools.fair_holidays[e] += value * days_hol[p][e] / days_all[p][e];
                     }
                 }
             }
@@ -314,6 +338,9 @@ pub struct Counts {
     pub nights: u32,
     pub saturdays: u32,
     pub sundays: u32,
+    /// Dienste an gesetzlichen Feiertagen (zusätzlich zu Samstag/Sonntag, nie
+    /// als zusätzlicher Dienst gezählt).
+    pub holidays: u32,
     /// Dienste je Position (nur Dienste mit Positionszuordnung).
     pub positions: Vec<u32>,
 }
@@ -327,6 +354,8 @@ pub struct DimensionCosts {
     pub saturdays: f64,
     pub sundays: f64,
     pub positions: f64,
+    #[serde(default)]
+    pub holidays: f64,
 }
 
 impl DimensionCosts {
@@ -348,7 +377,8 @@ impl DimensionCosts {
             * (weights.hours * self.hours
                 + weights.nights * self.nights
                 + weights.weekends * self.weekends(pools)
-                + weights.positions * self.positions)
+                + weights.positions * self.positions
+                + weights.holidays * self.holidays)
     }
 }
 
@@ -419,6 +449,11 @@ pub fn dimension_costs(pools: &Pools, counts: &[Counts]) -> DimensionCosts {
         } else {
             sum / members as f64
         },
+        holidays: group_cost(
+            &pools.holiday,
+            &|e| counts[e].holidays as f64,
+            &pools.fair_holidays,
+        ),
     }
 }
 

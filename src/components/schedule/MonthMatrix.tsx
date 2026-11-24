@@ -29,11 +29,12 @@ type CellProps = {
   day: ViewDay
   cell: ViewCell | undefined
   wish: ViewWish | undefined
+  planned: boolean
   onCellClick: (employeeId: string, date: string) => void
 }
 
 /** Eine Planzelle; memoisiert, damit Änderungen nur betroffene Zellen neu zeichnen. */
-const ScheduleCell = memo(function ScheduleCell({ employeeId, employeeName, day, cell, wish, onCellClick }: CellProps) {
+const ScheduleCell = memo(function ScheduleCell({ employeeId, employeeName, day, cell, wish, planned, onCellClick }: CellProps) {
   const conflict = Boolean(wish && wish.priority !== "Normal" && cell && cell.kind !== "free")
   const style: React.CSSProperties | undefined =
     cell?.kind === "position" && cell.color ? { background: cell.color, color: readableTextColor(cell.color) } : undefined
@@ -44,12 +45,15 @@ const ScheduleCell = memo(function ScheduleCell({ employeeId, employeeName, day,
       : cell.kind === "legacy"
         ? `Altdienst „${cell.label}“ ohne Position – zählt nicht zur Besetzung · ${cellTimeLabel(cell)}`
         : CELL_KIND_LABEL[cell.kind] + (cell.kind === "other" ? ` „${cell.label}“` : "")
-    : "kein Dienst"
+    : planned
+      ? "Urlaub vorgemerkt (noch nicht genehmigt, ohne Wirkung auf die Planung)"
+      : "kein Dienst"
+  const holidayText = day.holiday ? ` · Feiertag: ${day.holiday}` : ""
   const wishText = wish ? ` · Wunschfrei (${wish.priority})` : ""
   const conflictText = conflict ? " · KONFLIKT mit Wunschfrei" : ""
 
   return (
-    <td className={`sched-td sched-day-${day.kind}`}>
+    <td className={`sched-td sched-day-${day.kind}${day.holiday ? " sched-day-holiday" : ""}`}>
       <button
         type="button"
         className={[
@@ -57,18 +61,19 @@ const ScheduleCell = memo(function ScheduleCell({ employeeId, employeeName, day,
           cell ? `sched-cell-${cell.kind}` : "sched-cell-empty",
           cell?.kind === "position" && !cell.color ? "sched-cell-neutral" : "",
           conflict ? "sched-cell-conflict" : "",
+          !cell && planned ? "sched-cell-planned" : "",
         ].join(" ")}
         style={style}
         onClick={() => onCellClick(employeeId, day.date)}
-        title={`${employeeName}, ${formatShortDate(day.date)}: ${description}${wishText}${conflictText}`}
-        aria-label={`${employeeName}, ${day.day}.: ${description}${wishText}${conflictText}`}
+        title={`${employeeName}, ${formatShortDate(day.date)}: ${description}${holidayText}${wishText}${conflictText}`}
+        aria-label={`${employeeName}, ${day.day}.: ${description}${holidayText}${wishText}${conflictText}`}
       >
         {wish && (
           <span className={`sched-palm sched-palm-${wish.priority.toLowerCase()}`} aria-hidden="true">
             🌴
           </span>
         )}
-        <span className="sched-cell-label">{cell ? cellShortLabel(cell) : ""}</span>
+        <span className="sched-cell-label">{cell ? cellShortLabel(cell) : planned ? "vorm." : ""}</span>
       </button>
     </td>
   )
@@ -103,7 +108,9 @@ function MonthMatrix({ view, employees, onCellClick }: Props) {
               Mitarbeiter
             </th>
             {view.days.map((day) => (
-              <th key={day.date} scope="col" className={`sched-day-head sched-day-${day.kind}`} title={day.date}>
+              <th key={day.date} scope="col" className={`sched-day-head sched-day-${day.kind}${day.holiday ? " sched-day-holiday" : ""}`}
+                title={day.holiday ? `${day.date} · Feiertag: ${day.holiday}` : day.date}
+              >
                 <span className="sched-weekday">{day.weekday}</span>
                 <span className="sched-date">{formatShortDate(day.date)}</span>
               </th>
@@ -131,6 +138,7 @@ function MonthMatrix({ view, employees, onCellClick }: Props) {
                     day={day}
                     cell={index.cells.get(key)}
                     wish={index.wishes.get(key)}
+                    planned={index.planned.has(key)}
                     onCellClick={onCellClick}
                   />
                 )

@@ -634,6 +634,22 @@ fn shift_position_values(
     connection: &Connection,
     shift: &mut Shift,
 ) -> Result<PositionSnapshot, String> {
+    // Genehmigter Urlaub ist eine feste Abwesenheit: Weder Dienste noch
+    // Krankmeldungen dürfen ihn umgehen („Urlaub“ und „Frei“ sind unkritisch).
+    if !matches!(shift.shift_type.as_str(), "Urlaub" | "Frei") {
+        if let Ok(date) = chrono::NaiveDate::parse_from_str(&shift.date, "%Y-%m-%d") {
+            if crate::scheduler::vacation_repository::has_approved_vacation(
+                connection,
+                &shift.employee_id,
+                date,
+            )? {
+                return Err(format!(
+                    "Am {} ist genehmigter Urlaub eingetragen. Dienste und Krankmeldungen können erst nach Änderung oder Stornierung des Urlaubs eingetragen werden.",
+                    date.format("%d.%m.%Y")
+                ));
+            }
+        }
+    }
     let Some(position_id) = shift.position_id.clone().filter(|id| !id.is_empty()) else {
         if !ABSENCE_SHIFT_TYPES.contains(&shift.shift_type.as_str()) {
             return Err(format!(

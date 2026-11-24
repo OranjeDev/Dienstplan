@@ -345,10 +345,14 @@ export type EmployeeDistribution = {
   nights: number
   saturdays: number
   sundays: number
+  /** Dienste an gesetzlichen Feiertagen (eigene Kategorie; zählt zusätzlich zu Samstag/Sonntag) – fehlt in älteren Entwürfen */
+  holidays?: number
   /** Fairer Anteil; null, wenn der Mitarbeiter nicht zur Vergleichsgruppe gehört */
   nightsExpected: number | null
   saturdaysExpected: number | null
   sundaysExpected: number | null
+  holidaysExpected?: number | null
+  inHolidayGroup?: boolean
   inHoursGroup: boolean
   inNightGroup: boolean
   inSaturdayGroup: boolean
@@ -380,10 +384,13 @@ export type DistributionSummary = {
   nights: Spread
   saturdays: Spread
   sundays: Spread
+  holidays?: Spread
+  /** Feiertage im Planungsmonat */
+  holidayCount?: number
   positions: PositionSpread[]
   events: SequenceEvents
   ergonomicCost: number
-  costs: { hours: number; nights: number; saturdays: number; sundays: number; positions: number }
+  costs: { hours: number; nights: number; saturdays: number; sundays: number; holidays?: number; positions: number }
   plannableEmployees: number
 }
 
@@ -452,6 +459,8 @@ export type EmployeeQuality = {
   nights: QualityDeviation | null
   saturdays: QualityDeviation | null
   sundays: QualityDeviation | null
+  /** Feiertagsdienste; null/fehlt = nicht verglichen oder keine Feiertage im Monat */
+  holidays?: QualityDeviation | null
   positions: PositionQuality[]
   positionsLevel: QualityLevel | null
   events: SequenceEvents
@@ -484,7 +493,7 @@ export type Finding = {
 }
 
 export type DimensionQuality = {
-  key: "hours" | "nights" | "saturdays" | "sundays" | "positions"
+  key: "hours" | "nights" | "saturdays" | "sundays" | "holidays" | "positions"
   members: number
   rmsDeviation: number
   level: QualityLevel
@@ -500,6 +509,8 @@ export type TeamQuality = {
   unfavourable: number
   flaggedEmployees: number
   dimensions: DimensionQuality[]
+  /** Gesetzliche Feiertage im Planungsmonat (leer ohne Bundesland) */
+  holidaysInMonth?: { date: string; name: string }[]
 }
 
 export type QualityReport = {

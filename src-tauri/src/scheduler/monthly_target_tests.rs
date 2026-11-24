@@ -130,6 +130,7 @@ fn input_for(
         fixed: Vec::new(),
         wishes: Vec::new(),
         rules: PositionRules::default(),
+        holidays: Vec::new(),
     }
 }
 

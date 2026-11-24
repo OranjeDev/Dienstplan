@@ -1,0 +1,273 @@
+/* Urlaubsplanung (Phase 7 / Schritt 3) – Farben als Tokens, Status wie im Dienstplan:
+   genehmigt grün, vorgemerkt gelb, Feiertag rot. */
+
+.vac-page {
+  --vac-approved-bg: #e1f1e3;
+  --vac-approved-fg: #1d4d27;
+  --vac-planned-bg: #fff0b3;
+  --vac-planned-fg: #6a5110;
+  --vac-holiday-fg: #b13226;
+  --vac-warn-bg: #fff4dc;
+  --vac-warn-border: #e8c98e;
+  --vac-error: #a23b31;
+  --vac-card-bg: #fffdf9;
+  --vac-border: #e4ddd2;
+  --vac-muted: #7a7064;
+}
+
+.vac-card {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--vac-border);
+  border-radius: 12px;
+  background: var(--vac-card-bg);
+}
+
+.vac-card h2 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+
+.vac-card h3 {
+  margin: 14px 0 4px;
+  font-size: 14px;
+}
+
+.vac-year {
+  min-width: 52px;
+  text-align: center;
+}
+
+.vac-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin: 8px 0;
+}
+
+.vac-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.vac-check {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 6px !important;
+}
+
+.vac-disabled {
+  opacity: 0.5;
+}
+
+.vac-hint {
+  margin: 6px 0;
+  font-size: 12px;
+  color: var(--vac-muted);
+}
+
+.vac-warning {
+  margin: 12px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--vac-warn-border);
+  border-radius: 8px;
+  background: var(--vac-warn-bg);
+  font-size: 13px;
+}
+
+.vac-error {
+  color: var(--vac-error);
+  font-size: 13px;
+}
+
+.vac-issues {
+  border-color: var(--vac-warn-border);
+  background: var(--vac-warn-bg);
+}
+
+.vac-holidays {
+  columns: 2 280px;
+  margin: 8px 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+.vac-holiday-date {
+  display: inline-block;
+  min-width: 118px;
+  color: var(--vac-holiday-fg);
+  font-weight: 600;
+}
+
+.vac-scroll {
+  overflow-x: auto;
+}
+
+.vac-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.vac-table th,
+.vac-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--vac-border);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.vac-table thead th {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--vac-muted);
+}
+
+.vac-inactive {
+  opacity: 0.6;
+}
+
+.vac-selected {
+  background: var(--vac-approved-bg);
+}
+
+.vac-number {
+  width: 64px;
+  padding: 3px 6px;
+  text-align: right;
+}
+
+.vac-weekdays {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.vac-weekday {
+  min-width: 26px;
+  padding: 3px 0;
+  border: 1px solid var(--vac-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vac-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.vac-weekday.on {
+  border-color: var(--vac-approved-fg);
+  background: var(--vac-approved-bg);
+  color: var(--vac-approved-fg);
+  font-weight: 700;
+}
+
+.vac-missing {
+  display: block;
+  color: var(--vac-error);
+}
+
+.vac-negative {
+  color: var(--vac-error);
+}
+
+.vac-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.vac-entry {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--vac-border);
+  border-left-width: 5px;
+  border-radius: 8px;
+}
+
+.vac-status-approved {
+  border-left-color: var(--vac-approved-fg);
+}
+
+.vac-status-planned {
+  border-left-color: var(--vac-planned-fg);
+  background: color-mix(in srgb, var(--vac-planned-bg) 40%, transparent);
+}
+
+.vac-status-cancelled {
+  opacity: 0.55;
+}
+
+.vac-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--vac-approved-bg);
+  color: var(--vac-approved-fg);
+  font-size: 12px;
+}
+
+.vac-status-planned .vac-badge {
+  background: var(--vac-planned-bg);
+  color: var(--vac-planned-fg);
+}
+
+.vac-days {
+  margin: 6px 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+
+.vac-day-counted .vac-day-date {
+  color: var(--vac-approved-fg);
+  font-weight: 600;
+}
+
+.vac-day-skipped {
+  color: var(--vac-muted);
+}
+
+.vac-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(30, 26, 22, 0.45);
+}
+
+.vac-dialog {
+  width: min(680px, 94vw);
+  max-height: 90vh;
+  overflow: auto;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: var(--vac-card-bg);
+  color: #302c27;
+}
+
+.vac-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.vac-actions {
+  justify-content: flex-end;
+}
+
+.vac-preview {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--vac-border);
+  border-radius: 8px;
+}

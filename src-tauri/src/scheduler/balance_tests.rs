@@ -759,6 +759,7 @@ fn scoring_every_dimension_contributes() {
         nights: 4,
         saturdays: 2,
         sundays: 2,
+        holidays: 0,
         positions: vec![2; p],
     };
     let balanced: Vec<Counts> = (0..n).map(|_| equal()).collect();

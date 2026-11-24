@@ -65,9 +65,11 @@ function QualityAnalysis({ quality, distribution, hoursStats, onFocusEmployee }:
     nights: spreadLabel(summary.nights, "Dienste"),
     saturdays: spreadLabel(summary.saturdays, "Dienste"),
     sundays: spreadLabel(summary.sundays, "Dienste"),
+    holidays: summary.holidays ? spreadLabel(summary.holidays, "Dienste") : "–",
     positions: `${summary.positions.length} Positionen`,
   }
   const plannable = summary.plannableEmployees
+  const holidaysInMonth = team.holidaysInMonth ?? []
   const withBlocks = (id: string) => quality.nightBlocks.filter((block) => block.employeeId === id)
   const blockCount = (recovery: "violation" | "minimum" | "comfortable") =>
     quality.nightBlocks.filter((block) => block.recovery === recovery).length
@@ -99,6 +101,14 @@ function QualityAnalysis({ quality, distribution, hoursStats, onFocusEmployee }:
             Deutliche Abweichungen: {team.flaggedEmployees} Mitarbeiter
           </Chip>
         </div>
+
+        {holidaysInMonth.length > 0 && (
+          <p className="gen-muted">
+            Gesetzliche Feiertage im Monat ({holidaysInMonth.length}):{" "}
+            {holidaysInMonth.map((h) => `${h.date.slice(8, 10)}.${h.date.slice(5, 7)}. ${h.name}`).join(" · ")}. Feiertagsdienste
+            werden wie Sonntage gewichtet und als eigene Kategorie fair verteilt.
+          </p>
+        )}
 
         <div className="dist-cards">
           {team.dimensions.map((dimension) => (
@@ -135,7 +145,10 @@ function QualityAnalysis({ quality, distribution, hoursStats, onFocusEmployee }:
       <section className="gen-card">
         <div className="gen-card-head">
           <h2>Nacht- und Wochenendbelastung</h2>
-          <span className="gen-muted">Ist (Soll = fairer Anteil · Abweichung) · Samstag und Sonntag getrennt</span>
+          <span className="gen-muted">
+            Ist (Soll = fairer Anteil · Abweichung) · Samstag, Sonntag und Feiertag getrennt; ein Feiertagsdienst am
+            Sonntag erscheint in beiden Spalten, zählt als Dienst aber nur einmal
+          </span>
         </div>
         <div className="gen-table-scroll">
           <table className="gen-table">
@@ -145,6 +158,7 @@ function QualityAnalysis({ quality, distribution, hoursStats, onFocusEmployee }:
                 <th>Nacht</th>
                 <th>Samstag</th>
                 <th>Sonntag</th>
+                {holidaysInMonth.length > 0 && <th>Feiertag</th>}
               </tr>
             </thead>
             <tbody>
@@ -158,6 +172,12 @@ function QualityAnalysis({ quality, distribution, hoursStats, onFocusEmployee }:
                   <DeviationCell deviation={employee.nights} reason="Keine Nachtberechtigung bzw. nicht verfügbar – nicht verglichen" />
                   <DeviationCell deviation={employee.saturdays} reason="Keine Position mit Samstagsbedarf berechtigt bzw. nicht verfügbar – nicht verglichen" />
                   <DeviationCell deviation={employee.sundays} reason="Keine Position mit Sonntagsbedarf berechtigt bzw. nicht verfügbar – nicht verglichen" />
+                  {holidaysInMonth.length > 0 && (
+                    <DeviationCell
+                      deviation={employee.holidays ?? null}
+                      reason="Keine Position mit Feiertagsbedarf berechtigt bzw. nicht verfügbar – nicht verglichen"
+                    />
+                  )}
                 </tr>
               ))}
             </tbody>
