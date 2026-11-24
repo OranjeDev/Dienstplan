@@ -1080,7 +1080,7 @@ Urlaub noch in der Feiertagsfairness.
 - Das Monatsziel bleibt 176 h; Urlaubsverbrauch (Tage) und Stundengutschrift
   (8 h je gezähltem Tag) sind getrennte Rechnungen.
 - Vorgemerkter Urlaub ist nur Anzeige (gelb) ohne Wirkung auf Planung und
-  Stunden. Planungsmodell 3 (Übergang) ignoriert die Urlaubstabellen.
+  Stunden. Planungsmodell 3 (Übergang) nutzt ab Schritt 4 dieselbe Überlagerung (Abschnitt 23).
 - Konsistenzprüfung: Überschneidungen, Dienste im genehmigten Urlaub,
   Arbeitstage/Anspruch fehlen, gespeicherte und neu berechnete Tage weichen ab.
 
@@ -1106,3 +1106,48 @@ Urlaub gelb; Positionsfarben bleiben unberührt.
 **Offene Entscheidungen:** Bundesland des Betriebs, regionale Feiertage,
 Arbeitstage und Urlaubsansprüche je Mitarbeiter sind vom Betrieb einzutragen
 (nichts wurde geraten); Handhabung halber Urlaubstage ist nicht vorgesehen.
+
+## 23. Phase 7 / Schritt 4 – Urlaubsverwaltung absichern
+
+**Modell 3 (Übergang):** Genehmigter Urlaub wird in `load_planning_input` wie in
+Modell 2 als feste Abwesenheit überlagert (`EntryKind::Vacation` für gezählte
+Tage mit 8 h Gutschrift, neu `EntryKind::VacationUncredited` für die übrigen Tage
+der Spanne ohne Gutschrift). Generator, Validator (`AbsenceOverlap`), manuelle
+Entwurfsbearbeitung und Entwurfsansicht nutzen dieselben Daten. Bestehende
+Produktiveinträge haben Vorrang (keine Doppelgutschrift), „Frei“ weicht dem Urlaub.
+Es werden keine `shifts`-Zeilen für Urlaub geschrieben. Der Modell-3-Algorithmus
+selbst ist unverändert.
+
+**Veralten von Entwürfen:** Der Basis-Fingerprint enthält die genehmigten
+Urlaubstage des Ladefensters, der Modell-2-Fingerprint zusätzlich die Feiertage.
+Beides nur, wenn vorhanden – ohne Urlaub/Feiertage bleibt jeder Fingerprint
+bitgleich, bestehende Entwürfe werden nicht unbemerkt veraltet. Vorgemerkter
+und stornierter Urlaub ändert den Fingerprint nicht.
+
+**Manuelle Wege (Backend, `database.rs`):** Dienst anlegen, ändern, verschieben,
+Position oder Mitarbeiter wechseln sowie Krankmeldung werden im genehmigten
+Urlaub (ganze Spanne) abgewiesen; „Urlaub“ und „Frei“ bleiben möglich, Löschen
+bleibt möglich. Vorgemerkter Urlaub blockiert nichts.
+
+**Konfliktbehandlung:** Eine Genehmigung (neu oder nachträglich, auch beim
+Bearbeiten/Verlängern) wird abgelehnt, solange im Zeitraum Dienste oder
+Krankmeldungen eingetragen sind; die Fehlermeldung nennt die Tage, es wird
+nichts gelöscht oder verschoben. „Frei“-Einträge sind kein Konflikt. Als
+„vorgemerkt“ ist der Eintrag trotzdem speicherbar. Überschneidungen (auch
+genehmigt/vorgemerkt) werden abgelehnt. Die Arbeitstage lassen sich nicht
+entfernen, solange vorgemerkter/genehmigter Urlaub davon abhängt. Storno
+behält den Eintrag als Verlauf; Stornierte sind nicht mehr bearbeitbar.
+Vor Schritt 4 eingetragene Kollisionen erscheinen weiterhin in den
+Auffälligkeiten.
+
+**Vollständigkeit:** `EmployeeVacation.missing` (nur aktive Mitarbeiter:
+`workWeek`, `entitlement`, `carryOver`); die Oberfläche zeigt „Einrichtung“ mit
+Anzahl vollständiger Mitarbeiter, Feiertagsregion und je Gruppe die betroffenen
+Namen. Nichts wird vorbelegt oder aus Dienstplänen abgeleitet. Ein Übertrag von
+0 zählt als Angabe; der Übertrag wird nie automatisch aus dem Vorjahr berechnet.
+
+**Jahreswechsel:** Urlaub über den Jahreswechsel erscheint in beiden
+Jahresansichten, gezählt wird je Kalenderjahr (Feiertag 1.1. nicht abgezogen).
+Änderungen der Feiertagsregion/Arbeitstage lassen gespeicherte Tageszahlen
+unangetastet (Verlauf) und werden als Auffälligkeit gemeldet; Bilanz und
+Planung nutzen die aktuelle Berechnung.

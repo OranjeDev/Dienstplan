@@ -239,6 +239,10 @@ pub enum EntryKind {
     Free,
     Vacation,
     Sick,
+    /// Tag einer genehmigten Urlaubsspanne ohne Urlaubstag (vertraglich frei
+    /// oder Feiertag): blockiert die Planung wie Urlaub, gibt aber keine
+    /// Stundengutschrift. Wird nie aus `shifts` gelesen, nur überlagert.
+    VacationUncredited,
     /// Unbekannter Typ: wird als fixierter Nicht-Arbeitseintrag behandelt.
     Unknown(String),
 }
@@ -264,7 +268,10 @@ impl EntryKind {
     }
 
     pub fn is_absence(&self) -> bool {
-        matches!(self, EntryKind::Vacation | EntryKind::Sick)
+        matches!(
+            self,
+            EntryKind::Vacation | EntryKind::Sick | EntryKind::VacationUncredited
+        )
     }
 }
 

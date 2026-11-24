@@ -246,6 +246,16 @@ pub fn set_work_week(
                 .map_err(db_error("Arbeitstage konnten nicht gespeichert werden"))?;
         }
         None => {
+            let active: i64 = connection
+                .query_row(
+                    "SELECT COUNT(*) FROM vacation_entries WHERE employee_id = ?1 AND status IN ('vorgemerkt', 'genehmigt')",
+                    params![employee_id],
+                    |row| row.get(0),
+                )
+                .map_err(db_error("Urlaubseinträge konnten nicht geprüft werden"))?;
+            if active > 0 {
+                return Err("Die Arbeitstage können nicht entfernt werden, solange vorgemerkter oder genehmigter Urlaub eingetragen ist: Ohne Arbeitstage ließe sich der Urlaub nicht mehr berechnen. Bitte zuerst den Urlaub stornieren oder die Arbeitstage ändern.".to_string());
+            }
             connection
                 .execute(
                     "DELETE FROM employee_work_week WHERE employee_id = ?1",
@@ -422,8 +432,8 @@ fn production_conflicts(
     let mut list = Vec::new();
     for row in rows {
         let (date, kind) = row.map_err(db_error("Dienst unlesbar"))?;
-        // Ein bereits eingetragener Urlaub ist kein Konflikt (gleiche Abwesenheit).
-        if kind == "Urlaub" {
+        // Urlaub (gleiche Abwesenheit) und „Frei“ (weicht dem Urlaub) sind kein Konflikt.
+        if kind == "Urlaub" || kind == "Frei" {
             continue;
         }
         let date = parse_date(&date)?;
@@ -507,6 +517,22 @@ fn validate_entry(
                 overlap.end.format("%d.%m.%Y")
             ));
         }
+    }
+    // Genehmigter Urlaub darf nie stillschweigend Dienste verdrängen: Bei
+    // Kollisionen wird nichts gespeichert und nichts gelöscht.
+    if input.status == VacationStatus::Approved && !preview.conflicts.is_empty() {
+        let shown: Vec<&str> = preview
+            .conflicts
+            .iter()
+            .take(5)
+            .map(String::as_str)
+            .collect();
+        let more = preview.conflicts.len().saturating_sub(shown.len());
+        return Err(format!(
+            "Der Urlaub kann nicht genehmigt werden, weil im Zeitraum bereits Dienste oder Abwesenheiten eingetragen sind: {}{}. Bitte diese Einträge zuerst im Dienstplan ändern oder löschen – es wird nichts automatisch gelöscht oder verschoben. Als „vorgemerkt“ kann der Urlaub gespeichert werden.",
+            shown.join("; "),
+            if more > 0 { format!(" (und {more} weitere)") } else { String::new() }
+        ));
     }
     Ok(preview.calculation)
 }
@@ -602,6 +628,9 @@ pub struct EmployeeVacation {
     pub work_week_set: bool,
     pub balance: VacationBalance,
     pub entries: Vec<EntryView>,
+    /// Fehlende Stammdaten (nur aktive Mitarbeiter): `workWeek`, `entitlement`,
+    /// `carryOver` (Übertrag für das Jahr noch nicht eingetragen/geprüft).
+    pub missing: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -717,6 +746,21 @@ pub fn overview(
             work_week_set: week.is_set(),
             balance: balance(year, entitlement, carry, today, &calculated),
             entries: views,
+            missing: if active {
+                let mut missing = Vec::new();
+                if !week.is_set() {
+                    missing.push("workWeek".to_string());
+                }
+                if entitlement.is_none() {
+                    missing.push("entitlement".to_string());
+                }
+                if carry.is_none() {
+                    missing.push("carryOver".to_string());
+                }
+                missing
+            } else {
+                Vec::new()
+            },
         });
     }
 

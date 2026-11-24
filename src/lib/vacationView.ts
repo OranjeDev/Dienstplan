@@ -1,6 +1,6 @@
 // Reine Hilfsfunktionen der Urlaubsplanung (testbar ohne Oberfläche).
 
-import type { DayDecision, VacationStatus } from "../types/vacation"
+import type { DayDecision, VacationOverview, VacationStatus } from "../types/vacation"
 
 export const FEDERAL_STATES: { code: string; name: string }[] = [
   { code: "BW", name: "Baden-Württemberg" },
@@ -56,4 +56,55 @@ export function summarizeDays(days: DayDecision[]) {
   const notWorkday = days.filter((day) => day.reason.kind === "notWorkday").length
   const holidayOnFreeDay = days.filter((day) => day.reason.kind === "holidayOnFreeDay").length
   return { counted, holidayOnWorkday, notWorkday, holidayOnFreeDay, total: days.length }
+}
+
+export type SetupGroup = {
+  key: "workWeek" | "entitlement" | "carryOver"
+  title: string
+  explanation: string
+  names: string[]
+}
+
+export type SetupSummary = {
+  /** Aktive Mitarbeiter insgesamt */
+  active: number
+  /** Aktive Mitarbeiter ohne jede fehlende Angabe */
+  complete: number
+  regionMissing: boolean
+  groups: SetupGroup[]
+}
+
+/** Vollständigkeit der Stammdaten für die Urlaubsplanung (nur aktive Mitarbeiter). */
+export function setupSummary(overview: VacationOverview): SetupSummary {
+  const active = overview.employees.filter((employee) => employee.active)
+  const lacking = (code: string) =>
+    active.filter((employee) => (employee.missing ?? []).includes(code)).map((employee) => employee.name)
+  const groups: SetupGroup[] = [
+    {
+      key: "workWeek",
+      title: "Arbeitstage fehlen",
+      explanation:
+        "Die vertraglichen Arbeitstage legen fest, welche Tage als Urlaub zählen. Ohne sie wird kein Urlaub berechnet – es gibt keinen Standardwert.",
+      names: lacking("workWeek"),
+    },
+    {
+      key: "entitlement",
+      title: "Urlaubsanspruch fehlt",
+      explanation: "Ohne Jahresanspruch lässt sich der Resturlaub nicht berechnen.",
+      names: lacking("entitlement"),
+    },
+    {
+      key: "carryOver",
+      title: "Übertrag noch nicht geprüft",
+      explanation:
+        "Der Resturlaub aus dem Vorjahr wird nicht automatisch übernommen. Bitte den Übertrag eintragen (auch 0), damit der Rest stimmt.",
+      names: lacking("carryOver"),
+    },
+  ]
+  return {
+    active: active.length,
+    complete: active.filter((employee) => (employee.missing ?? []).length === 0).length,
+    regionMissing: overview.settings.state == null,
+    groups: groups.filter((group) => group.names.length > 0),
+  }
 }

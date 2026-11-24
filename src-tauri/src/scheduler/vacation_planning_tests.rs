@@ -5,7 +5,7 @@
 use super::balance_fixtures::*;
 use super::distribution::DistributionReport;
 use super::holidays::{FederalState, Holiday, HolidayOptions};
-use super::model::{PlannerConfig, Source};
+use super::model::Source;
 use super::position_balance::Scoring;
 use super::position_generator::*;
 use super::position_validate::*;
@@ -19,7 +19,7 @@ use chrono::NaiveDate;
 use rusqlite::{params, Connection};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-fn dd(year: i32, month: u32, day: u32) -> NaiveDate {
+pub(super) fn dd(year: i32, month: u32, day: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(year, month, day).unwrap()
 }
 
@@ -62,7 +62,7 @@ fn search(seed: u64) -> PositionSearchConfig {
 // Temporäre Datenbank
 // ---------------------------------------------------------------------------
 
-fn database(name: &str) -> Connection {
+pub(super) fn database(name: &str) -> Connection {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -97,7 +97,7 @@ fn database(name: &str) -> Connection {
     connection
 }
 
-fn entry(
+pub(super) fn entry(
     employee: &str,
     start: NaiveDate,
     end: NaiveDate,
@@ -113,7 +113,7 @@ fn entry(
     }
 }
 
-fn set_nrw(connection: &Connection) {
+pub(super) fn set_nrw(connection: &Connection) {
     vr::set_holiday_settings(connection, Some("NW"), HolidayOptions::default()).unwrap();
 }
 
@@ -784,36 +784,6 @@ fn existing_production_vacation_is_never_credited_twice() {
         stats.target.monthly_target_h, 176.0,
         "176-h-Ziel unverändert"
     );
-}
-
-#[test]
-fn transitional_model_ignores_the_vacation_tables() {
-    let mut c = database("model3");
-    vr::set_work_week(&c, "e03", Some(WorkWeek::MONDAY_TO_FRIDAY.0)).unwrap();
-    vr::create_entry(
-        &c,
-        entry(
-            "e03",
-            dd(2026, 12, 7),
-            dd(2026, 12, 11),
-            VacationStatus::Approved,
-        ),
-    )
-    .unwrap();
-    let before: i64 = c
-        .query_row("SELECT COUNT(*) FROM shifts", [], |r| r.get(0))
-        .unwrap();
-    let input = load_planning_input(&c, 2026, 12, PlannerConfig::default()).unwrap();
-    assert!(
-        input.fixed.iter().all(|e| e.employee_id != "e03"),
-        "Modell 3 unverändert"
-    );
-    let detail = generate_draft(&mut c, 2026, 12, 1, &mut |_| {}).unwrap();
-    assert!(detail.report.quality.is_none() && detail.report.distribution.is_none());
-    let after: i64 = c
-        .query_row("SELECT COUNT(*) FROM shifts", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(before, after, "Dienste unverändert");
 }
 
 // ---------------------------------------------------------------------------

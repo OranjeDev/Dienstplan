@@ -86,6 +86,8 @@ mod tests;
 #[cfg(test)]
 mod transitional_tests;
 #[cfg(test)]
+mod vacation_hardening_tests;
+#[cfg(test)]
 mod vacation_planning_tests;
 
 /// Version der Planungslogik; wird in Entwürfen gespeichert.

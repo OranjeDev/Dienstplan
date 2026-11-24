@@ -271,3 +271,34 @@
   border: 1px solid var(--vac-border);
   border-radius: 8px;
 }
+
+.vac-setup {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.vac-setup li {
+  margin: 6px 0;
+  padding: 6px 10px;
+  border-left: 4px solid var(--vac-border);
+  border-radius: 6px;
+}
+
+.vac-setup-missing {
+  border-left-color: var(--vac-warn-border) !important;
+  background: var(--vac-warn-bg);
+}
+
+.vac-setup-ok {
+  border-left-color: var(--vac-approved-fg) !important;
+  background: var(--vac-approved-bg);
+  color: var(--vac-approved-fg);
+}
+
+.vac-setup-names {
+  margin-top: 2px;
+  color: var(--vac-muted);
+  font-size: 12px;
+}

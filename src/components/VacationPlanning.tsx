@@ -20,6 +20,7 @@ import {
   formatDays,
   isWorkday,
   parseDays,
+  setupSummary,
   summarizeDays,
   toggleWorkday,
 } from "../lib/vacationView"
@@ -71,8 +72,7 @@ function VacationPlanning({ onBack }: Props) {
     [overview, selectedId],
   )
 
-  const stateMissing = overview != null && overview.settings.state == null
-  const missingWorkWeek = overview?.employees.filter((employee) => employee.active && !employee.workWeekSet) ?? []
+  const setup = useMemo(() => (overview ? setupSummary(overview) : null), [overview])
 
   function openNew(employee: EmployeeVacation) {
     const today = toIsoDate(new Date())
@@ -100,6 +100,7 @@ function VacationPlanning({ onBack }: Props) {
     )
   }
 
+  if (!setup) return null
   const options = overview.settings.options
   const setState = (state: string | null, next: HolidayOptions) => run(() => setHolidaySettings(year, state, next))
 
@@ -136,20 +137,45 @@ function VacationPlanning({ onBack }: Props) {
         </p>
       )}
 
-      {stateMissing && (
-        <p className="vac-warning" role="status">
-          Es ist noch kein Bundesland festgelegt. Solange das fehlt, gibt es keine gesetzlichen Feiertage: Feiertage
-          werden nicht geschätzt, und Urlaubstage auf Feiertagen würden fälschlich mitgezählt. Bitte unten das
-          Bundesland des Betriebs wählen.
+      <section className="vac-card" aria-label="Einrichtung">
+        <h2>Einrichtung</h2>
+        <p>
+          <strong>
+            {setup.complete} von {setup.active}
+          </strong>{" "}
+          aktiven Mitarbeitern sind vollständig eingerichtet. Es werden keine Werte geraten oder automatisch ergänzt.
         </p>
-      )}
-      {missingWorkWeek.length > 0 && (
-        <p className="vac-warning" role="status">
-          Für {missingWorkWeek.length} aktive Mitarbeiter ist die vertragliche Arbeitswoche nicht festgelegt (
-          {missingWorkWeek.map((employee) => employee.name).join(", ")}). Ohne diese Angabe wird kein Urlaub berechnet –
-          es gibt bewusst keinen Standardwert.
-        </p>
-      )}
+        <ul className="vac-setup">
+          <li className={setup.regionMissing ? "vac-setup-missing" : "vac-setup-ok"}>
+            <strong>
+              {setup.regionMissing
+                ? "Feiertagsregion fehlt"
+                : "Feiertagsregion: " + (overview.settings.stateName ?? overview.settings.state)}
+            </strong>
+            {setup.regionMissing && (
+              <span>
+                {" "}
+                – Ohne Bundesland gibt es keine gesetzlichen Feiertage; Urlaubstage auf Feiertagen würden fälschlich
+                mitgezählt. Bitte unten das Bundesland des Betriebs wählen.
+              </span>
+            )}
+          </li>
+          {setup.groups.map((group) => (
+            <li key={group.key} className="vac-setup-missing">
+              <strong>
+                {group.title} ({group.names.length})
+              </strong>{" "}
+              – {group.explanation}
+              <div className="vac-setup-names">{group.names.join(", ")}</div>
+            </li>
+          ))}
+          {!setup.regionMissing && setup.groups.length === 0 && (
+            <li className="vac-setup-ok">
+              <strong>Vollständig eingerichtet</strong>
+            </li>
+          )}
+        </ul>
+      </section>
 
       {overview.issues.length > 0 && (
         <section className="vac-card vac-issues" aria-label="Konsistenzprüfung">
@@ -369,6 +395,7 @@ function VacationPlanning({ onBack }: Props) {
             const ok = await run(() => (draft.isNew ? createVacationEntry(year, input) : updateVacationEntry(year, input)))
             if (ok) setDraft(null)
           }}
+          error={error}
           busy={busy}
         />
       )}
@@ -481,10 +508,11 @@ type DialogProps = {
   onChange: (draft: Draft) => void
   onClose: () => void
   onSave: () => void
+  error: string | null
   busy: boolean
 }
 
-function EntryDialog({ draft, employeeName, onChange, onClose, onSave, busy }: DialogProps) {
+function EntryDialog({ draft, employeeName, onChange, onClose, onSave, error, busy }: DialogProps) {
   const [preview, setPreview] = useState<VacationPreview | null>(null)
   const [previewError, setPreviewError] = useState<string | null>(null)
 
@@ -510,7 +538,8 @@ function EntryDialog({ draft, employeeName, onChange, onClose, onSave, busy }: D
   }, [draft.employeeId, draft.start, draft.end, draft.id, draft.isNew])
 
   const summary = preview ? summarizeDays(preview.calculation.days) : null
-  const blocked = previewError != null || (preview?.overlaps.length ?? 0) > 0
+  const approvalBlocked = draft.status === "approved" && (preview?.conflicts.length ?? 0) > 0
+  const blocked = previewError != null || (preview?.overlaps.length ?? 0) > 0 || approvalBlocked
 
   return (
     <div className="vac-backdrop" role="presentation">
@@ -561,7 +590,10 @@ function EntryDialog({ draft, employeeName, onChange, onClose, onSave, busy }: D
             )}
             {preview.conflicts.length > 0 && (
               <div className="vac-warning">
-                Bereits eingetragene Dienste/Abwesenheiten im Zeitraum (Genehmigung ist so nicht möglich):
+                Bereits eingetragene Dienste/Abwesenheiten im Zeitraum –{" "}
+                {draft.status === "approved"
+                  ? "so kann der Urlaub nicht genehmigt werden. Bitte diese Einträge zuerst im Dienstplan ändern oder löschen (es wird nichts automatisch gelöscht) oder den Urlaub nur vormerken:"
+                  : "als „vorgemerkt“ möglich; genehmigt werden kann der Urlaub erst ohne diese Einträge:"}
                 <ul>{preview.conflicts.map((conflict) => <li key={conflict}>{conflict}</li>)}</ul>
               </div>
             )}
@@ -575,6 +607,11 @@ function EntryDialog({ draft, employeeName, onChange, onClose, onSave, busy }: D
           </div>
         )}
 
+        {error && (
+          <p className="vac-error" role="alert">
+            {error}
+          </p>
+        )}
         <div className="vac-row vac-actions">
           <button className="secondary-button" onClick={onClose}>
             Abbrechen

@@ -89,6 +89,8 @@ export type EmployeeVacation = {
   workWeekSet: boolean
   balance: VacationBalance
   entries: EntryView[]
+  /** Fehlende Stammdaten aktiver Mitarbeiter: workWeek | entitlement | carryOver */
+  missing?: string[]
 }
 
 export type VacationIssue = {

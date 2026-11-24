@@ -312,6 +312,45 @@ pub fn load_wishes(connection: &Connection, context: &MonthContext) -> Result<Ve
     Ok(wishes)
 }
 
+/// Genehmigter Urlaub als feste Abwesenheit auch im Übergangsmodell (Modell 3):
+/// gleiche Regeln wie in Modell 2 – bestehende Produktiveinträge haben Vorrang
+/// (kein Dienst wird überschrieben, keine Doppelgutschrift), ein „Frei“ weicht.
+/// Gezählte Tage geben 8 h Gutschrift, die übrigen Tage der Spanne nicht.
+fn add_approved_vacation_transitional(
+    connection: &Connection,
+    context: &MonthContext,
+    fixed: &mut Vec<FixedEntry>,
+) -> Result<(), String> {
+    let days = super::vacation_repository::approved_days(
+        connection,
+        context.window_start,
+        context.window_end,
+    )?;
+    for day in days {
+        let existing = fixed
+            .iter()
+            .position(|entry| entry.employee_id == day.employee_id && entry.date == day.date);
+        match existing {
+            Some(index) if matches!(fixed[index].kind, EntryKind::Free) => {
+                fixed.remove(index);
+            }
+            Some(_) => continue,
+            None => {}
+        }
+        fixed.push(FixedEntry {
+            employee_id: day.employee_id,
+            date: day.date,
+            kind: if day.counted {
+                EntryKind::Vacation
+            } else {
+                EntryKind::VacationUncredited
+            },
+            auto_from_wish: false,
+        });
+    }
+    Ok(())
+}
+
 pub fn load_planning_input(
     connection: &Connection,
     year: i32,
@@ -319,11 +358,13 @@ pub fn load_planning_input(
     config: PlannerConfig,
 ) -> Result<PlanningInput, String> {
     let context = MonthContext::new(year, month)?;
+    let mut fixed = load_fixed_entries(connection, &context)?;
+    add_approved_vacation_transitional(connection, &context, &mut fixed)?;
     Ok(PlanningInput {
         year,
         month,
         employees: load_employees(connection)?,
-        fixed: load_fixed_entries(connection, &context)?,
+        fixed,
         wishes: load_wishes(connection, &context)?,
         config,
     })
@@ -377,6 +418,20 @@ pub fn fingerprint(connection: &Connection, context: &MonthContext) -> Result<St
         hasher.update(kind.as_bytes());
         hasher.update(value.as_bytes());
         hasher.update([0x1e]);
+    }
+    // Genehmigter Urlaub im Ladefenster: Änderungen lassen Entwürfe veralten.
+    // Ohne Urlaub bleibt der Fingerprint unverändert (ältere Entwürfe).
+    let vacation = super::vacation_repository::approved_days(
+        connection,
+        context.window_start,
+        context.window_end,
+    )?;
+    if !vacation.is_empty() {
+        hasher.update(b"V");
+        for day in vacation {
+            hasher.update(format!("{}|{}|{}", day.employee_id, day.date, day.counted).as_bytes());
+            hasher.update([0x1e]);
+        }
     }
     Ok(hasher
         .finalize()
@@ -667,7 +722,7 @@ fn draft_employees(input: &PlanningInput) -> Vec<DraftEmployee> {
 }
 
 fn fixed_cells(connection: &Connection, context: &MonthContext) -> Result<Vec<FixedCell>, String> {
-    Ok(load_shift_rows(connection, context)?
+    let mut cells: Vec<FixedCell> = load_shift_rows(connection, context)?
         .into_iter()
         .filter_map(|(employee_id, date, label, note)| {
             let date = parse_date(&date)?;
@@ -678,7 +733,28 @@ fn fixed_cells(connection: &Connection, context: &MonthContext) -> Result<Vec<Fi
                 label,
             })
         })
-        .collect())
+        .collect();
+    // Genehmigter Urlaub erscheint im Entwurf als feste Abwesenheit (gleiche
+    // Vorrangregel wie bei der Planung: Produktiveinträge gehen vor, „Frei“ weicht).
+    for day in super::vacation_repository::approved_days(connection, context.first, context.last)? {
+        match cells
+            .iter()
+            .position(|cell| cell.employee_id == day.employee_id && cell.date == day.date)
+        {
+            Some(index) if cells[index].label == "Frei" => {
+                cells.remove(index);
+            }
+            Some(_) => continue,
+            None => {}
+        }
+        cells.push(FixedCell {
+            employee_id: day.employee_id,
+            date: day.date,
+            label: "Urlaub".to_string(),
+            auto_from_wish: false,
+        });
+    }
+    Ok(cells)
 }
 
 fn build_report(
@@ -899,7 +975,8 @@ pub fn update_draft_assignment(
                 employee.display_name
             ));
         }
-        let fixed = load_fixed_entries(connection, &context)?;
+        let mut fixed = load_fixed_entries(connection, &context)?;
+        add_approved_vacation_transitional(connection, &context, &mut fixed)?;
         if let Some(entry) = fixed
             .iter()
             .find(|entry| entry.employee_id == employee_id && entry.date == date)
@@ -907,7 +984,7 @@ pub fn update_draft_assignment(
             let label = match &entry.kind {
                 EntryKind::Work(kind) => kind.label().to_string(),
                 EntryKind::Free => "Frei".into(),
-                EntryKind::Vacation => "Urlaub".into(),
+                EntryKind::Vacation | EntryKind::VacationUncredited => "Urlaub".into(),
                 EntryKind::Sick => "Krank".into(),
                 EntryKind::Unknown(label) => label.clone(),
             };
@@ -1570,6 +1647,17 @@ pub fn fingerprint_for_model(
         hasher.update(kind.as_bytes());
         hasher.update(value.as_bytes());
         hasher.update([0x1e]);
+    }
+    // Feiertage beeinflussen die Fairness (nur Modell 2); Änderungen der
+    // Feiertagsregion lassen Entwürfe veralten. Ohne Feiertage unverändert.
+    let holidays = super::vacation_repository::load_calendar(connection)?
+        .between(context.window_start, context.window_end);
+    if !holidays.is_empty() {
+        hasher.update(b"H");
+        for holiday in holidays {
+            hasher.update(format!("{}|{}", holiday.date, holiday.key).as_bytes());
+            hasher.update([0x1e]);
+        }
     }
     Ok(hasher
         .finalize()
