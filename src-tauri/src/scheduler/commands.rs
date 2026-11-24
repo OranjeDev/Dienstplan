@@ -209,3 +209,14 @@ pub async fn delete_schedule_draft_command(app: AppHandle, draft_id: String) -> 
     })
     .await
 }
+
+/// Monatsansicht des produktiven Dienstplans (Positionen, Abwesenheiten,
+/// Besetzung, Soll/Ist) in einem Aufruf.
+#[tauri::command]
+pub async fn get_month_schedule_command(
+    app: AppHandle,
+    year: i32,
+    month: u32,
+) -> Result<super::schedule_view::MonthView, String> {
+    blocking(move || repository::load_month_view(&open_connection(&app)?, year, month)).await
+}

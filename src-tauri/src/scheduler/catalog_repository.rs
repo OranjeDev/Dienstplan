@@ -748,3 +748,34 @@ pub fn permission_matrix(connection: &Connection) -> Result<PermissionMatrix, St
         summaries,
     })
 }
+
+// ---------------------------------------------------------------------------
+// Positionsdienste im produktiven Dienstplan (Phase 6, Schritt 7)
+// ---------------------------------------------------------------------------
+
+/// Prüft, ob eine Position an einem Tag neu eingetragen werden darf (Position
+/// und Schicht aktiv, Tag innerhalb der Arbeitstage), und liefert Position
+/// und Schicht für die historischen Angaben.
+pub fn resolve_position_for_date(
+    connection: &Connection,
+    position_id: &str,
+    date: chrono::NaiveDate,
+) -> Result<(Position, ShiftDefinition), String> {
+    let position = find_position(connection, position_id)?;
+    let shift = find_shift(connection, &position.shift_id)?;
+    if !position.active || !shift.active {
+        return Err(format!(
+            "Die Position „{}“ ist inaktiv und kann nicht neu eingetragen werden.",
+            position.code
+        ));
+    }
+    if !shift.workdays.applies_to(date) {
+        return Err(format!(
+            "Die Position „{}“ findet an diesem Tag nicht statt (Schicht „{}“: {}).",
+            position.code,
+            shift.name,
+            shift.workdays.label()
+        ));
+    }
+    Ok((position, shift))
+}

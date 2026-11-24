@@ -303,6 +303,10 @@ pub struct Shift {
     pub date: String,
     pub shift_type: String,
     pub note: String,
+    /// Position eines Arbeitsdienstes (Phase 6). Ist sie gesetzt, werden
+    /// Kürzel und historische Zeiten aus dem Katalog übernommen.
+    #[serde(default)]
+    pub position_id: Option<String>,
 }
 
 #[tauri::command]
@@ -560,7 +564,7 @@ pub fn get_shifts(app: &AppHandle) -> Result<Vec<Shift>, String> {
     let mut statement = connection
         .prepare(
             r#"
-            SELECT id, employee_id, shift_date, shift_type, note
+            SELECT id, employee_id, shift_date, shift_type, note, position_id
             FROM shifts
             ORDER BY shift_date, employee_id
             "#,
@@ -575,6 +579,7 @@ pub fn get_shifts(app: &AppHandle) -> Result<Vec<Shift>, String> {
                 date: row.get(2)?,
                 shift_type: row.get(3)?,
                 note: row.get(4)?,
+                position_id: row.get(5)?,
             })
         })
         .map_err(|error| format!("Dienste konnten nicht geladen werden: {error}"))?;
@@ -590,31 +595,76 @@ pub fn get_shifts_command(app: AppHandle) -> Result<Vec<Shift>, String> {
 
 #[tauri::command]
 pub fn create_shift_command(app: AppHandle, shift: Shift) -> Result<Shift, String> {
-    let connection = open_connection(&app)?;
+    insert_shift(&open_connection(&app)?, shift)
+}
 
+#[tauri::command]
+pub fn update_shift_command(app: AppHandle, shift: Shift) -> Result<Shift, String> {
+    save_shift(&open_connection(&app)?, shift)
+}
+
+/// Historische Positionswerte eines Dienstes: (Beginn, Dauer, Nachtregeln).
+type PositionSnapshot = (Option<i64>, Option<i64>, Option<bool>);
+
+/// Löst die Position eines Dienstes auf: Kürzel als Diensttyp und
+/// historische Zeiten (E10). Ohne Position bleiben die Positionsfelder leer.
+fn shift_position_values(
+    connection: &Connection,
+    shift: &mut Shift,
+) -> Result<PositionSnapshot, String> {
+    let Some(position_id) = shift.position_id.clone().filter(|id| !id.is_empty()) else {
+        shift.position_id = None;
+        return Ok((None, None, None));
+    };
+    let date = chrono::NaiveDate::parse_from_str(&shift.date, "%Y-%m-%d")
+        .map_err(|_| format!("Ungültiges Datum: {}", shift.date))?;
+    let (position, definition) = crate::scheduler::catalog_repository::resolve_position_for_date(
+        connection,
+        &position_id,
+        date,
+    )?;
+    shift.shift_type = position.code.clone();
+    shift.position_id = Some(position.id.clone());
+    Ok((
+        Some(definition.start_min),
+        Some(definition.duration_min()),
+        Some(definition.night_rules),
+    ))
+}
+
+/// Legt einen produktiven Dienst an (optional mit Position).
+pub(crate) fn insert_shift(connection: &Connection, mut shift: Shift) -> Result<Shift, String> {
+    let (start, duration, night) = shift_position_values(connection, &mut shift)?;
+    let code = shift.position_id.as_ref().map(|_| shift.shift_type.clone());
     connection
         .execute(
             r#"
-            INSERT INTO shifts (id, employee_id, shift_date, shift_type, note)
-            VALUES (?1, ?2, ?3, ?4, ?5)
+            INSERT INTO shifts (id, employee_id, shift_date, shift_type, note, position_id,
+                snapshot_code, snapshot_start_min, snapshot_duration_min, snapshot_night_rules)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
             "#,
             params![
                 shift.id,
                 shift.employee_id,
                 shift.date,
                 shift.shift_type,
-                shift.note
+                shift.note,
+                shift.position_id,
+                code,
+                start,
+                duration,
+                night
             ],
         )
         .map_err(|error| format!("Dienst konnte nicht angelegt werden: {error}"))?;
-
     Ok(shift)
 }
 
-#[tauri::command]
-pub fn update_shift_command(app: AppHandle, shift: Shift) -> Result<Shift, String> {
-    let connection = open_connection(&app)?;
-
+/// Ändert einen produktiven Dienst (optional mit Position). Wird ein
+/// Positionsdienst zu Frei/Urlaub/Krank, entfallen Position und Zeiten.
+pub(crate) fn save_shift(connection: &Connection, mut shift: Shift) -> Result<Shift, String> {
+    let (start, duration, night) = shift_position_values(connection, &mut shift)?;
+    let code = shift.position_id.as_ref().map(|_| shift.shift_type.clone());
     let affected = connection
         .execute(
             r#"
@@ -623,6 +673,11 @@ pub fn update_shift_command(app: AppHandle, shift: Shift) -> Result<Shift, Strin
                 shift_date = ?2,
                 shift_type = ?3,
                 note = ?4,
+                position_id = ?6,
+                snapshot_code = ?7,
+                snapshot_start_min = ?8,
+                snapshot_duration_min = ?9,
+                snapshot_night_rules = ?10,
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = ?5
             "#,
@@ -631,7 +686,12 @@ pub fn update_shift_command(app: AppHandle, shift: Shift) -> Result<Shift, Strin
                 shift.date,
                 shift.shift_type,
                 shift.note,
-                shift.id
+                shift.id,
+                shift.position_id,
+                code,
+                start,
+                duration,
+                night
             ],
         )
         .map_err(|error| format!("Dienst konnte nicht gespeichert werden: {error}"))?;

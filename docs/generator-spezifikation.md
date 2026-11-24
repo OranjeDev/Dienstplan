@@ -482,7 +482,7 @@ Tagesbedarf: Mo–Fr 9, Sa/So 8. Planungseinheit: Kalendertag × Position.
 | 4 | Mitarbeiterberechtigungen und Berechtigungsmatrix | erledigt |
 | 5 | Positionsbasierte unabhängige Validierung | erledigt |
 | 6 | Positionsbasierter Generator | erledigt |
-| 7 | Dienstplan- und Generatoroberfläche inkl. Palme | offen |
+| 7 | Positionsbasierte Dienstplanansicht (Monatsansicht) | erledigt |
 | 8 | Gesamttests, Produktionsbuild, Starttest, Abnahme | offen |
 
 ### Datenmodell (Schritt 1)
@@ -733,8 +733,8 @@ gesperrt.
 ## 17. Verbindliche Designvorgabe für den positionsbasierten Dienstplan (Schritt 7)
 
 Visuelle Referenz ist die vom Auftraggeber bereitgestellte Kalenderansicht.
-Diese Vorgabe wird in Schritt 7 umgesetzt; bis dahin bleibt die normale
-Dienstplanansicht unverändert.
+Diese Vorgabe ist mit Schritt 7 umgesetzt (siehe Abschnitt „Umsetzung“ am
+Ende dieses Kapitels).
 
 ### Kalenderkopf
 
@@ -769,3 +769,30 @@ Dienstplanansicht unverändert.
 - Die beiden unteren Zeilen der Referenz mit den Bezeichnungen **„aufgeteilt“**
   und **„Zählung“** werden vollständig ignoriert. Sie werden nicht implementiert
   und gehören nicht zum zukünftigen Dienstplan.
+
+### Umsetzung (Schritt 7)
+
+- **Backend:** Modul `scheduler/schedule_view.rs` liefert mit **einem** Aufruf
+  (`get_month_schedule_command(year, month)`) alle Daten eines Monats:
+  Kalendertage mit Wochentagsart, Zellen je Mitarbeiter und Tag (Position,
+  Altdienst, Frei/Urlaub/Krank), Wunschfrei-Markierungen, Besetzung je
+  Position und Tag, Tagessummen, Soll/Ist je Mitarbeiter und Wochenstunden.
+  Besetzung und Soll/Ist stammen unverändert aus der positionsbasierten
+  Validierung (`validate_positions` ohne Entwurf) – keine zweite Berechnung.
+- **Farben:** Positionsfarbe → Schichtfarbe → neutraler Fallback (ungültige
+  Farbwerte werden ignoriert). Kopfzeilen- und Zellfarben sind zentrale
+  CSS-Tokens (`--sched-*` in `components/schedule/MonthSchedule.css`) mit
+  Varianten für dunkles Farbschema.
+- **Altdienste** ohne Position erscheinen neutral (gestrichelt, kursiv) und
+  zählen nicht zur Besetzung, wohl aber zu den Stunden.
+- **Inaktive Positionen/Schichten** erzeugen keinen Bedarf; bestehende Dienste
+  darauf bleiben sichtbar und werden in der Übersicht als „inaktiv – zählt
+  nicht“ gekennzeichnet, ohne in die Tagessumme einzugehen.
+- **Zelldialog:** Positionen gruppiert nach aktiver Schicht; Positionen an
+  Nicht-Arbeitstagen oder inaktive Positionen sind gesperrt, fehlende
+  Berechtigungen werden markiert. Dazu Frei, Urlaub, Krank und „Eintrag
+  entfernen“. Beim Speichern setzt das Backend Kürzel und historische Zeiten
+  aus dem Katalog (`insert_shift`/`save_shift`); ein Wechsel zu einer
+  Abwesenheit löscht Position und Zeiten.
+- **Navigation:** Vor/Zurück und „Aktueller Monat“; Monatslängen, Schaltjahre
+  und Jahreswechsel über `MonthContext`.

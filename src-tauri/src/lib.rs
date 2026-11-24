@@ -43,6 +43,7 @@ pub fn run() {
             scheduler::commands::discard_schedule_draft_command,
             scheduler::commands::delete_schedule_draft_command,
             scheduler::commands::update_position_draft_command,
+            scheduler::commands::get_month_schedule_command,
             scheduler::catalog_commands::get_catalog_overview_command,
             scheduler::catalog_commands::create_shift_definition_command,
             scheduler::catalog_commands::update_shift_definition_command,

@@ -1813,3 +1813,16 @@ pub fn apply_position_draft_changes(
         .map_err(|error| format!("Änderung konnte nicht gespeichert werden: {error}"))?;
     get_draft(connection, draft_id)
 }
+
+// ---------------------------------------------------------------------------
+// Positionsbasierte Monatsansicht (Phase 6, Schritt 7)
+// ---------------------------------------------------------------------------
+
+/// Lädt alle Daten der Monatsansicht in einem Durchgang.
+pub fn load_month_view(
+    connection: &Connection,
+    year: i32,
+    month: u32,
+) -> Result<super::schedule_view::MonthView, String> {
+    super::schedule_view::month_view(&load_position_planning_input(connection, year, month)?)
+}

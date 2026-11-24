@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import "./App.css"
 import EmployeeManagement, {
@@ -10,15 +10,18 @@ import FreeRequests, {
 import ScheduleGenerator from "./components/ScheduleGenerator"
 import ShiftPositionManagement from "./components/ShiftPositionManagement"
 import PermissionMatrixView from "./components/PermissionMatrixView"
-import {
-  SHIFT_COLORS,
-  SHIFT_DEMAND,
-  SHIFT_HOURS,
-  SHIFT_TYPES,
-  WORK_SHIFTS,
-  dailyDemandOn,
-  demandOn,
-} from "./constants/shifts"
+import MonthMatrix, { type MatrixEmployee } from "./components/schedule/MonthMatrix"
+import CoverageSummary from "./components/schedule/CoverageSummary"
+import HoursSummary, { WeeklyHoursBar } from "./components/schedule/HoursSummary"
+import ScheduleLegend from "./components/schedule/ScheduleLegend"
+import ShiftCellDialog from "./components/schedule/ShiftCellDialog"
+import { cellKey, indexMonthView, toIsoDate } from "./components/schedule/scheduleHelpers"
+import "./components/schedule/MonthSchedule.css"
+import { getMonthSchedule } from "./api/schedule"
+import { getCatalogOverview } from "./api/catalog"
+import { getPermissionMatrix } from "./api/permissions"
+import type { MonthView } from "./types/schedule"
+import type { CatalogOverview, PermissionMatrix } from "./types/catalog"
 
 type Shift = {
   id: string
@@ -26,9 +29,9 @@ type Shift = {
   date: string
   shiftType: string
   note: string
+  /** Position eines Arbeitsdienstes; Kürzel und Zeiten setzt das Backend. */
+  positionId?: string | null
 }
-
-const WORKTIME_WARNING_RATIO = 0.9
 
 type View = "schedule" | "employees" | "requests" | "generator" | "catalog" | "permissions"
 
@@ -41,6 +44,12 @@ function App() {
   const [selectedShift, setSelectedShift] = useState<{ employeeId: string; date: string } | null>(null)
   const [databaseLoading, setDatabaseLoading] = useState(true)
   const [databaseError, setDatabaseError] = useState("")
+  const [monthView, setMonthView] = useState<MonthView | null>(null)
+  const [monthError, setMonthError] = useState("")
+  const [catalog, setCatalog] = useState<CatalogOverview | null>(null)
+  const [matrix, setMatrix] = useState<PermissionMatrix | null>(null)
+  const [cellBusy, setCellBusy] = useState(false)
+  const [cellError, setCellError] = useState("")
 
   // Eigene Funktion, damit TypeScript den Vergleich nicht durch die frühen
   // Returns weiter unten auf "schedule" einengt.
@@ -162,24 +171,8 @@ function App() {
     month: "long",
     year: "numeric",
   })
-
-  const days = useMemo(() => {
-    const year = currentDate.getFullYear()
-    const month = currentDate.getMonth()
-    const count = new Date(year, month + 1, 0).getDate()
-
-    return Array.from({ length: count }, (_, index) => {
-      const date = new Date(year, month, index + 1)
-
-      return {
-        day: index + 1,
-        weekday: date.toLocaleDateString("de-DE", {
-          weekday: "short",
-        }),
-        weekend: date.getDay() === 0 || date.getDay() === 6,
-      }
-    })
-  }, [currentDate])
+  const viewYear = currentDate.getFullYear()
+  const viewMonth = currentDate.getMonth() + 1
 
   const changeMonth = (offset: number) => {
     setCurrentDate(
@@ -192,12 +185,65 @@ function App() {
     )
   }
 
-  const formatDate = (day: number) => {
-    const year = currentDate.getFullYear()
-    const month = String(currentDate.getMonth() + 1).padStart(2, "0")
-    const date = String(day).padStart(2, "0")
-    return `${year}-${month}-${date}`
-  }
+  const goToCurrentMonth = () => setCurrentDate(new Date())
+
+  // Monatsansicht: ein Backend-Aufruf je Monat bzw. nach jeder Änderung an
+  // Diensten, Wünschen oder Mitarbeitern.
+  useEffect(() => {
+    if (view !== "schedule" || databaseLoading) return
+    let cancelled = false
+    getMonthSchedule(viewYear, viewMonth)
+      .then((loaded) => {
+        if (cancelled) return
+        setMonthView(loaded)
+        setMonthError("")
+      })
+      .catch((error) => {
+        if (cancelled) return
+        console.error("Monatsansicht konnte nicht geladen werden:", error)
+        setMonthError(String(error))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [view, databaseLoading, viewYear, viewMonth, shifts, freeRequests, employees])
+
+  // Katalog und Berechtigungen für den Zelldialog (Positionsauswahl).
+  useEffect(() => {
+    if (view !== "schedule") return
+    let cancelled = false
+    Promise.all([getCatalogOverview(), getPermissionMatrix()])
+      .then(([loadedCatalog, loadedMatrix]) => {
+        if (cancelled) return
+        setCatalog(loadedCatalog)
+        setMatrix(loadedMatrix)
+      })
+      .catch((error) => console.error("Katalog konnte nicht geladen werden:", error))
+    return () => {
+      cancelled = true
+    }
+  }, [view])
+
+  /** Zeilen: aktive Mitarbeiter sowie inaktive mit Einträgen im Monat. */
+  const matrixEmployees = useMemo<MatrixEmployee[]>(() => {
+    const withEntries = new Set(monthView?.cells.map((cell) => cell.employeeId))
+    return employees
+      .filter((employee) => employee.active || withEntries.has(employee.id))
+      .map((employee) => ({
+        id: employee.id,
+        name: `${employee.firstName} ${employee.lastName}`.trim(),
+        initials: `${employee.firstName.charAt(0)}${employee.lastName.charAt(0)}`,
+        inactive: !employee.active,
+      }))
+  }, [employees, monthView])
+
+  const monthIndex = useMemo(() => (monthView ? indexMonthView(monthView) : null), [monthView])
+
+  const today = toIsoDate(new Date())
+  const referenceDate =
+    monthView && today.startsWith(`${viewYear}-${String(viewMonth).padStart(2, "0")}`)
+      ? today
+      : `${viewYear}-${String(viewMonth).padStart(2, "0")}-01`
 
   const getShift = (employeeId: string, date: string) =>
     shifts.find((shift) => shift.employeeId === employeeId && shift.date === date)
@@ -207,96 +253,19 @@ function App() {
       (request) => request.employeeId === employeeId && request.date === date,
     )
 
-  const getFreeRequestConflict = (employeeId: string, date: string) => {
-    const request = getFreeRequest(employeeId, date)
-    const shift = getShift(employeeId, date)
-
-    if (!request || !shift) return false
-
-    return (
-      request.priority === "Wichtig" || request.priority === "Fest"
-    ) && shift.shiftType !== "Frei"
-  }
-
-  const getShiftHours = (shiftType: string) => SHIFT_HOURS[shiftType] ?? 0
-
-  /** Besetzung eines Tages je Arbeitsschicht (alle Mitarbeiter, live aus `shifts`). */
-  const getDayCoverage = (date: string) =>
-    WORK_SHIFTS.map((shiftType) => ({
-      shiftType,
-      assigned: shifts.filter(
-        (shift) => shift.date === date && shift.shiftType === shiftType,
-      ).length,
-      required: demandOn(shiftType, date),
-    }))
-
-  const getWeekStart = (referenceDate: Date) => {
-    const start = new Date(referenceDate)
-    const day = start.getDay()
-    start.setDate(start.getDate() + (day === 0 ? -6 : 1 - day))
-    start.setHours(0, 0, 0, 0)
-    return start
-  }
-
-  const getWeekEnd = (referenceDate: Date) => {
-    const end = getWeekStart(referenceDate)
-    end.setDate(end.getDate() + 6)
-    end.setHours(23, 59, 59, 999)
-    return end
-  }
-
-  const formatWeekRange = (referenceDate: Date) => {
-    const start = getWeekStart(referenceDate)
-    const end = getWeekEnd(referenceDate)
-
-    const format = (date: Date) =>
-      date.toLocaleDateString("de-DE", {
-        day: "2-digit",
-        month: "2-digit",
-      })
-
-    return `${format(start)} – ${format(end)}`
-  }
-
-  const getWeeklyHours = (employeeId: string, referenceDate = currentDate) => {
-    const start = getWeekStart(referenceDate)
-    const end = new Date(start)
-    end.setDate(end.getDate() + 7)
-
-    return shifts
-      .filter((shift) => {
-        if (shift.employeeId !== employeeId) return false
-        const shiftDate = new Date(`${shift.date}T12:00:00`)
-        return shiftDate >= start && shiftDate < end
-      })
-      .reduce((total, shift) => total + getShiftHours(shift.shiftType), 0)
-  }
-
-  const getWorktimeStatus = (employee: Employee) => {
-    const target = Number(employee.weeklyHours) || 0
-    const hours = getWeeklyHours(employee.id)
-
-    if (target <= 0) {
-      return { hours, target, status: "unknown" as const }
-    }
-
-    if (hours > target) {
-      return { hours, target, status: "over" as const }
-    }
-
-    if (hours / target >= WORKTIME_WARNING_RATIO) {
-      return { hours, target, status: "warning" as const }
-    }
-
-    return { hours, target, status: "ok" as const }
-  }
-
-  const openShiftEditor = (employeeId: string, date: string) => {
+  const openShiftEditor = useCallback((employeeId: string, date: string) => {
     setSelectedShift({ employeeId, date })
-    setDatabaseError("")
+    setCellError("")
+  }, [])
+
+  const closeShiftEditor = () => {
+    if (cellBusy) return
+    setSelectedShift(null)
+    setCellError("")
   }
 
-  const saveShift = async (shiftType: string) => {
+  /** Speichert Position oder Abwesenheit; Kürzel und Zeiten setzt das Backend. */
+  const saveShift = async (shiftType: string, positionId: string | null) => {
     if (!selectedShift) return
 
     const existingShift = getShift(selectedShift.employeeId, selectedShift.date)
@@ -306,8 +275,11 @@ function App() {
       date: selectedShift.date,
       shiftType,
       note: existingShift?.note ?? "",
+      positionId,
     }
 
+    setCellBusy(true)
+    setCellError("")
     try {
       if (existingShift) {
         await invoke<Shift>("update_shift_command", { shift })
@@ -319,7 +291,9 @@ function App() {
       setSelectedShift(null)
     } catch (error) {
       console.error("Dienst konnte nicht gespeichert werden:", error)
-      setDatabaseError(String(error))
+      setCellError(String(error))
+    } finally {
+      setCellBusy(false)
     }
   }
 
@@ -332,13 +306,17 @@ function App() {
       return
     }
 
+    setCellBusy(true)
+    setCellError("")
     try {
       await invoke("delete_shift_command", { shiftId: existingShift.id })
       await loadShifts()
       setSelectedShift(null)
     } catch (error) {
       console.error("Dienst konnte nicht gelöscht werden:", error)
-      setDatabaseError(String(error))
+      setCellError(String(error))
+    } finally {
+      setCellBusy(false)
     }
   }
 
@@ -584,7 +562,7 @@ function App() {
           </section>
         ) : (
           <>
-            <div className="month-toolbar">
+            <div className="sched-month-toolbar">
               <button
                 className="month-button"
                 onClick={() => changeMonth(-1)}
@@ -601,6 +579,10 @@ function App() {
                 aria-label="Nächster Monat"
               >
                 →
+              </button>
+
+              <button className="secondary-button" onClick={goToCurrentMonth}>
+                Aktueller Monat
               </button>
             </div>
 
@@ -619,252 +601,34 @@ function App() {
                   Mitarbeiter verwalten
                 </button>
               </section>
+            ) : monthError ? (
+              <section className="empty-schedule">
+                <div className="empty-icon">!</div>
+                <h2>Monatsansicht konnte nicht geladen werden</h2>
+                <p>{monthError}</p>
+              </section>
+            ) : !monthView ||
+              monthView.year !== viewYear ||
+              monthView.month !== viewMonth ? (
+              <section className="empty-schedule">
+                <div className="empty-icon">…</div>
+                <h2>Monat wird geladen</h2>
+              </section>
             ) : (
               <>
-                <section
-                  className="weekly-hours-overview"
-                  style={{
-                    marginBottom: "10px",
-                    padding: "8px 12px",
-                    border: "1px solid #e4ddd2",
-                    borderRadius: "10px",
-                    background: "#fffdf9",
-                  }}
-                >
-                  <div
-                    style={{
-                      marginBottom: "7px",
-                      fontSize: "11px",
-                      fontWeight: 800,
-                      color: "#5f5549",
-                      textTransform: "uppercase",
-                      letterSpacing: "0.04em",
-                    }}
-                  >
-                    Arbeitszeit · Woche {formatWeekRange(currentDate)}
-                  </div>
+                <WeeklyHoursBar
+                  key={`${viewYear}-${viewMonth}`}
+                  view={monthView}
+                  employees={matrixEmployees}
+                  referenceDate={referenceDate}
+                />
 
-                  <div
-                    style={{
-                      display: "flex",
-                      flexWrap: "wrap",
-                      gap: "5px",
-                    }}
-                  >
-                    {employees.map((employee) => {
-                      const status = getWorktimeStatus(employee)
-
-                      const background =
-                        status.status === "over"
-                          ? "#fff0ef"
-                          : status.status === "warning"
-                            ? "#fff7e7"
-                            : status.status === "ok"
-                              ? "#eef8f0"
-                              : "#f7f3ec"
-
-                      const border =
-                        status.status === "over"
-                          ? "#e3aaa5"
-                          : status.status === "warning"
-                            ? "#e8c98e"
-                            : status.status === "ok"
-                              ? "#b9d8bf"
-                              : "#e4ddd2"
-
-                      return (
-                        <div
-                          key={employee.id}
-                          className="weekly-hours-item"
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "7px",
-                            padding: "4px 7px",
-                            border: `1px solid ${border}`,
-                            borderRadius: "7px",
-                            background,
-                            fontSize: "11px",
-                            lineHeight: 1.2,
-                          }}
-                        >
-                          <span style={{ fontWeight: 700 }}>
-                            {employee.firstName} {employee.lastName}
-                          </span>
-
-                          <strong>
-                            {status.target > 0
-                              ? `${status.hours} / ${status.target} h`
-                              : "—"}
-                          </strong>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </section>
-
-                <section className="schedule-card">
-                  <div
-                    className="schedule-grid schedule-header"
-                    style={{
-                      gridTemplateColumns: `155px repeat(${days.length}, minmax(36px, 1fr))`,
-                    }}
-                  >
-                    <div className="employee-header">Mitarbeiter</div>
-
-                    {days.map((day) => (
-                      <div
-                        className={`day-header ${day.weekend ? "weekend" : ""}`}
-                        key={day.day}
-                      >
-                        <span>{day.weekday}</span>
-                        <strong>{day.day}</strong>
-                      </div>
-                    ))}
-                  </div>
-
-                  {employees.map((employee) => (
-                    <div
-                      className="schedule-grid schedule-row"
-                      style={{
-                        gridTemplateColumns: `155px repeat(${days.length}, minmax(36px, 1fr))`,
-                      }}
-                      key={employee.id}
-                    >
-                      <div className="employee-cell">
-                        <span className="employee-avatar">
-                          {employee.firstName.charAt(0)}
-                          {employee.lastName.charAt(0)}
-                        </span>
-
-                        <span className="employee-name">
-                          {employee.firstName} {employee.lastName}
-                        </span>
-                      </div>
-
-                      {days.map((day) => {
-                        const date = formatDate(day.day)
-                        const shift = getShift(employee.id, date)
-                        const request = getFreeRequest(employee.id, date)
-                        const conflict = getFreeRequestConflict(employee.id, date)
-
-                        return (
-                          <button
-                            className={`shift-cell ${day.weekend ? "weekend" : ""}`}
-                            key={day.day}
-                            type="button"
-                            style={{
-                              position: "relative",
-                              background: shift ? SHIFT_COLORS[shift.shiftType] ?? "#e7e4de" : undefined,
-                              boxShadow: conflict ? "inset 0 0 0 2px #c85a50" : undefined,
-                            }}
-                            onClick={() => openShiftEditor(employee.id, date)}
-                            aria-label={`${employee.firstName} ${employee.lastName}, ${day.day}. ${shift?.shiftType ?? "kein Dienst"}${request ? `. Freiwunsch ${request.priority}` : ""}${conflict ? ". Konflikt" : ""}`}
-                            title={
-                              request
-                                ? `${request.priority}: Frei${request.note ? ` – ${request.note}` : ""}${conflict ? " – KONFLIKT: bestehender Dienst" : ""}`
-                                : shift?.shiftType ?? "Dienst auswählen"
-                            }
-                          >
-                            {shift?.shiftType ?? "—"}
-
-                            {request && (
-                              <span
-                                style={{
-                                  position: "absolute",
-                                  right: "3px",
-                                  bottom: "3px",
-                                  minWidth: "14px",
-                                  height: "14px",
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  justifyContent: "center",
-                                  padding: "0 3px",
-                                  borderRadius: "999px",
-                                  background:
-                                    request.priority === "Fest"
-                                      ? "#d96b61"
-                                      : request.priority === "Wichtig"
-                                        ? "#e6a24c"
-                                        : "#eee7dc",
-                                  color: request.priority === "Normal" ? "#705f4b" : "#ffffff",
-                                  fontSize: "9px",
-                                  fontWeight: 800,
-                                  lineHeight: 1,
-                                  pointerEvents: "none",
-                                }}
-                              >
-                                F
-                              </span>
-                            )}
-
-                            {conflict && (
-                              <span
-                                style={{
-                                  position: "absolute",
-                                  top: "2px",
-                                  right: "2px",
-                                  width: "7px",
-                                  height: "7px",
-                                  borderRadius: "50%",
-                                  background: "#c85a50",
-                                  border: "1px solid #ffffff",
-                                  pointerEvents: "none",
-                                }}
-                              />
-                            )}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  ))}
-
-                  <div
-                    className="schedule-grid coverage-row"
-                    style={{
-                      gridTemplateColumns: `155px repeat(${days.length}, minmax(36px, 1fr))`,
-                    }}
-                  >
-                    <div
-                      className="coverage-label"
-                      title={`Tagesbedarf: Früh ${SHIFT_DEMAND["Früh"]} · Tag ${SHIFT_DEMAND["Tag"]} (nur Mo–Fr) · Spät ${SHIFT_DEMAND["Spät"]} · Nacht ${SHIFT_DEMAND["Nacht"]}`}
-                    >
-                      Besetzung
-                      <small>Soll 9 Mo–Fr · 8 Sa/So</small>
-                    </div>
-
-                    {days.map((day) => {
-                      const date = formatDate(day.day)
-                      const coverage = getDayCoverage(date)
-                      const assigned = coverage.reduce(
-                        (sum, item) => sum + Math.min(item.assigned, item.required),
-                        0,
-                      )
-                      const missing = coverage.filter(
-                        (item) => item.assigned < item.required,
-                      )
-                      const over = coverage.some(
-                        (item) => item.assigned > item.required,
-                      )
-                      const detail = coverage
-                        .map(
-                          (item) =>
-                            `${item.shiftType} ${item.assigned}/${item.required}`,
-                        )
-                        .join(" · ")
-
-                      return (
-                        <div
-                          key={day.day}
-                          className={`coverage-cell ${missing.length > 0 ? "missing" : over ? "over" : "ok"}`}
-                          title={`${day.day}. – ${detail}${missing.length > 0 ? ` – offen: ${missing.map((item) => `${item.shiftType} −${item.required - item.assigned}`).join(", ")}` : ""}`}
-                          aria-label={`Besetzung ${day.day}.: ${detail}`}
-                        >
-                          {assigned}/{dailyDemandOn(date)}
-                        </div>
-                      )
-                    })}
-                  </div>
+                <section className="sched-card">
+                  <MonthMatrix
+                    view={monthView}
+                    employees={matrixEmployees}
+                    onCellClick={openShiftEditor}
+                  />
 
                   <button
                     className="add-employee-row"
@@ -875,37 +639,11 @@ function App() {
                   </button>
                 </section>
 
-                <div className="schedule-legend">
-                  <div>
-                    <span className="legend-dot early" />
-                    Früh
-                  </div>
-                  <div>
-                    <span className="legend-dot day" />
-                    Tag
-                  </div>
-                  <div>
-                    <span className="legend-dot late" />
-                    Spät
-                  </div>
-                  <div>
-                    <span className="legend-dot night" />
-                    Nacht
-                  </div>
-                  <div>
-                    <span className="legend-dot free" />
-                    Frei
-                  </div>
-                  <div>
-                    <span className="legend-dot other" />
-                    Sonstiges
-                  </div>
-                  <div style={{ marginLeft: "12px", fontWeight: 700 }}>
-                    F = Freiwunsch
-                  </div>
-                  <div style={{ marginLeft: "12px", fontWeight: 700 }}>
-                    ● = Konflikt
-                  </div>
+                <ScheduleLegend view={monthView} />
+
+                <div className="sched-panels">
+                  <CoverageSummary view={monthView} />
+                  <HoursSummary view={monthView} employees={matrixEmployees} />
                 </div>
               </>
             )}
@@ -914,89 +652,24 @@ function App() {
       </main>
 
       {selectedShift && (
-        <div
-          className="shift-modal-backdrop"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.currentTarget === event.target) setSelectedShift(null)
-          }}
-        >
-          <section className="shift-modal" role="dialog" aria-modal="true" aria-labelledby="shift-dialog-title">
-            <div className="shift-modal-header">
-              <div>
-                <div className="shift-modal-eyebrow">DIENSTPLAN</div>
-                <h2 id="shift-dialog-title">Dienst auswählen</h2>
-              </div>
-              <button className="shift-modal-close" type="button" onClick={() => setSelectedShift(null)} aria-label="Schließen">
-                ×
-              </button>
-            </div>
-
-            <p className="shift-modal-date">{selectedShift.date}</p>
-
-            {(() => {
-              const request = getFreeRequest(selectedShift.employeeId, selectedShift.date)
-              const current = getShift(selectedShift.employeeId, selectedShift.date)
-              const conflict = getFreeRequestConflict(selectedShift.employeeId, selectedShift.date)
-
-              if (!request) return null
-
-              return (
-                <div
-                  style={{
-                    marginBottom: "16px",
-                    padding: "12px 14px",
-                    borderRadius: "12px",
-                    border: `1px solid ${conflict ? "#c85a50" : "#ded5c8"}`,
-                    background: conflict ? "#fff0ee" : "#faf7f2",
-                  }}
-                >
-                  <strong>Freiwunsch</strong>
-                  <div style={{ marginTop: "4px" }}>
-                    <b>{request.priority}</b> · Frei
-                  </div>
-                  {request.note && (
-                    <div style={{ marginTop: "4px" }}>{request.note}</div>
-                  )}
-                  {conflict && (
-                    <div style={{ marginTop: "8px", fontWeight: 700, color: "#b24b42" }}>
-                      ⚠ Konflikt: Für diesen Tag ist bereits „{current?.shiftType}“ eingetragen.
-                    </div>
-                  )}
-                </div>
-              )
-            })()}
-
-            <div className="shift-options">
-              {SHIFT_TYPES.map((shiftType) => {
-                const current = getShift(selectedShift.employeeId, selectedShift.date)
-                const active = current?.shiftType === shiftType
-
-                return (
-                  <button
-                    key={shiftType}
-                    type="button"
-                    className={`shift-option ${active ? "active" : ""}`}
-                    style={{ background: SHIFT_COLORS[shiftType] }}
-                    onClick={() => void saveShift(shiftType)}
-                  >
-                    {shiftType}
-                  </button>
-                )
-              })}
-            </div>
-
-            {getShift(selectedShift.employeeId, selectedShift.date) && (
-              <button className="shift-delete-button" type="button" onClick={() => void deleteShift()}>
-                Dienst entfernen
-              </button>
-            )}
-
-            <button className="shift-cancel-button" type="button" onClick={() => setSelectedShift(null)}>
-              Abbrechen
-            </button>
-          </section>
-        </div>
+        <ShiftCellDialog
+          employeeId={selectedShift.employeeId}
+          employeeName={
+            matrixEmployees.find((employee) => employee.id === selectedShift.employeeId)?.name ??
+            selectedShift.employeeId
+          }
+          date={selectedShift.date}
+          cell={monthIndex?.cells.get(cellKey(selectedShift.employeeId, selectedShift.date))}
+          wish={getFreeRequest(selectedShift.employeeId, selectedShift.date)}
+          catalog={catalog}
+          matrix={matrix}
+          busy={cellBusy}
+          error={cellError}
+          onSelectPosition={(positionId) => void saveShift("", positionId)}
+          onSelectAbsence={(type) => void saveShift(type, null)}
+          onRemove={() => void deleteShift()}
+          onClose={closeShiftEditor}
+        />
       )}
     </div>
   )

@@ -36,6 +36,7 @@ pub mod position_generator;
 pub mod position_validate;
 pub mod repository;
 pub mod rules;
+pub mod schedule_view;
 pub mod scoring;
 pub mod sequence_rules;
 pub mod targets;
@@ -55,6 +56,8 @@ mod position_repository_tests;
 mod position_validate_tests;
 #[cfg(test)]
 mod repository_tests;
+#[cfg(test)]
+mod schedule_view_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
