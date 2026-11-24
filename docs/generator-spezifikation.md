@@ -485,6 +485,7 @@ Tagesbedarf: Mo–Fr 9, Sa/So 8. Planungseinheit: Kalendertag × Position.
 | 7 | Positionsbasierte Dienstplanansicht (Monatsansicht) | erledigt |
 | 8 | Laufzeittest, Berechtigungsschutz bei manuellen Eintragungen, Monatsziel 176 h | erledigt |
 | 9 | Berechtigungsmatrix zeigt neue Schichten, Wunschanzeige, Dashboard-Sortierung | erledigt |
+| P7-1 | Ausgewogene Optimierung der Dienstverteilung (Phase 7, Schritt 1) | erledigt |
 | – | Produktionsbuild und Abnahme | offen |
 
 ### Datenmodell (Schritt 1)
@@ -871,3 +872,110 @@ Wirkung), damit `tauri dev` gegen eine Datenbankkopie getestet werden kann.
   Bereiche (Mitarbeiterverwaltung, Berechtigungsmatrix) behalten ihre Reihenfolge.
 - **Frontend-Tests:** `npm run test:ui` (`node --test tests/ui/`, ohne zusätzliche
   Abhängigkeit) für die reine Logik.
+
+## 20. Phase 7 / Schritt 1 – Ausgewogene Dienstverteilung
+
+### Bisheriges Verfahren (bis Phase 6)
+
+Deterministische Konstruktion (Tag für Tag, knappste Position zuerst, Kandidat
+mit den geringsten Grenzkosten) und Simulated Annealing (Verschieben, Tauschen,
+Blocktausch, Reparatur, Wunschzug). Bewertung mit historisch gewachsenen
+Gewichten (Stundenfairness 1 000 je Dienst², Nacht 60, Wochenende 50,
+Positionen 15 …). Schwächen: Positionen wurden nur über die *eigenen*
+Positionen eines Mitarbeiters ausgeglichen (nicht über den Pool der
+Berechtigten je Position), Samstag und Sonntag nur zusammen, keine
+Verfügbarkeit, Gewichte um den Faktor 16–70 verschieden. Das Verfahren bleibt
+als Profil `Baseline` erhalten; es reproduziert die Ergebnisse vor dem Umbau
+exakt (Test mit Fingerabdrücken).
+
+### Neue Bewertung (Profil `Balanced`, Standard)
+
+Modul `position_balance.rs` (gemeinsam für Generator und Prüfbericht):
+
+- **Fairer Anteil** (RAS-Anteilsmatrix): aus Bedarf, Berechtigungen,
+  Verfügbarkeit, Gutschriften und festen Diensten. Wer nur wenige Positionen
+  darf, bekommt dort mehr, wer viele darf, verteilt sich – ohne dass er
+  benachteiligt wird. Nacht-, Samstags- und Sonntagsanteil folgen aus derselben
+  Matrix; die Bereiche widersprechen sich daher nicht systematisch.
+- **Vier gleichwertige Bereiche** als mittlere quadratische Abweichung in
+  Diensten²: Stunden (Teammittel inkl. Gutschrift und fester Dienste), Nacht,
+  Wochenende (Samstag und Sonntag getrennt, Mittel), Positionen (je Position
+  der Pool der Berechtigten). Gleiche Gewichte, Einheit `unit` = 1 000.
+- **Vergleichsgruppen:** nur Mitarbeiter, die planbar, berechtigt und
+  tatsächlich verfügbar sind. Ohne Berechtigung wird nicht verglichen.
+- **Ergonomie** (weich): Schicht-, Nacht↔Tag-, Positionswechsel,
+  Rückwärtsrotation, einzelne und dritte Nächte, isolierte Dienste und freie
+  Tage, sechster Tag, getrenntes Wochenende; einschließlich des Übergangs vom
+  Vormonat. Gleiche Ereignisse und Gewichte im Generator und im Bericht.
+- **Wünsche:** Die Gewichte für Normal- und Wichtig-Wünsche skalieren mit `unit`
+  (4 bzw. 16 Einheiten). Ohne Skalierung sank die Erfüllung auf den echten
+  Daten von 6/18 auf 0/18 (Nur-Nacht-Mitarbeiter mit hohem fairen Nachtanteil);
+  mit 4 Einheiten werden alle 18 erfüllt und die Fairness bleibt in jedem
+  Bereich besser als zuvor. Fest-Wünsche bleiben hart.
+- **Harte Vorgaben:** offene Positionen kosten 10⁹ (immer vorrangig), alle
+  Berechtigungen, Zeit- und Obergrenzenregeln gelten unverändert.
+- **Suche:** zusätzlich gezielte Fairnesszüge (Dienst vom größten Überlast zum
+  größten Unterlast, je Bereich, nur in der Vergleichsgruppe; Tausch statt
+  Verschiebung, wo die Stunden gleich bleiben). Temperatur relativ zu `unit`.
+  Deterministisch über den Seed; die Konstruktion ist unverändert.
+- **Version:** `POSITION_GENERATOR_VERSION` 2.1.0. Fingerprint und Stale-Logik
+  unverändert (die Bewertung beeinflusst nur die Erzeugung, nicht die Gültigkeit).
+
+### Begründung der Gewichte (reproduzierbar)
+
+`unit` (Kosten der mittleren Abweichung von einem Dienst) wurde über einen
+Sweep bestimmt (12 Seeds, 3 Testteams, 15 000 Iterationen): Ab `unit` ≈ 900 ist
+**kein** Fairnessbereich in irgendeinem Testteam schlechter als im bisherigen
+Verfahren; darunter verschlechtert sich die Positionsverteilung im
+gleichmäßigen Team (0,28–0,33 gegenüber 0,22). Höhere Werte verbessern die
+Fairness kaum weiter, kosten aber Ergonomie (`unit` 4 000: Ergonomie +50 %).
+Gewählt: 1 000. Die Gleichwertigkeit der Bereiche belegt der Test
+„keine Dimension verdrängt die anderen“: Jeder Bereich allein optimiert
+verschlechtert die übrigen deutlich (z. B. „nur Nacht“: Stundenabweichung 3,9
+statt 0,06), das ausgewogene Ergebnis liegt in jedem Bereich nahe am besten
+Einzelwert.
+
+### Vorher-Nachher (Release, 30 000 Iterationen, 12 Seeds, identische Eingaben)
+
+Kosten = mittlere quadratische Abweichung vom fairen Anteil (Dienste²), für
+beide Profile mit derselben Definition gemessen; Ergo = Summe der Ereigniskosten.
+
+| Team | Profil | offen | Stunden | Nacht | Samstag | Sonntag | Positionen | Ergo | Laufzeit |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| team14 | vorher | 0,08 | 3,470 | 13,442 | 0,980 | 0,831 | 1,776 | 4 636 | 202 ms |
+| team14 | nachher | 0,00 | 0,583 | 1,016 | 0,353 | 0,434 | 0,242 | 5 248 | 173 ms |
+| team14_busy | vorher | 0,50 | 2,211 | 10,209 | 0,982 | 0,816 | 1,577 | 5 970 | 552 ms |
+| team14_busy | nachher | 0,08 | 1,595 | 1,453 | 0,611 | 0,692 | 0,378 | 5 533 | 209 ms |
+| uniform16 | vorher | 0,00 | 0,059 | 0,120 | 0,771 | 0,792 | 0,177 | 4 283 | 237 ms |
+| uniform16 | nachher | 0,00 | 0,059 | 0,109 | 0,167 | 0,094 | 0,173 | 2 719 | 213 ms |
+
+`team14` ahmt die echte Berechtigungslage nach (14 Mitarbeiter, Nur-Nacht,
+Nur-eine-Position, breite Profile). Auf einer Kopie der echten Datenbank
+(Stand 24.11.2026, 16 aktive Mitarbeiter, 6 Seeds, 30 000 Iterationen):
+
+| Monat | Profil | Stunden | Nacht | Samstag | Sonntag | Positionen | Ergo | Laufzeit |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 12/2026 | vorher | 0,422 | 3,116 | 1,079 | 0,694 | 0,678 | 5 365 | 222 ms |
+| 12/2026 | nachher | 0,234 | 0,228 | 0,232 | 0,342 | 0,218 | 3 850 | 256 ms |
+| 01/2027 | vorher | 0,234 | 2,503 | 0,762 | 1,162 | 0,615 | 5 392 | 236 ms |
+| 01/2027 | nachher | 0,109 | 0,196 | 0,251 | 0,170 | 0,184 | 4 188 | 259 ms |
+| 02/2027 | vorher | 0,396 | 3,302 | 0,907 | 0,916 | 0,641 | 5 121 | 208 ms |
+| 02/2027 | nachher | 0,250 | 0,127 | 0,228 | 0,244 | 0,178 | 3 719 | 213 ms |
+
+Alle Monate vollständig besetzt (0 offen, 0 Regelverletzungen), Laufzeit
+unverändert (0,2–0,3 s). Die absoluten Spannweiten (z. B. Nacht 13–14 Dienste)
+bleiben groß, weil nur wenige Mitarbeiter für Nachtpositionen berechtigt sind –
+die Kosten gegen den fairen Anteil zeigen die tatsächliche Ausgewogenheit.
+Einschränkung: Die Ergonomie ist im Team `team14` um etwa 13 % schlechter
+(mehr Nachtblöcke, weil Nächte auf mehr Personen verteilt werden), in den
+anderen Teams besser.
+
+### Prüfbericht
+
+`DraftReport.distribution` (nur Modell 2, `distribution.rs`, unabhängig aus dem
+fertigen Plan berechnet): je Mitarbeiter Stunden, Differenz zum Ziel,
+Nacht/Samstag/Sonntag mit fairem Anteil, Dienste je Position, Wechsel; im Team
+Spannweiten je Bereich, Gruppengrößen, Positionsverteilung, Dienstfolgen und
+Erläuterungen. Mitarbeiter außerhalb einer Vergleichsgruppe sind dort
+gekennzeichnet („–“), es wird keine Gleichverteilung vorgetäuscht. Ältere
+Entwürfe ohne Übersicht laden unverändert; „Erneut prüfen“ ergänzt sie.

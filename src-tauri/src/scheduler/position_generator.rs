@@ -7,13 +7,22 @@
 //!
 //! Verfahren: deterministische Konstruktion (Tag für Tag, knappste Position
 //! zuerst, Kandidat mit minimalen Grenzkosten) und lokale Suche (Simulated
-//! Annealing mit Verschieben, Tauschen, Blocktausch, Reparatur und
-//! Wunschzug). Harte Zeitregeln werden mit demselben Modul geprüft wie in der
-//! Validierung (`sequence_rules`); das Ergebnis wird anschließend unabhängig
-//! durch `position_validate` bestätigt.
+//! Annealing mit Verschieben, Tauschen, Blocktausch, Reparatur, Wunschzug und –
+//! seit Phase 7 – gezielten Fairnesszügen). Harte Zeitregeln werden mit
+//! demselben Modul geprüft wie in der Validierung (`sequence_rules`); das
+//! Ergebnis wird anschließend unabhängig durch `position_validate` bestätigt.
+//!
+//! Bewertung: Standardprofil `Balanced` (Phase 7, siehe `position_balance`:
+//! Stunden, Nacht, Wochenende, Positionen gleichwertig + Ergonomie). Das
+//! Profil `Baseline` ist die bis Phase 6 verwendete Bewertung und nur für den
+//! Vorher-Nachher-Vergleich erhalten.
 
 use super::calendar::{is_weekend, MonthContext};
 use super::model::{PlanEmployee, Progress, Source, WishPriority};
+use super::position_balance::{
+    dimension_costs, sequence_events, Counts, Duty, PoolSpec, Pools, Scoring, ScoringProfile,
+    HOURS_PER_DUTY,
+};
 use super::position_validate::{PositionAssignment, PositionEntryKind, PositionPlanningInput};
 use super::sequence_rules::{
     absolute_minute, check_sequence, involves_draft, SequenceLimits, TimedWork,
@@ -95,6 +104,20 @@ const W_ISOLATED_WORK: f64 = 25.0;
 const W_ISOLATED_FREE: f64 = 15.0;
 const W_SIXTH_DAY: f64 = 60.0;
 
+/// Abkühlung der lokalen Suche im Profil Balanced, relativ zur Fairnessskala
+/// (`ScoreWeights::unit`): Anfangs werden Verschlechterungen bis etwa 4 % einer
+/// Einheit häufig akzeptiert, am Ende nur noch Bruchteile davon.
+const T_START_FRACTION: f64 = 0.04;
+const T_END_FRACTION: f64 = 0.0002;
+/// Strafe je offener Position im Profil Balanced: größer als jede mögliche
+/// Fairnesssumme – der tatsächliche Bedarf hat immer Vorrang (lexikografisch).
+const W_UNFILLED_BALANCED: f64 = 1.0e9;
+/// Wunschgewichte im Profil Balanced als Vielfaches von `ScoreWeights::unit`.
+const W_WISH_NORMAL_FRACTION: f64 = 4.0;
+const W_WISH_IMPORTANT_FRACTION: f64 = 16.0;
+/// Anteil der gezielten Fairnesszüge an allen Suchzügen (Profil Balanced).
+const FAIRNESS_MOVE_SHARE: f64 = 0.25;
+
 // ---------------------------------------------------------------------------
 // Planungszustand
 // ---------------------------------------------------------------------------
@@ -105,6 +128,8 @@ struct PositionInfo {
     id: String,
     code: String,
     shift_id: String,
+    /// Index der Schicht in `State::shift_ids`.
+    shift_index: usize,
     start_min: i64,
     duration_min: i64,
     night: bool,
@@ -157,10 +182,17 @@ struct State {
     planned_min: Vec<i64>,
     /// Besetzung je Monatstag und Position (fixiert + Entwurf).
     coverage: Vec<Vec<u32>>,
+    scoring: Scoring,
+    /// Vergleichsgruppen der Fairnessbereiche (Phase 7).
+    pools: Pools,
+    /// Schicht-IDs des Katalogs (Index für die Dienstfolgen-Bewertung).
+    shift_ids: Vec<String>,
+    /// Kalendertage des Ladefensters.
+    dates: Vec<NaiveDate>,
 }
 
 impl State {
-    fn new(input: &PositionPlanningInput) -> Result<State, String> {
+    fn new(input: &PositionPlanningInput, scoring: Scoring) -> Result<State, String> {
         let context = MonthContext::new(input.year, input.month)?;
         let window = context.window_len();
         let catalog = &input.catalog;
@@ -168,6 +200,7 @@ impl State {
         let mut employees = input.employees.clone();
         employees.sort_by(|a, b| a.id.cmp(&b.id));
 
+        let shift_ids: Vec<String> = catalog.shifts.iter().map(|s| s.id.clone()).collect();
         let positions: Vec<PositionInfo> = catalog
             .ordered_positions()
             .into_iter()
@@ -178,6 +211,7 @@ impl State {
                     id: position.id.clone(),
                     code: position.code.clone(),
                     shift_id: shift.id.clone(),
+                    shift_index: shift_ids.iter().position(|id| *id == shift.id).unwrap_or(0),
                     start_min: shift.start_min,
                     duration_min: shift.duration_min(),
                     night: shift.night_rules,
@@ -211,6 +245,8 @@ impl State {
         let mut coverage = vec![vec![0u32; positions.len()]; context.days_in_month];
         let mut absence_days = vec![0u32; employees.len()];
         let mut fixed_min = vec![0i64; employees.len()];
+        // Fixierte Arbeitsminuten ohne planbare Position (Altdienste).
+        let mut static_min = vec![0i64; employees.len()];
 
         for entry in &input.fixed {
             let (Some(e), Some(i)) = (index_of(&entry.employee_id), context.index_of(entry.date))
@@ -235,8 +271,9 @@ impl State {
                         .map(|position| position.shift_id.clone());
                     if in_month {
                         fixed_min[e] += duration_min;
-                        if let Some(p) = position {
-                            coverage[i - context.month_start_index()][p] += 1;
+                        match position {
+                            Some(p) => coverage[i - context.month_start_index()][p] += 1,
+                            None => static_min[e] += duration_min,
                         }
                     }
                     Cell::FixedWork {
@@ -284,7 +321,48 @@ impl State {
             .map(|target| target + rules.over_target_tolerance_h)
             .collect();
 
+        // Vergleichsgruppen (nur für das Profil Balanced bewertungsrelevant).
+        let month_dates = context.month_dates();
+        let month_start = context.month_start_index();
+        let plannable_flags: Vec<bool> = employees.iter().map(|e| e.is_plannable()).collect();
+        let night_flags: Vec<bool> = positions.iter().map(|p| p.night).collect();
+        let demand: Vec<Vec<u32>> = positions.iter().map(|p| p.demand.clone()).collect();
+        let unavailable: Vec<Vec<bool>> = (0..employees.len())
+            .map(|e| {
+                (0..context.days_in_month)
+                    .map(|day| {
+                        matches!(
+                            cells[e][month_start + day],
+                            Cell::FixedOff { .. } | Cell::Blocked
+                        )
+                    })
+                    .collect()
+            })
+            .collect();
+        let position_hours: Vec<f64> = positions
+            .iter()
+            .map(|p| p.duration_min as f64 / 60.0)
+            .collect();
+        let static_hours: Vec<f64> = (0..employees.len())
+            .map(|e| absence_days[e] as f64 * rules.absence_credit_h + static_min[e] as f64 / 60.0)
+            .collect();
+        let pools = Pools::build(&PoolSpec {
+            plannable: &plannable_flags,
+            permitted: &permitted,
+            night_position: &night_flags,
+            position_hours: &position_hours,
+            static_hours: &static_hours,
+            demand: &demand,
+            dates: &month_dates,
+            unavailable: &unavailable,
+        });
+        let dates: Vec<NaiveDate> = (0..window).map(|i| context.date_at(i)).collect();
+
         Ok(State {
+            scoring,
+            pools,
+            shift_ids,
+            dates,
             limits: SequenceLimits {
                 min_rest_min: rules.min_rest_min,
                 max_consecutive_days: rules.max_consecutive_days,
@@ -504,7 +582,7 @@ impl State {
 // Bewertung
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 struct Aggregate {
     plannable: bool,
     night_capable: bool,
@@ -512,19 +590,40 @@ struct Aggregate {
     total_h: f64,
     shifts: u32,
     nights: u32,
+    /// Wochenenden mit Dienst (Samstag oder Sonntag) – Profil Baseline.
     weekends: u32,
+    /// Getrennte Zähler (Profil Balanced).
+    saturdays: u32,
+    sundays: u32,
+    /// Dienste je Position (fixiert + Entwurf).
+    pos_counts: Vec<u32>,
 }
 
 fn aggregate(state: &State, e: usize) -> Aggregate {
     let mut shifts = 0;
     let mut nights = 0;
     let mut weekends = 0;
+    let mut saturdays = 0;
+    let mut sundays = 0;
+    let mut pos_counts = vec![0u32; state.positions.len()];
     for i in state.context.month_indices() {
         if let Some((_, _, night, _)) = state.work_at(e, i) {
             shifts += 1;
             if night {
                 nights += 1;
             }
+            match state.dates[i].weekday() {
+                Weekday::Sat => saturdays += 1,
+                Weekday::Sun => sundays += 1,
+                _ => {}
+            }
+        }
+        match &state.cells[e][i] {
+            Cell::Assigned(p, _)
+            | Cell::FixedWork {
+                position: Some(p), ..
+            } => pos_counts[*p] += 1,
+            _ => {}
         }
         if state.context.date_at(i).weekday() == Weekday::Sat {
             let saturday = state.work_at(e, i).is_some();
@@ -546,6 +645,19 @@ fn aggregate(state: &State, e: usize) -> Aggregate {
         shifts,
         nights,
         weekends,
+        saturdays,
+        sundays,
+        pos_counts,
+    }
+}
+
+fn counts_of(state: &State, e: usize, aggregate: &Aggregate) -> Counts {
+    Counts {
+        total_h: state.total_hours(e),
+        nights: aggregate.nights,
+        saturdays: aggregate.saturdays,
+        sundays: aggregate.sundays,
+        positions: aggregate.pos_counts.clone(),
     }
 }
 
@@ -576,7 +688,80 @@ fn shift_key(
     }
 }
 
+/// Arbeitsdienst eines Fensterindex für die Dienstfolgen-Bewertung.
+fn duty_at(state: &State, e: usize, i: usize) -> Option<Duty> {
+    match &state.cells[e][i] {
+        Cell::FixedWork {
+            start_min,
+            night,
+            position,
+            shift_id,
+            ..
+        } => Some(Duty {
+            shift: shift_id
+                .as_deref()
+                .and_then(|id| state.shift_ids.iter().position(|s| s == id)),
+            position: *position,
+            start_min: *start_min,
+            night: *night,
+        }),
+        Cell::Assigned(p, _) => {
+            let position = &state.positions[*p];
+            Some(Duty {
+                shift: Some(position.shift_index),
+                position: Some(*p),
+                start_min: position.start_min,
+                night: position.night,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Kosten eines Mitarbeiters im Profil Balanced: Abweichung vom Monatsziel,
+/// Wünsche und ergonomische Dienstfolgen (die Fairness zwischen Mitarbeitern
+/// steckt in `global_cost`).
+fn local_cost_balanced(state: &State, e: usize, aggregate: &Aggregate) -> f64 {
+    if !aggregate.plannable {
+        return 0.0;
+    }
+    let unit = state.scoring.weights.unit;
+    let mut cost = (aggregate.total_h - aggregate.target_h).max(0.0) * W_OVER_TARGET_PER_HOUR
+        + (aggregate.target_h - aggregate.total_h).max(0.0) * W_UNDER_TARGET_PER_HOUR;
+    for i in state.context.month_indices() {
+        if state.cells[e][i].is_assigned() {
+            // Wunschgewichte relativ zur Fairnessskala, damit Wünsche gegenüber der
+            // Verteilung nicht an Gewicht verlieren (Wichtig bleibt vor Normal).
+            match state.soft_wishes[e][i] {
+                Some(WishPriority::Wichtig) => cost += W_WISH_IMPORTANT_FRACTION * unit,
+                Some(WishPriority::Normal) => cost += W_WISH_NORMAL_FRACTION * unit,
+                _ => {}
+            }
+        }
+    }
+    let window = state.context.window_len();
+    let duties: Vec<Option<Duty>> = (0..window).map(|i| duty_at(state, e, i)).collect();
+    let absent: Vec<bool> = (0..window)
+        .map(|i| matches!(state.cells[e][i], Cell::FixedOff { absence: true }))
+        .collect();
+    let events = sequence_events(
+        &duties,
+        &absent,
+        &state.dates,
+        state.context.month_indices(),
+    );
+    cost + events.cost() * state.scoring.weights.ergonomics
+}
+
 fn local_cost(state: &State, e: usize, aggregate: &Aggregate) -> f64 {
+    match state.scoring.profile {
+        ScoringProfile::Baseline => local_cost_baseline(state, e, aggregate),
+        ScoringProfile::Balanced => local_cost_balanced(state, e, aggregate),
+    }
+}
+
+/// Bewertung bis Phase 6 (unverändert erhalten für den Vorher-Nachher-Vergleich).
+fn local_cost_baseline(state: &State, e: usize, aggregate: &Aggregate) -> f64 {
     if !aggregate.plannable {
         return 0.0;
     }
@@ -671,7 +856,17 @@ fn local_cost(state: &State, e: usize, aggregate: &Aggregate) -> f64 {
     cost
 }
 
-fn global_cost(aggregates: &[Aggregate]) -> f64 {
+fn global_cost(state: &State, aggregates: &[Aggregate], counts: &[Counts]) -> f64 {
+    match state.scoring.profile {
+        ScoringProfile::Baseline => global_cost_baseline(aggregates),
+        ScoringProfile::Balanced => {
+            dimension_costs(&state.pools, counts).weighted(&state.pools, &state.scoring.weights)
+        }
+    }
+}
+
+/// Bewertung bis Phase 6 (unverändert erhalten für den Vorher-Nachher-Vergleich).
+fn global_cost_baseline(aggregates: &[Aggregate]) -> f64 {
     let plannable: Vec<&Aggregate> = aggregates
         .iter()
         .filter(|a| a.plannable && a.target_h > 0.0)
@@ -708,6 +903,7 @@ fn global_cost(aggregates: &[Aggregate]) -> f64 {
 #[derive(Debug, Clone)]
 struct Evaluator {
     aggregates: Vec<Aggregate>,
+    counts: Vec<Counts>,
     locals: Vec<f64>,
 }
 
@@ -716,21 +912,33 @@ impl Evaluator {
         let aggregates: Vec<Aggregate> = (0..state.employees.len())
             .map(|e| aggregate(state, e))
             .collect();
+        let counts = (0..state.employees.len())
+            .map(|e| counts_of(state, e, &aggregates[e]))
+            .collect();
         let locals = (0..state.employees.len())
             .map(|e| local_cost(state, e, &aggregates[e]))
             .collect();
-        Evaluator { aggregates, locals }
+        Evaluator {
+            aggregates,
+            counts,
+            locals,
+        }
     }
 
     fn refresh(&mut self, state: &State, e: usize) {
         self.aggregates[e] = aggregate(state, e);
+        self.counts[e] = counts_of(state, e, &self.aggregates[e]);
         self.locals[e] = local_cost(state, e, &self.aggregates[e]);
     }
 
     fn total(&self, state: &State) -> f64 {
         self.locals.iter().sum::<f64>()
-            + global_cost(&self.aggregates)
-            + state.total_missing() as f64 * W_UNFILLED
+            + global_cost(state, &self.aggregates, &self.counts)
+            + state.total_missing() as f64
+                * match state.scoring.profile {
+                    ScoringProfile::Baseline => W_UNFILLED,
+                    ScoringProfile::Balanced => W_UNFILLED_BALANCED,
+                }
     }
 }
 
@@ -738,9 +946,21 @@ impl Evaluator {
 // Generierung
 // ---------------------------------------------------------------------------
 
+/// Standardgenerierung mit dem ausgewogenen Bewertungsprofil.
 pub fn generate_positions(
     input: &PositionPlanningInput,
     search: &PositionSearchConfig,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<PositionGeneratedPlan, String> {
+    generate_positions_with(input, search, &Scoring::default(), progress)
+}
+
+/// Generierung mit wählbarem Bewertungsprofil und Gewichten (Tests,
+/// Vorher-Nachher-Vergleich).
+pub fn generate_positions_with(
+    input: &PositionPlanningInput,
+    search: &PositionSearchConfig,
+    scoring: &Scoring,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<PositionGeneratedPlan, String> {
     let mut report = |phase: &str, percent: u8, message: String| {
@@ -755,7 +975,7 @@ pub fn generate_positions(
         5,
         "Positionen und Berechtigungen vorbereiten".into(),
     );
-    let mut state = State::new(input)?;
+    let mut state = State::new(input, *scoring)?;
     let mut rng = ChaCha8Rng::seed_from_u64(search.seed);
 
     construct(&mut state, &mut rng, &mut report);
@@ -778,7 +998,7 @@ pub fn diagnose_position_assignments(
     input: &PositionPlanningInput,
     assignments: &[PositionAssignment],
 ) -> Result<Vec<PositionSlotDiagnosis>, String> {
-    let mut state = State::new(input)?;
+    let mut state = State::new(input, Scoring::default())?;
     for assignment in assignments {
         let (Some(e), Some(i), Some(p)) = (
             state
@@ -918,7 +1138,13 @@ fn improve(
     let mut current = evaluator.total(state);
     let mut best_cost = current;
     let mut best_cells = state.cells.clone();
-    let (t_start, t_end) = (60.0f64, 0.5f64);
+    let balanced = state.scoring.profile == ScoringProfile::Balanced;
+    let (t_start, t_end) = if balanced {
+        let unit = state.scoring.weights.unit;
+        (unit * T_START_FRACTION, unit * T_END_FRACTION)
+    } else {
+        (60.0f64, 0.5f64)
+    };
 
     let mut iteration = 0;
     while iteration < search.max_iterations {
@@ -939,7 +1165,21 @@ fn improve(
 
         let mut change = Change { log: Vec::new() };
         let roll: f64 = rng.random();
-        let built = if state.total_missing() > 0 && roll < 0.25 {
+        let built = if balanced {
+            if state.total_missing() > 0 && roll < 0.20 {
+                repair_move(state, rng, &month, &mut change)
+            } else if roll < 0.28 {
+                wish_move(state, rng, &month, &mut change)
+            } else if roll < 0.28 + FAIRNESS_MOVE_SHARE {
+                fairness_move(state, &evaluator, rng, &month, &mut change)
+            } else if roll < 0.78 {
+                move_move(state, rng, &month, &mut change)
+            } else if roll < 0.90 {
+                swap_move(state, rng, &month, &mut change)
+            } else {
+                block_swap_move(state, rng, &month, &mut change)
+            }
+        } else if state.total_missing() > 0 && roll < 0.25 {
             repair_move(state, rng, &month, &mut change)
         } else if roll < 0.35 {
             wish_move(state, rng, &month, &mut change)
@@ -1116,6 +1356,134 @@ fn wish_move(
     };
     change.set(state, e, i, Cell::Empty);
     change.set(state, f, i, Cell::Assigned(p, Source::Generated));
+    true
+}
+
+/// Gezielter Fairnesszug (Profil Balanced): Ein Dienst wandert vom Mitarbeiter
+/// mit der größten Überlast zum Mitarbeiter mit der größten Unterlast – je
+/// nach Zufall in einem der fünf Bereiche (Stunden, Nacht, Samstag, Sonntag,
+/// Position), jeweils nur innerhalb der Vergleichsgruppe und gemessen am
+/// fairen Anteil nach Verfügbarkeit. Wo beide am selben Tag arbeiten, kann
+/// statt einer Verschiebung getauscht werden (Stunden bleiben gleich). Die
+/// Gültigkeit (Berechtigung, Regeln, Obergrenze) prüft wie bei jedem Zug
+/// `Change::is_valid`.
+fn fairness_move(
+    state: &mut State,
+    ev: &Evaluator,
+    rng: &mut ChaCha8Rng,
+    month: &[usize],
+    change: &mut Change,
+) -> bool {
+    let n = state.employees.len();
+    let dimension = rng.random_range(0..5usize);
+    let mut focus_position = None;
+
+    // Mitglieder der Vergleichsgruppe und Abweichung vom fairen Anteil (Dienste).
+    let (members, deviation): (Vec<usize>, Vec<f64>) = {
+        let pools = &state.pools;
+        let share = |member: &[bool], fair: &[f64], count: &dyn Fn(usize) -> f64| {
+            let list: Vec<usize> = (0..n).filter(|&e| member[e]).collect();
+            let dev = list.iter().map(|&e| count(e) - fair[e]).collect();
+            (list, dev)
+        };
+        match dimension {
+            0 => {
+                let list: Vec<usize> = (0..n).filter(|&e| pools.hours[e]).collect();
+                let mean = list.iter().map(|&e| ev.counts[e].total_h).sum::<f64>()
+                    / list.len().max(1) as f64;
+                let dev = list
+                    .iter()
+                    .map(|&e| (ev.counts[e].total_h - mean) / HOURS_PER_DUTY)
+                    .collect();
+                (list, dev)
+            }
+            1 => share(&pools.night, &pools.fair_nights, &|e| {
+                ev.counts[e].nights as f64
+            }),
+            2 => share(&pools.saturday, &pools.fair_saturdays, &|e| {
+                ev.counts[e].saturdays as f64
+            }),
+            3 => share(&pools.sunday, &pools.fair_sundays, &|e| {
+                ev.counts[e].sundays as f64
+            }),
+            _ => {
+                let candidates: Vec<usize> = (0..state.positions.len())
+                    .filter(|&p| pools.position_pool[p].len() >= 2)
+                    .collect();
+                let Some(&p) = candidates.choose(rng) else {
+                    return false;
+                };
+                focus_position = Some(p);
+                let list = pools.position_pool[p].clone();
+                let dev = list
+                    .iter()
+                    .map(|&e| ev.counts[e].positions[p] as f64 - pools.fair_position[p][e])
+                    .collect();
+                (list, dev)
+            }
+        }
+    };
+    if members.len() < 2 {
+        return false;
+    }
+    let mut order: Vec<usize> = (0..members.len()).collect();
+    order.sort_by(|&a, &b| {
+        deviation[b]
+            .partial_cmp(&deviation[a])
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(members[a].cmp(&members[b]))
+    });
+    let top = rng.random_range(0..order.len().min(2));
+    let bottom = rng.random_range(0..order.len().min(2));
+    let (rich_k, poor_k) = (order[top], order[order.len() - 1 - bottom]);
+    let (rich, poor) = (members[rich_k], members[poor_k]);
+    if rich == poor || deviation[rich_k] - deviation[poor_k] < 0.5 {
+        return false;
+    }
+
+    // Kandidatentage: Dienste des Überlasteten, die der Unterlastete
+    // übernehmen darf (frei) oder per Tausch (nur wo die Stunden gleich bleiben).
+    let mut options: Vec<(usize, usize, Option<usize>)> = Vec::new();
+    for &i in month {
+        let Cell::Assigned(q, Source::Generated) = state.cells[rich][i] else {
+            continue;
+        };
+        let relevant = match dimension {
+            0 => true,
+            1 => state.positions[q].night,
+            2 => state.dates[i].weekday() == Weekday::Sat,
+            3 => state.dates[i].weekday() == Weekday::Sun,
+            _ => Some(q) == focus_position,
+        };
+        if !relevant || !state.permitted[poor][q] {
+            continue;
+        }
+        match state.cells[poor][i] {
+            Cell::Empty => options.push((i, q, None)),
+            Cell::Assigned(r, Source::Generated)
+                if r != q
+                    && state.permitted[rich][r]
+                    && match dimension {
+                        1 => !state.positions[r].night,
+                        4 => true,
+                        _ => false,
+                    } =>
+            {
+                options.push((i, q, Some(r)))
+            }
+            _ => {}
+        }
+    }
+    let Some(&(i, q, other)) = options.choose(rng) else {
+        return false;
+    };
+    change.set(
+        state,
+        rich,
+        i,
+        other.map_or(Cell::Empty, |r| Cell::Assigned(r, Source::Generated)),
+    );
+    change.set(state, poor, i, Cell::Assigned(q, Source::Generated));
     true
 }
 

@@ -24,6 +24,7 @@ import { PLANNING_MODEL_POSITIONS, PLANNING_MODEL_TRANSITIONAL } from "../types/
 import FeasibilityPanel from "./generator/FeasibilityPanel"
 import HoursTable from "./generator/HoursTable"
 import PositionHoursTable from "./generator/PositionHoursTable"
+import DistributionOverview from "./generator/DistributionOverview"
 import ProgressPanel from "./generator/ProgressPanel"
 import SummaryCards from "./generator/SummaryCards"
 import WishList from "./generator/WishList"
@@ -536,6 +537,13 @@ function ScheduleGenerator({ initialYear, initialMonth, onBack, onApplied }: Pro
                 />
               ) : (
                 <HoursTable stats={detail.report.plan.employees} onFocusEmployee={(id) => focusCell(id, null)} />
+              )}
+
+              {isPositional && detail.report.distribution && (
+                <DistributionOverview
+                  distribution={detail.report.distribution}
+                  onFocusEmployee={(id) => focusCell(id, null)}
+                />
               )}
 
               <div className="gen-two-columns">

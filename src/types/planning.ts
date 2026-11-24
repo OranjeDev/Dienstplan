@@ -157,6 +157,8 @@ export type DraftReport = {
   position?: PositionPlanReport | null
   /** Begründungen offener Positionen (nur Planungsmodell 2) */
   positionUnfilled?: PositionSlotDiagnosis[]
+  /** Verteilungsübersicht (nur Planungsmodell 2; ältere Entwürfe ohne) */
+  distribution?: DistributionReport | null
 }
 
 /** Planungsmodelle: 1 = alt (gesperrt), 2 = positionsbasiert, 3 = Übergang (Schichttypen) */
@@ -301,4 +303,90 @@ export type PositionPlanReport = {
   coverage: PositionCoverage[]
   wishes: WishOutcome[]
   conflicts: Conflict[]
+}
+
+// ---------------------------------------------------------------------------
+// Verteilungsübersicht (Phase 7, Schritt 1)
+// ---------------------------------------------------------------------------
+
+export type SequenceEvents = {
+  shiftChanges: number
+  nightDayChanges: number
+  positionChanges: number
+  backwardRotations: number
+  singleNights: number
+  thirdNights: number
+  isolatedWork: number
+  isolatedFree: number
+  sixthDays: number
+  splitWeekends: number
+}
+
+export type PositionCount = {
+  positionId: string
+  code: string
+  count: number
+  /** Ausdrückliche Berechtigung vorhanden */
+  permitted: boolean
+  /** Fairer Anteil unter den Berechtigten; null, wenn nicht berechtigt */
+  expected: number | null
+}
+
+export type EmployeeDistribution = {
+  employeeId: string
+  name: string
+  active: boolean
+  plannable: boolean
+  totalHours: number
+  differenceH: number
+  shifts: number
+  nights: number
+  saturdays: number
+  sundays: number
+  /** Fairer Anteil; null, wenn der Mitarbeiter nicht zur Vergleichsgruppe gehört */
+  nightsExpected: number | null
+  saturdaysExpected: number | null
+  sundaysExpected: number | null
+  inHoursGroup: boolean
+  inNightGroup: boolean
+  inSaturdayGroup: boolean
+  inSundayGroup: boolean
+  positions: PositionCount[]
+  events: SequenceEvents
+}
+
+export type Spread = {
+  members: number
+  min: number
+  max: number
+  mean: number
+  range: number
+  total: number
+}
+
+export type PositionSpread = {
+  positionId: string
+  code: string
+  pool: number
+  total: number
+  min: number
+  max: number
+}
+
+export type DistributionSummary = {
+  hours: Spread
+  nights: Spread
+  saturdays: Spread
+  sundays: Spread
+  positions: PositionSpread[]
+  events: SequenceEvents
+  ergonomicCost: number
+  costs: { hours: number; nights: number; saturdays: number; sundays: number; positions: number }
+  plannableEmployees: number
+}
+
+export type DistributionReport = {
+  employees: EmployeeDistribution[]
+  summary: DistributionSummary
+  notes: string[]
 }

@@ -1281,3 +1281,43 @@ button.gen-coverage-cell.missing:disabled {
   background: #fffdf9;
   font-size: 13px;
 }
+
+/* ---------- Verteilung im Team (Phase 7, Schritt 1) ---------- */
+
+.dist-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.dist-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid #e4ddd2;
+  border-radius: 8px;
+  background: #fffdf9;
+  font-size: 12px;
+}
+
+.dist-ok {
+  color: #4f7647;
+}
+
+.dist-mild {
+  color: #8a5a17;
+  font-weight: 700;
+}
+
+.dist-high {
+  color: #b24b42;
+  font-weight: 800;
+}
+
+.dist-notes {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 11px;
+}

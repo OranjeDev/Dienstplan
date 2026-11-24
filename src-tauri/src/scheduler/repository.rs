@@ -9,6 +9,7 @@
 use super::calendar::MonthContext;
 use super::catalog::{PlanningCatalog, PLANNING_MODEL_POSITIONS};
 use super::catalog_repository;
+use super::distribution::{build_distribution, DistributionReport};
 use super::feasibility::{check_feasibility, FeasibilityReport};
 use super::generator::{diagnose_assignments, generate, SlotDiagnosis};
 use super::model::Severity;
@@ -74,6 +75,11 @@ pub struct DraftReport {
     /// Begründungen offener Positionen (nur Planungsmodell 2).
     #[serde(default)]
     pub position_unfilled: Vec<PositionSlotDiagnosis>,
+    /// Verteilungsübersicht (Stunden, Nacht, Wochenende, Positionen,
+    /// Dienstfolgen; nur Planungsmodell 2, Phase 7). Ältere Entwürfe haben sie
+    /// nicht und zeigen sie nach „Erneut prüfen“.
+    #[serde(default)]
+    pub distribution: Option<DistributionReport>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -646,6 +652,7 @@ fn build_report(
         feasibility,
         position: None,
         position_unfilled: Vec::new(),
+        distribution: None,
     })
 }
 
@@ -725,6 +732,7 @@ pub fn generate_draft(
         feasibility: Some(feasibility),
         position: None,
         position_unfilled: Vec::new(),
+        distribution: None,
     };
 
     progress(Progress {
@@ -1393,6 +1401,7 @@ pub fn build_position_report(
         unfilled: Vec::new(),
         feasibility: None,
         position_unfilled: diagnose_position_assignments(input, assignments)?,
+        distribution: Some(build_distribution(input, assignments, &position)?),
         position: Some(position),
     })
 }
@@ -1808,6 +1817,7 @@ pub fn apply_position_draft_changes(
         unfilled: Vec::new(),
         feasibility: None,
         position_unfilled: diagnose_position_assignments(&input, &assignments)?,
+        distribution: Some(build_distribution(&input, &assignments, &after)?),
         position: Some(after),
     };
     store_report(&transaction, draft_id, &report)?;

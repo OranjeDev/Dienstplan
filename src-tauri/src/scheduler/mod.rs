@@ -28,10 +28,12 @@ pub mod catalog_commands;
 #[allow(dead_code)]
 pub mod catalog_repository;
 pub mod commands;
+pub mod distribution;
 pub mod feasibility;
 pub mod generator;
 pub mod model;
 pub mod permission_commands;
+pub mod position_balance;
 pub mod position_generator;
 pub mod position_validate;
 pub mod repository;
@@ -42,6 +44,12 @@ pub mod sequence_rules;
 pub mod targets;
 pub mod validate;
 
+#[cfg(test)]
+mod balance_fixtures;
+#[cfg(test)]
+mod balance_repository_tests;
+#[cfg(test)]
+mod balance_tests;
 #[cfg(test)]
 mod catalog_repository_tests;
 #[cfg(test)]
@@ -73,7 +81,7 @@ mod transitional_tests;
 pub const GENERATOR_VERSION: &str = "1.0.0";
 
 /// Version des positionsbasierten Generators (Planungsmodell 2).
-pub const POSITION_GENERATOR_VERSION: &str = "2.0.0";
+pub const POSITION_GENERATOR_VERSION: &str = "2.1.0";
 
 /// Phase 6: Die Generierung im **alten** Planungsmodell (Entwürfe mit
 /// `planning_model = 1`) ist dauerhaft gesperrt. Für die Zeit bis zur
