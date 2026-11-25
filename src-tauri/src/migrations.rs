@@ -16,7 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Höchste von dieser Programmversion unterstützte Schemaversion.
-pub const LATEST_VERSION: i64 = 3;
+pub const LATEST_VERSION: i64 = 4;
 
 pub fn user_version(connection: &Connection) -> Result<i64, String> {
     connection
@@ -140,6 +140,7 @@ fn apply_migration(transaction: &Transaction, version: i64) -> rusqlite::Result<
         1 => migration_v1(transaction),
         2 => migration_v2(transaction),
         3 => migration_v3(transaction),
+        4 => migration_v4(transaction),
         _ => Err(rusqlite::Error::InvalidParameterName(format!(
             "Unbekannte Migration {version}"
         ))),
@@ -316,6 +317,103 @@ const V1_LEGACY_TIMES: [(&str, i64, i64, bool); 4] = [
     ("Spät", 14 * 60, 8 * 60, false),
     ("Nacht", 22 * 60, 8 * 60, true),
 ];
+
+/// Version 4 (Phase 7 / Schritt 5): Dienstplanfreigabe und Freigabehistorie.
+///
+/// Ausschließlich **neue** Tabellen; Entwürfe, Dienste, Urlaub und Statuswerte
+/// bleiben unverändert (die Entwurfsstatus „Entwurf“/„Übernommen“/„Verworfen“
+/// werden nicht umgedeutet). Die Historie ist unveränderlich: Löschen ist
+/// grundsätzlich gesperrt, bei Freigaben ist nur der Übergang
+/// „freigegeben“ → „zurückgezogen“ erlaubt, Positionen und Ereignisse sind
+/// schreibgeschützt. Je Monat kann höchstens eine Freigabe aktiv sein.
+///
+/// - `schedule_releases`: eine Zeile je Planversion eines Monats
+/// - `schedule_release_items`: unveränderlicher Stand der Dienste zum Freigabezeitpunkt
+/// - `schedule_release_events`: Ereignisprotokoll (freigegeben, zurückgezogen)
+fn migration_v4(transaction: &Transaction) -> rusqlite::Result<()> {
+    transaction.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS schedule_releases (
+            id TEXT PRIMARY KEY NOT NULL,
+            plan_year INTEGER NOT NULL,
+            plan_month INTEGER NOT NULL CHECK (plan_month BETWEEN 1 AND 12),
+            version INTEGER NOT NULL CHECK (version >= 1),
+            status TEXT NOT NULL CHECK (status IN ('freigegeben', 'zurückgezogen')),
+            source TEXT NOT NULL CHECK (source IN ('entwurf', 'dienstplan')),
+            draft_id TEXT,
+            planning_model INTEGER NOT NULL,
+            fingerprint TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            previous_release_id TEXT,
+            approved_by TEXT NOT NULL,
+            approved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            withdrawn_by TEXT,
+            withdrawn_at TEXT,
+            withdraw_reason TEXT,
+            check_json TEXT NOT NULL DEFAULT '{}',
+            UNIQUE (plan_year, plan_month, version)
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_schedule_releases_active
+            ON schedule_releases(plan_year, plan_month) WHERE status = 'freigegeben';
+
+        CREATE TABLE IF NOT EXISTS schedule_release_items (
+            release_id TEXT NOT NULL,
+            employee_id TEXT NOT NULL,
+            employee_name TEXT NOT NULL,
+            shift_date TEXT NOT NULL,
+            label TEXT NOT NULL,
+            position_id TEXT,
+            PRIMARY KEY (release_id, employee_id, shift_date),
+            FOREIGN KEY (release_id) REFERENCES schedule_releases(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS schedule_release_events (
+            id TEXT PRIMARY KEY NOT NULL,
+            release_id TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('freigegeben', 'zurückgezogen')),
+            actor TEXT NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            occurred_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (release_id) REFERENCES schedule_releases(id)
+        );
+
+        CREATE TRIGGER IF NOT EXISTS trg_releases_no_delete
+        BEFORE DELETE ON schedule_releases
+        BEGIN SELECT RAISE(ABORT, 'Freigabehistorie ist unveränderlich'); END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_releases_only_withdraw
+        BEFORE UPDATE ON schedule_releases
+        WHEN OLD.status <> 'freigegeben'
+          OR NEW.status <> 'zurückgezogen'
+          OR NEW.id <> OLD.id OR NEW.plan_year <> OLD.plan_year OR NEW.plan_month <> OLD.plan_month
+          OR NEW.version <> OLD.version OR NEW.source <> OLD.source
+          OR COALESCE(NEW.draft_id, '') <> COALESCE(OLD.draft_id, '')
+          OR NEW.planning_model <> OLD.planning_model OR NEW.fingerprint <> OLD.fingerprint
+          OR NEW.content_hash <> OLD.content_hash
+          OR COALESCE(NEW.previous_release_id, '') <> COALESCE(OLD.previous_release_id, '')
+          OR NEW.approved_by <> OLD.approved_by OR NEW.approved_at <> OLD.approved_at
+          OR NEW.check_json <> OLD.check_json
+        BEGIN SELECT RAISE(ABORT, 'Freigabehistorie ist unveränderlich'); END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_release_items_immutable_update
+        BEFORE UPDATE ON schedule_release_items
+        BEGIN SELECT RAISE(ABORT, 'Freigabehistorie ist unveränderlich'); END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_release_items_immutable_delete
+        BEFORE DELETE ON schedule_release_items
+        BEGIN SELECT RAISE(ABORT, 'Freigabehistorie ist unveränderlich'); END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_release_events_immutable_update
+        BEFORE UPDATE ON schedule_release_events
+        BEGIN SELECT RAISE(ABORT, 'Freigabehistorie ist unveränderlich'); END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_release_events_immutable_delete
+        BEFORE DELETE ON schedule_release_events
+        BEGIN SELECT RAISE(ABORT, 'Freigabehistorie ist unveränderlich'); END;
+        "#,
+    )
+}
 
 /// Version 3 (Phase 7 / Schritt 3): Urlaubs- und Feiertagsverwaltung.
 ///

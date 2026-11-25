@@ -819,3 +819,27 @@
   color: var(--sched-holiday-fg);
   font-weight: 700;
 }
+
+/* Freigabestatus des Monats (Phase 7 / Schritt 5) */
+.sched-release {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.sched-release-active {
+  border: 1px solid var(--sched-ok-fg);
+  background: var(--sched-ok-bg);
+  color: var(--sched-ok-fg);
+}
+
+.sched-release-withdrawn {
+  border: 1px solid var(--sched-warning-border);
+  background: var(--sched-warning-bg);
+  color: var(--sched-text);
+}
+
+.sched-release-impact {
+  font-weight: 700;
+}

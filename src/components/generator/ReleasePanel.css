@@ -1,0 +1,168 @@
+/* Freigabebereich (Phase 7 / Schritt 5) – Farben als Tokens: blockierend rot,
+   Warnung gelb, Information neutral, freigegeben grün. */
+
+.rel-panel {
+  --rel-ok-bg: #e5f3e7;
+  --rel-ok-fg: #2d6a3a;
+  --rel-warn-bg: #fff4dc;
+  --rel-warn-fg: #7a5a10;
+  --rel-warn-border: #e8c98e;
+  --rel-bad-bg: #fbe3e0;
+  --rel-bad-fg: #a23b31;
+  --rel-info-bg: #eceae5;
+  --rel-info-fg: #4a443b;
+}
+
+.rel-badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.rel-badge-ok {
+  background: var(--rel-ok-bg);
+  color: var(--rel-ok-fg);
+}
+
+.rel-badge-warn {
+  background: var(--rel-warn-bg);
+  color: var(--rel-warn-fg);
+}
+
+.rel-badge-bad {
+  background: var(--rel-bad-bg);
+  color: var(--rel-bad-fg);
+}
+
+.rel-badge-info {
+  background: var(--rel-info-bg);
+  color: var(--rel-info-fg);
+}
+
+.rel-verdict {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.rel-verdict-ok {
+  background: var(--rel-ok-bg);
+  color: var(--rel-ok-fg);
+}
+
+.rel-verdict-bad {
+  background: var(--rel-bad-bg);
+  color: var(--rel-bad-fg);
+}
+
+.rel-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.rel-chip {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.rel-chip-ok {
+  background: var(--rel-ok-bg);
+  color: var(--rel-ok-fg);
+}
+
+.rel-chip-warn {
+  background: var(--rel-warn-bg);
+  color: var(--rel-warn-fg);
+}
+
+.rel-chip-bad {
+  background: var(--rel-bad-bg);
+  color: var(--rel-bad-fg);
+}
+
+.rel-chip-info {
+  background: var(--rel-info-bg);
+  color: var(--rel-info-fg);
+}
+
+.rel-findings {
+  margin: 8px 0;
+  padding: 6px 12px;
+  border: 1px solid var(--rel-warn-border);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.rel-findings summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.rel-blocking {
+  border-color: var(--rel-bad-fg);
+  background: var(--rel-bad-bg);
+}
+
+.rel-warning {
+  background: var(--rel-warn-bg);
+}
+
+.rel-info {
+  border-color: #d8d3c9;
+  background: var(--rel-info-bg);
+}
+
+.rel-findings ul {
+  margin: 6px 0 2px;
+  padding-left: 18px;
+}
+
+.rel-count {
+  color: var(--rel-info-fg);
+  font-weight: 700;
+}
+
+.rel-error {
+  color: var(--rel-bad-fg);
+  font-size: 13px;
+}
+
+.rel-history {
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.rel-history summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.rel-history li {
+  margin: 6px 0;
+}
+
+.rel-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 10px 0;
+  font-size: 12px;
+}
+
+.rel-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+
+.rel-verdict-neutral {
+  background: var(--rel-info-bg);
+  color: var(--rel-info-fg);
+}

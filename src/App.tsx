@@ -20,6 +20,7 @@ import { cellKey, indexMonthView, toIsoDate } from "./components/schedule/schedu
 import { sortEmployeesByName } from "./lib/employeeOrder"
 import "./components/schedule/MonthSchedule.css"
 import { getMonthSchedule } from "./api/schedule"
+import ReleaseBanner from "./components/schedule/ReleaseBanner"
 import { getCatalogOverview } from "./api/catalog"
 import { getPermissionMatrix } from "./api/permissions"
 import type { MonthView } from "./types/schedule"
@@ -601,6 +602,8 @@ function App() {
                 Aktueller Monat
               </button>
             </div>
+
+            <ReleaseBanner year={viewYear} month={viewMonth} refreshKey={shifts} />
 
             {employees.length === 0 ? (
               <section className="empty-schedule">

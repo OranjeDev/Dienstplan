@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection, Result};
+use rusqlite::{params, Connection, OptionalExtension, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
@@ -420,6 +420,7 @@ pub fn update_employee_command(app: AppHandle, employee: Employee) -> Result<Emp
 #[tauri::command]
 pub fn delete_employee_command(app: AppHandle, employee_id: String) -> Result<(), String> {
     let connection = open_connection(&app)?;
+    crate::scheduler::release::ensure_employee_deletable(&connection, &employee_id)?;
     let affected = connection
         .execute("DELETE FROM employees WHERE id = ?1", params![employee_id])
         .map_err(|error| format!("Mitarbeiter konnte nicht gelöscht werden: {error}"))?;
@@ -616,6 +617,14 @@ pub fn update_shift_command(app: AppHandle, shift: Shift) -> Result<Shift, Strin
     save_shift(&open_connection(&app)?, shift)
 }
 
+/// Dienste eines freigegebenen Monats sind gesperrt (Phase 7 / Schritt 5).
+pub(crate) fn ensure_month_unlocked(connection: &Connection, date: &str) -> Result<(), String> {
+    match chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d") {
+        Ok(date) => crate::scheduler::release::ensure_date_unlocked(connection, date),
+        Err(_) => Ok(()),
+    }
+}
+
 /// Historische Positionswerte eines Dienstes: (Beginn, Dauer, Nachtregeln).
 type PositionSnapshot = (Option<i64>, Option<i64>, Option<bool>);
 
@@ -679,6 +688,7 @@ fn shift_position_values(
 
 /// Legt einen produktiven Dienst an (optional mit Position).
 pub(crate) fn insert_shift(connection: &Connection, mut shift: Shift) -> Result<Shift, String> {
+    ensure_month_unlocked(connection, &shift.date)?;
     let (start, duration, night) = shift_position_values(connection, &mut shift)?;
     let code = shift.position_id.as_ref().map(|_| shift.shift_type.clone());
     connection
@@ -708,6 +718,19 @@ pub(crate) fn insert_shift(connection: &Connection, mut shift: Shift) -> Result<
 /// Ändert einen produktiven Dienst (optional mit Position). Wird ein
 /// Positionsdienst zu Frei/Urlaub/Krank, entfallen Position und Zeiten.
 pub(crate) fn save_shift(connection: &Connection, mut shift: Shift) -> Result<Shift, String> {
+    // Freigegebene Monate sind gesperrt – sowohl der neue als auch der bisherige Tag.
+    ensure_month_unlocked(connection, &shift.date)?;
+    let previous: Option<String> = connection
+        .query_row(
+            "SELECT shift_date FROM shifts WHERE id = ?1",
+            params![shift.id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| format!("Dienst konnte nicht geprüft werden: {error}"))?;
+    if let Some(previous) = previous {
+        ensure_month_unlocked(connection, &previous)?;
+    }
     let (start, duration, night) = shift_position_values(connection, &mut shift)?;
     let code = shift.position_id.as_ref().map(|_| shift.shift_type.clone());
     let affected = connection
@@ -754,6 +777,17 @@ pub(crate) fn save_shift(connection: &Connection, mut shift: Shift) -> Result<Sh
 #[tauri::command]
 pub fn delete_shift_command(app: AppHandle, shift_id: String) -> Result<(), String> {
     let connection = open_connection(&app)?;
+    let previous: Option<String> = connection
+        .query_row(
+            "SELECT shift_date FROM shifts WHERE id = ?1",
+            params![shift_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| format!("Dienst konnte nicht geprüft werden: {error}"))?;
+    if let Some(previous) = previous {
+        ensure_month_unlocked(&connection, &previous)?;
+    }
 
     let affected = connection
         .execute("DELETE FROM shifts WHERE id = ?1", params![shift_id])

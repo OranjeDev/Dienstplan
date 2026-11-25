@@ -243,6 +243,7 @@ export type ApplyOutcome =
   | "collision"
   | "notDraft"
   | "legacyModel"
+  | "monthLocked"
 
 export type ApplyResult = {
   outcome: ApplyOutcome

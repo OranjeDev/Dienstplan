@@ -12,6 +12,7 @@ import type {
   ShiftKind,
 } from "../types/planning"
 import ApplyDialog from "./generator/ApplyDialog"
+import ReleasePanel from "./generator/ReleasePanel"
 import CellEditor from "./generator/CellEditor"
 import ConfirmDialog from "./generator/ConfirmDialog"
 import ConflictList from "./generator/ConflictList"
@@ -431,6 +432,7 @@ function ScheduleGenerator({ initialYear, initialMonth, onBack, onApplied }: Pro
               <h2>Entwürfe werden geladen …</h2>
             </section>
           ) : !detail ? (
+            <>
             <section className="gen-card gen-empty">
               <div className="empty-icon">✦</div>
               <h2>Noch kein Entwurf für {monthLabel(year, month)}</h2>
@@ -442,6 +444,19 @@ function ScheduleGenerator({ initialYear, initialMonth, onBack, onApplied }: Pro
                 Generieren
               </button>
             </section>
+            <ReleasePanel
+              year={year}
+              month={month}
+              draftId={null}
+              draftOpen={false}
+              busy={busy}
+              onChanged={async (message) => {
+                await onApplied()
+                await refreshList()
+                setNotice({ kind: "success", text: message })
+              }}
+            />
+            </>
           ) : (
             <>
               <SummaryCards detail={detail} />
@@ -466,6 +481,20 @@ function ScheduleGenerator({ initialYear, initialMonth, onBack, onApplied }: Pro
                   </span>
                 </div>
               )}
+
+              <ReleasePanel
+                year={year}
+                month={month}
+                draftId={detail.draft.id}
+                draftOpen={isOpenDraft}
+                busy={busy}
+                onChanged={async (message) => {
+                  await onApplied()
+                  await refreshList()
+                  await openDraft(detail.draft.id)
+                  setNotice({ kind: "success", text: message })
+                }}
+              />
 
               <div className="gen-actions">
                 <button

@@ -1151,3 +1151,75 @@ Jahresansichten, gezählt wird je Kalenderjahr (Feiertag 1.1. nicht abgezogen).
 Änderungen der Feiertagsregion/Arbeitstage lassen gespeicherte Tageszahlen
 unangetastet (Verlauf) und werden als Auffälligkeit gemeldet; Bilanz und
 Planung nutzen die aktuelle Berechnung.
+
+## 24. Phase 7 / Schritt 5 – Dienstplanfreigabe und Planabschluss
+
+**Entscheidungen (vom Betrieb bestätigt):** Freigabe = prüfen + in den Dienstplan
+übernehmen + Monat sperren (das bisherige „Übernehmen“ ohne Freigabe bleibt als
+inoffizieller Arbeitsstand unverändert); „freigebende Person“ = vom Benutzer
+eingegebener Name mit ausdrücklicher Bestätigung (die App hat kein Benutzer-
+oder Rollenmodell, es werden keine Identitäten erfunden); Zurückziehen löscht
+keine Dienste, es entsperrt den Monat.
+
+**Status:** Die gespeicherten Entwurfsstatus („Entwurf“, „Übernommen“,
+„Verworfen“) bleiben unverändert. Der Freigabestatus wird abgeleitet:
+Entwurf, Prüfbereit (keine blockierenden Fehler), Veraltet, Freigegeben,
+Zurückgezogen (Verworfen nur als Anzeige). Veraltete, übernommene, verworfene
+und Modell-1-Entwürfe können nicht freigegeben werden.
+
+**Prüfung (`release.rs`, ohne eigene Planungslogik):** Wiederverwendet werden
+`validate_positions` bzw. `validate` (Modell 3), `analyze_plan` und die
+bestehende Übernahme (`apply_body`). Einstufung:
+
+- *Blockierend:* jeder Validierungsfehler (Berechtigung, Ruhezeit, Folgen,
+  Urlaub/Abwesenheit, ungültige Mitarbeiter/Positionen …), offene Pflichtpositionen
+  (`UnfilledPosition`/`UnfilledSlot`), veralteter oder geänderter Entwurf, Modell 1,
+  bereits freigegebener Monat, leerer Plan.
+- *Warnung:* ergonomische Auffälligkeiten, deutliche Abweichungen vom fairen
+  Anteil, übrige Validierungswarnungen, vorgemerkter Urlaub im Monat. Warnungen
+  verhindern die Freigabe nicht; weiche Bewertungen werden nie zu Fehlern.
+- *Information:* Anzahl Dienste/Mitarbeiter, genehmigte Urlaube, Feiertage und
+  Feiertagsdienste (ein Feiertag am Sonntag zählt einmal als Dienst), Hinweise.
+
+Die Prüfung ist rein lesend und deterministisch (bis auf den Zeitstempel).
+
+**Freigabe:** `approve_draft` läuft in einer `BEGIN IMMEDIATE`-Transaktion:
+Entwurf neu laden, Fingerprint/Stale prüfen, erneut validieren und Qualität
+auswerten, bei blockierenden Fehlern abbrechen (nichts geändert; bei geänderter
+Basis wird der Entwurf als veraltet markiert), Dienste übernehmen, Version samt
+unveränderlichem Stand der Dienste und Prüfergebnis schreiben, Commit. Es gibt
+kein Zeitfenster zwischen Prüfung und Freigabe; ein Fehler rollt alles zurück.
+Name (1–80 Zeichen) und ausdrückliche Bestätigung sind im Backend Pflicht.
+
+**Schutz:** Ein freigegebener Monat ist gesperrt für Dienste anlegen/ändern/
+verschieben/löschen, Neugenerierung, Übernahme anderer Entwürfe, zweite
+Freigabe (zusätzlich partieller Unique-Index in der Datenbank), genehmigten
+Urlaub (anlegen, ändern, stornieren; Vormerkungen bleiben möglich) und das
+Löschen von Mitarbeitern mit Diensten in diesem Monat. Änderungen an Stammdaten,
+Berechtigungen und Urlaub nach der Freigabe verändern die Version nicht; sie
+erscheinen als „Auswirkungen seit der Freigabe“ (fehlender/geänderter/zusätzlicher
+Dienst, fehlende Berechtigung, inaktiver Mitarbeiter, genehmigter Urlaub).
+
+**Korrektur und Versionen:** Zurückziehen (Name, optional Grund, Bestätigung)
+archiviert die Version und entsperrt den Monat. Die Korrektur erfolgt am
+(entsperrten) Dienstplan oder per neuem Entwurf; die **Korrekturversion** entsteht
+über „Aktuellen Dienstplan als Korrekturversion prüfen/freigeben“ (nur
+positionsbasierte Pläne): gleiche Prüfung, neue Version mit Verweis auf die
+vorherige. Die alte Version bleibt samt Stand der Dienste unverändert. Grenze:
+Es gibt keine separate „Änderungskopie“-Datenstruktur; während der Korrektur
+ist der Plan der normale, bearbeitbare Dienstplan.
+
+**Historie (Migration v4, nur neue Tabellen):** `schedule_releases` (Version,
+Status, Quelle, Entwurf, Modell, Fingerprint, Inhalts-Hash, Vorgänger, Freigabe
+und Zurückziehung mit Person/Zeit/Grund, Prüfergebnis), `schedule_release_items`
+(Stand der Dienste mit Namen/Positionen), `schedule_release_events`
+(Ereignisprotokoll). Trigger machen die Historie unveränderlich (kein Löschen,
+keine Änderung außer dem einmaligen Übergang „freigegeben → zurückgezogen“).
+
+**Oberfläche:** Bereich „Freigabe“ im Generator (Status, blockierende Fehler,
+Warnungen, Informationen, Besetzungsgrad, Qualität, letzte Prüfung, Bestätigungsdialog
+mit Name, Historie) und Statuszeile in der Monatsansicht.
+
+**Einschränkungen:** Korrekturversion nur für Modell 2; Freigeben und
+Zurückziehen sind per Name und Bestätigung, nicht per Anmeldung abgesichert;
+Zeitstempel in UTC gespeichert und lokal angezeigt.

@@ -549,6 +549,9 @@ pub fn create_entry(
             "Ein neuer Urlaubseintrag kann nicht direkt storniert angelegt werden.".to_string(),
         );
     }
+    if input.status == VacationStatus::Approved {
+        super::release::ensure_span_unlocked(connection, input.start, input.end)?;
+    }
     let calculation = validate_entry(connection, &input, None)?;
     connection
         .execute(
@@ -570,6 +573,13 @@ pub fn update_entry(connection: &Connection, input: EntryInput) -> Result<Vacati
             "Der Mitarbeiter eines Urlaubseintrags kann nicht gewechselt werden.".to_string(),
         );
     }
+    // Genehmigter Urlaub (alt oder neu) darf einen freigegebenen Plan nicht still verändern.
+    if existing.status == VacationStatus::Approved {
+        super::release::ensure_span_unlocked(connection, existing.start, existing.end)?;
+    }
+    if input.status == VacationStatus::Approved {
+        super::release::ensure_span_unlocked(connection, input.start, input.end)?;
+    }
     let calculation = validate_entry(connection, &input, Some(&input.id))?;
     connection
         .execute(
@@ -583,7 +593,10 @@ pub fn update_entry(connection: &Connection, input: EntryInput) -> Result<Vacati
 
 /// Storniert einen Eintrag (bleibt als Verlauf erhalten, wirkt nirgends mehr).
 pub fn cancel_entry(connection: &Connection, id: &str) -> Result<VacationEntry, String> {
-    entry_by_id(connection, id)?;
+    let existing = entry_by_id(connection, id)?;
+    if existing.status == VacationStatus::Approved {
+        super::release::ensure_span_unlocked(connection, existing.start, existing.end)?;
+    }
     connection
         .execute("UPDATE vacation_entries SET status = 'storniert', updated_at = CURRENT_TIMESTAMP WHERE id = ?1", params![id])
         .map_err(db_error("Urlaubseintrag konnte nicht storniert werden"))?;

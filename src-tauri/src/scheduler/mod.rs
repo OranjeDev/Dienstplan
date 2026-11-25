@@ -38,6 +38,8 @@ pub mod position_balance;
 pub mod position_generator;
 pub mod position_validate;
 pub mod quality;
+pub mod release;
+pub mod release_commands;
 pub mod repository;
 pub mod rules;
 pub mod schedule_view;
@@ -77,6 +79,8 @@ mod position_repository_tests;
 mod position_validate_tests;
 #[cfg(test)]
 mod quality_tests;
+#[cfg(test)]
+mod release_tests;
 #[cfg(test)]
 mod repository_tests;
 #[cfg(test)]

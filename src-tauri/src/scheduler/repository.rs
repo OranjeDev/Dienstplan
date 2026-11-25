@@ -165,6 +165,8 @@ pub enum ApplyOutcome {
     NotDraft,
     /// Entwurf im alten Planungsmodell (E8) – nicht übernehmbar.
     LegacyModel,
+    /// Der Monat ist freigegeben: keine Übernahme eines anderen Entwurfs.
+    MonthLocked,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -440,7 +442,7 @@ pub fn fingerprint(connection: &Connection, context: &MonthContext) -> Result<St
         .collect())
 }
 
-fn new_id(connection: &Connection) -> Result<String, String> {
+pub(super) fn new_id(connection: &Connection) -> Result<String, String> {
     connection
         .query_row("SELECT lower(hex(randomblob(16)))", [], |row| row.get(0))
         .map_err(|error| format!("ID konnte nicht erzeugt werden: {error}"))
@@ -450,14 +452,14 @@ fn new_id(connection: &Connection) -> Result<String, String> {
 // Entwürfe lesen
 // ---------------------------------------------------------------------------
 
-struct DraftRow {
-    summary: DraftSummary,
-    config: PlannerConfig,
-    base_fingerprint: String,
-    report: Option<DraftReport>,
+pub(super) struct DraftRow {
+    pub(super) summary: DraftSummary,
+    pub(super) config: PlannerConfig,
+    pub(super) base_fingerprint: String,
+    pub(super) report: Option<DraftReport>,
 }
 
-fn read_draft_row(connection: &Connection, draft_id: &str) -> Result<DraftRow, String> {
+pub(super) fn read_draft_row(connection: &Connection, draft_id: &str) -> Result<DraftRow, String> {
     connection
         .query_row(
             r#"
@@ -520,7 +522,7 @@ fn read_draft_row(connection: &Connection, draft_id: &str) -> Result<DraftRow, S
 }
 
 /// Entwürfe im alten Planungsmodell (1) sind gesperrt (E8).
-fn ensure_current_model(row: &DraftRow) -> Result<(), String> {
+pub(super) fn ensure_current_model(row: &DraftRow) -> Result<(), String> {
     if !is_editable_planning_model(row.summary.planning_model) {
         Err(LEGACY_MODEL_MESSAGE.to_string())
     } else {
@@ -604,7 +606,7 @@ pub fn list_drafts(
         .collect()
 }
 
-fn mark_stale(connection: &Connection, draft_id: &str) -> Result<(), String> {
+pub(super) fn mark_stale(connection: &Connection, draft_id: &str) -> Result<(), String> {
     connection
         .execute(
             r#"
@@ -816,6 +818,7 @@ pub fn generate_draft(
     progress: &mut dyn FnMut(Progress),
 ) -> Result<DraftDetail, String> {
     let context = MonthContext::new(year, month)?;
+    super::release::ensure_generation_allowed(connection, year, month)?;
     let config = PlannerConfig {
         seed,
         ..PlannerConfig::default()
@@ -1146,78 +1149,140 @@ fn apply_in_transaction(
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| format!("Übernahme konnte nicht gestartet werden: {error}"))?;
+    match apply_body(&transaction, draft_id, acknowledged_incomplete)? {
+        ApplyStep::Rejected(result) => Ok(result),
+        ApplyStep::Ready {
+            row,
+            inserted,
+            report,
+        } => finish_apply(transaction, &row, draft_id, inserted, report),
+    }
+}
 
-    let row = read_draft_row(&transaction, draft_id)?;
+/// Zwischenergebnis der Übernahme: abgelehnt oder bereit zum Abschluss
+/// (Dienste sind bereits in der noch offenen Transaktion geschrieben).
+#[allow(clippy::large_enum_variant)]
+pub(super) enum ApplyStep {
+    Rejected(ApplyResult),
+    Ready {
+        row: DraftRow,
+        inserted: u32,
+        report: PlanReport,
+    },
+}
+
+/// Prüfung und Schreiben der Übernahme innerhalb einer offenen Transaktion.
+/// Wird von der normalen Übernahme und der Freigabe gemeinsam genutzt (keine
+/// zweite Übernahmelogik).
+pub(super) fn apply_body(
+    transaction: &Connection,
+    draft_id: &str,
+    acknowledged_incomplete: bool,
+) -> Result<ApplyStep, String> {
+    let row = read_draft_row(transaction, draft_id)?;
     if row.summary.status != STATUS_DRAFT {
-        return Ok(rejected(
+        return Ok(ApplyStep::Rejected(rejected(
             ApplyOutcome::NotDraft,
             format!(
                 "Der Entwurf hat den Status „{}“ und kann nicht übernommen werden.",
                 row.summary.status
             ),
             None,
-        ));
+        )));
     }
     if let Err(message) = ensure_current_model(&row) {
-        return Ok(rejected(ApplyOutcome::LegacyModel, message, None));
+        return Ok(ApplyStep::Rejected(rejected(
+            ApplyOutcome::LegacyModel,
+            message,
+            None,
+        )));
+    }
+    if let Some(release) =
+        super::release::active_release(transaction, row.summary.year, row.summary.month)?
+    {
+        return Ok(ApplyStep::Rejected(rejected(
+            ApplyOutcome::MonthLocked,
+            super::release::locked_message(&release),
+            None,
+        )));
     }
     if row.summary.is_stale {
-        return Ok(rejected(
+        return Ok(ApplyStep::Rejected(rejected(
             ApplyOutcome::Stale,
             "Der Entwurf ist veraltet. Bitte zuerst „Erneut prüfen“ oder neu generieren.",
             None,
-        ));
+        )));
     }
 
     let context = MonthContext::new(row.summary.year, row.summary.month)?;
-    if fingerprint_for_model(&transaction, &context, row.summary.planning_model)?
+    if fingerprint_for_model(transaction, &context, row.summary.planning_model)?
         != row.base_fingerprint
     {
-        return Ok(rejected(
+        return Ok(ApplyStep::Rejected(rejected(
             ApplyOutcome::BaseChanged,
             "Der Dienstplan wurde seit der Erstellung des Entwurfs geändert. Der Entwurf ist jetzt \
              veraltet und muss erneut geprüft werden. Es wurde nichts übernommen.",
             None,
-        ));
+        )));
     }
 
     // Positionsbasiert (Modell 2): eigene unabhängige Prüfung, Übernahme mit Positionsbezug.
     if row.summary.planning_model == PLANNING_MODEL_POSITIONS {
-        let input =
-            load_position_planning_input(&transaction, row.summary.year, row.summary.month)?;
-        let assignments = load_position_assignments(&transaction, draft_id)?;
+        let input = load_position_planning_input(transaction, row.summary.year, row.summary.month)?;
+        let assignments = load_position_assignments(transaction, draft_id)?;
         let report = to_plan_report(&validate_positions(&input, &assignments)?);
         if let Some(rejection) = check_applicable(&report, acknowledged_incomplete) {
-            return Ok(rejection);
+            return Ok(ApplyStep::Rejected(rejection));
         }
-        let inserted =
-            match insert_position_assignments(&transaction, draft_id, &assignments, &input.catalog)
-            {
-                Ok(count) => count,
-                Err(message) => {
-                    return Ok(rejected(ApplyOutcome::Collision, message, Some(report)))
-                }
-            };
-        return finish_apply(transaction, &row, draft_id, inserted, report);
+        let inserted = match insert_position_assignments(
+            transaction,
+            draft_id,
+            &assignments,
+            &input.catalog,
+        ) {
+            Ok(count) => count,
+            Err(message) => {
+                return Ok(ApplyStep::Rejected(rejected(
+                    ApplyOutcome::Collision,
+                    message,
+                    Some(report),
+                )))
+            }
+        };
+        return Ok(ApplyStep::Ready {
+            row,
+            inserted,
+            report,
+        });
     }
 
     let input = load_planning_input(
-        &transaction,
+        transaction,
         row.summary.year,
         row.summary.month,
         row.config.clone(),
     )?;
-    let assignments = load_assignments(&transaction, draft_id)?;
+    let assignments = load_assignments(transaction, draft_id)?;
     let report = validate(&input, &assignments)?;
     if let Some(rejection) = check_applicable(&report, acknowledged_incomplete) {
-        return Ok(rejection);
+        return Ok(ApplyStep::Rejected(rejection));
     }
 
-    let inserted = match insert_assignments(&transaction, draft_id, &assignments, &row.config) {
+    let inserted = match insert_assignments(transaction, draft_id, &assignments, &row.config) {
         Ok(count) => count,
-        Err(message) => return Ok(rejected(ApplyOutcome::Collision, message, Some(report))),
+        Err(message) => {
+            return Ok(ApplyStep::Rejected(rejected(
+                ApplyOutcome::Collision,
+                message,
+                Some(report),
+            )))
+        }
     };
-    finish_apply(transaction, &row, draft_id, inserted, report)
+    Ok(ApplyStep::Ready {
+        row,
+        inserted,
+        report,
+    })
 }
 
 /// Ungültig → abgelehnt; unvollständig ohne Bestätigung → abgelehnt.
@@ -1249,6 +1314,26 @@ fn finish_apply(
     inserted: u32,
     report: PlanReport,
 ) -> Result<ApplyResult, String> {
+    mark_applied(&transaction, row, draft_id)?;
+    transaction
+        .commit()
+        .map_err(|error| format!("Übernahme fehlgeschlagen: {error}"))?;
+
+    Ok(ApplyResult {
+        outcome: ApplyOutcome::Applied,
+        inserted,
+        message: format!("{inserted} Dienste wurden in den Dienstplan übernommen."),
+        report: Some(report),
+    })
+}
+
+/// Setzt den Entwurf auf „Übernommen“ und lässt die anderen offenen Entwürfe
+/// des Monats veralten (innerhalb der Übernahmetransaktion).
+pub(super) fn mark_applied(
+    transaction: &Connection,
+    row: &DraftRow,
+    draft_id: &str,
+) -> Result<(), String> {
     transaction
         .execute(
             r#"
@@ -1270,16 +1355,7 @@ fn finish_apply(
             params![row.summary.year, row.summary.month, STATUS_DRAFT, draft_id],
         )
         .map_err(|error| format!("Übernahme fehlgeschlagen: {error}"))?;
-    transaction
-        .commit()
-        .map_err(|error| format!("Übernahme fehlgeschlagen: {error}"))?;
-
-    Ok(ApplyResult {
-        outcome: ApplyOutcome::Applied,
-        inserted,
-        message: format!("{inserted} Dienste wurden in den Dienstplan übernommen."),
-        report: Some(report),
-    })
+    Ok(())
 }
 
 /// Fügt Entwurfsdienste in `shifts` ein. Bei einem bestehenden Eintrag
@@ -1576,7 +1652,7 @@ pub fn build_position_report(
 
 /// Zusammenfassung im bisherigen Berichtsformat (Status, Kennzahlen,
 /// Stunden, Wünsche, Konflikte); die Schichttypen-Besetzung entfällt.
-fn to_plan_report(report: &PositionPlanReport) -> PlanReport {
+pub(super) fn to_plan_report(report: &PositionPlanReport) -> PlanReport {
     PlanReport {
         status: report.status,
         year: report.year,
@@ -1736,6 +1812,7 @@ pub fn generate_position_draft(
     progress: &mut dyn FnMut(Progress),
 ) -> Result<DraftDetail, String> {
     let context = MonthContext::new(year, month)?;
+    super::release::ensure_generation_allowed(connection, year, month)?;
     progress(Progress {
         phase: "laden".into(),
         percent: 1,
