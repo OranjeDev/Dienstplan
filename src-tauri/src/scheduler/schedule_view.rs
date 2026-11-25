@@ -16,9 +16,8 @@ use super::calendar::MonthContext;
 use super::catalog::{is_valid_color, PlanningCatalog};
 use super::model::WishPriority;
 use super::position_validate::{validate_positions, PositionEntryKind, PositionPlanningInput};
-use chrono::{Datelike, Duration, NaiveDate, Weekday};
+use chrono::{Datelike, NaiveDate, Weekday};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -137,15 +136,6 @@ pub struct EmployeeHours {
     pub target_status: String,
 }
 
-/// Arbeitsstunden je Mitarbeiter und ISO-Woche (Beginn Montag).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WeekHours {
-    pub week_start: NaiveDate,
-    pub employee_id: String,
-    pub hours: f64,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MonthView {
@@ -157,7 +147,6 @@ pub struct MonthView {
     pub positions: Vec<PositionCoverageRow>,
     pub day_totals: Vec<DayTotal>,
     pub hours: Vec<EmployeeHours>,
-    pub week_hours: Vec<WeekHours>,
     /// Vorgemerkter (noch nicht genehmigter) Urlaub – nur Anzeige, keine
     /// feste Abwesenheit und ohne Wirkung auf die Planung.
     pub planned_vacation: Vec<ViewPlanned>,
@@ -214,15 +203,7 @@ pub fn month_view(input: &PositionPlanningInput) -> Result<MonthView, String> {
     let report = validate_positions(input, &[])?;
 
     let mut cells = Vec::new();
-    let mut week_hours: BTreeMap<(NaiveDate, String), f64> = BTreeMap::new();
     for entry in &input.fixed {
-        if let PositionEntryKind::Work { duration_min, .. } = &entry.kind {
-            let monday =
-                entry.date - Duration::days(entry.date.weekday().num_days_from_monday() as i64);
-            *week_hours
-                .entry((monday, entry.employee_id.clone()))
-                .or_default() += *duration_min as f64 / 60.0;
-        }
         if !context.contains(entry.date) {
             continue;
         }
@@ -390,14 +371,6 @@ pub fn month_view(input: &PositionPlanningInput) -> Result<MonthView, String> {
         positions: rows,
         day_totals,
         hours,
-        week_hours: week_hours
-            .into_iter()
-            .map(|((week_start, employee_id), hours)| WeekHours {
-                week_start,
-                employee_id,
-                hours,
-            })
-            .collect(),
         planned_vacation: Vec::new(),
     })
 }

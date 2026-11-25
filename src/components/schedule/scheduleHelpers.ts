@@ -85,21 +85,8 @@ export function formatShortDate(isoDate: string) {
   return `${day}.${month}.`
 }
 
-/** Montag der Woche eines ISO-Datums (lokal, ohne Zeitzonenverschiebung). */
-export function weekStartOf(isoDate: string) {
-  const date = new Date(`${isoDate}T12:00:00`)
-  date.setDate(date.getDate() - ((date.getDay() + 6) % 7))
-  return toIsoDate(date)
-}
-
 export function toIsoDate(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
-}
-
-export function addDays(isoDate: string, days: number) {
-  const date = new Date(`${isoDate}T12:00:00`)
-  date.setDate(date.getDate() + days)
-  return toIsoDate(date)
 }
 
 /** CSS-Klasse und Kurztext zur Stundenlage gegenüber dem Monatsziel. */

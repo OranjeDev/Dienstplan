@@ -445,80 +445,6 @@
   font-weight: 700;
 }
 
-/* ---------- Wochenleiste ---------- */
-
-.sched-weekly {
-  margin-bottom: 10px;
-  padding: 8px 12px;
-  border: 1px solid var(--sched-border);
-  border-radius: 10px;
-  background: var(--sched-surface);
-}
-
-.sched-weekly-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 7px;
-  font-size: 11px;
-  font-weight: 800;
-  color: #5f5549;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.sched-mini-button {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid var(--sched-border);
-  border-radius: 6px;
-  background: var(--sched-surface-alt);
-  cursor: pointer;
-}
-
-.sched-mini-button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.sched-weekly-items {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.sched-weekly-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 4px 7px;
-  border: 1px solid var(--sched-border);
-  border-radius: 7px;
-  background: var(--sched-surface-alt);
-  font-size: 11px;
-  line-height: 1.2;
-}
-
-.sched-weekly-item span {
-  font-weight: 700;
-}
-
-.sched-status-ok {
-  background: var(--sched-ok-bg);
-  border-color: #b9d8bf;
-}
-
-.sched-status-warning {
-  background: var(--sched-warning-bg);
-  border-color: var(--sched-warning-border);
-}
-
-.sched-status-over {
-  background: var(--sched-missing-bg);
-  border-color: #e3aaa5;
-}
-
 /* ---------- Übersichtstabellen ---------- */
 
 .sched-panels {
@@ -805,14 +731,6 @@
   cursor: default;
 }
 
-.sched-weekly-note {
-  margin-left: auto;
-  font-size: 10px;
-  font-weight: 500;
-  text-transform: none;
-  letter-spacing: 0;
-  color: var(--sched-muted);
-}
 
 .sched-swatch-holiday {
   background: var(--sched-holiday-bg);

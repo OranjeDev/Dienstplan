@@ -79,13 +79,6 @@ export type EmployeeHours = {
   targetStatus: string
 }
 
-export type WeekHours = {
-  /** Montag der ISO-Woche */
-  weekStart: string
-  employeeId: string
-  hours: number
-}
-
 export type MonthView = {
   year: number
   month: number
@@ -95,7 +88,6 @@ export type MonthView = {
   positions: PositionCoverageRow[]
   dayTotals: DayTotal[]
   hours: EmployeeHours[]
-  weekHours: WeekHours[]
   /** Vorgemerkter Urlaub – nur Anzeige, keine feste Abwesenheit */
   plannedVacation?: { employeeId: string; date: string }[]
 }

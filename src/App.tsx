@@ -13,10 +13,10 @@ import PermissionMatrixView from "./components/PermissionMatrixView"
 import VacationPlanning from "./components/VacationPlanning"
 import MonthMatrix, { type MatrixEmployee } from "./components/schedule/MonthMatrix"
 import CoverageSummary from "./components/schedule/CoverageSummary"
-import HoursSummary, { WeeklyHoursBar } from "./components/schedule/HoursSummary"
+import HoursSummary from "./components/schedule/HoursSummary"
 import ScheduleLegend from "./components/schedule/ScheduleLegend"
 import ShiftCellDialog from "./components/schedule/ShiftCellDialog"
-import { cellKey, indexMonthView, toIsoDate } from "./components/schedule/scheduleHelpers"
+import { cellKey, indexMonthView } from "./components/schedule/scheduleHelpers"
 import { sortEmployeesByName } from "./lib/employeeOrder"
 import "./components/schedule/MonthSchedule.css"
 import { getMonthSchedule } from "./api/schedule"
@@ -243,12 +243,6 @@ function App() {
   }, [employees, monthView])
 
   const monthIndex = useMemo(() => (monthView ? indexMonthView(monthView) : null), [monthView])
-
-  const today = toIsoDate(new Date())
-  const referenceDate =
-    monthView && today.startsWith(`${viewYear}-${String(viewMonth).padStart(2, "0")}`)
-      ? today
-      : `${viewYear}-${String(viewMonth).padStart(2, "0")}-01`
 
   const getShift = (employeeId: string, date: string) =>
     shifts.find((shift) => shift.employeeId === employeeId && shift.date === date)
@@ -635,13 +629,6 @@ function App() {
               </section>
             ) : (
               <>
-                <WeeklyHoursBar
-                  key={`${viewYear}-${viewMonth}`}
-                  view={monthView}
-                  employees={matrixEmployees}
-                  referenceDate={referenceDate}
-                />
-
                 <section className="sched-card">
                   <MonthMatrix
                     view={monthView}

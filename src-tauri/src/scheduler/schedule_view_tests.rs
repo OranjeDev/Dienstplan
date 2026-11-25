@@ -395,24 +395,13 @@ fn hours_match_existing_target_calculation() {
 }
 
 #[test]
-fn week_hours_use_actual_durations_across_month_borders() {
+fn entries_of_the_previous_month_are_not_shown_as_cells() {
     let mut input = input();
-    // KW ab Mo 30.11.2026: Dienst im Vormonat zählt zur Woche (Ladefenster).
     input.fixed = vec![
         fixed("e1", date(2026, 11, 30), work(Some("p-lf"), "LF", 360, 480)),
         fixed("e1", d(1), work(None, "Lang", 1200, 720)),
-        fixed("e1", d(7), work(Some("p-lf"), "LF", 360, 480)),
     ];
     let view = month_view(&input).unwrap();
-    let week = |start: NaiveDate| {
-        view.week_hours
-            .iter()
-            .find(|w| w.employee_id == "e1" && w.week_start == start)
-            .map(|w| w.hours)
-    };
-    assert_eq!(week(date(2026, 11, 30)), Some(20.0));
-    assert_eq!(week(d(7)), Some(8.0));
-    // Vormonat erscheint nicht als Zelle.
     assert!(view
         .cells
         .iter()
