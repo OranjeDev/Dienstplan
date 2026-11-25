@@ -16,6 +16,7 @@ use super::calendar::MonthContext;
 use super::catalog::{is_valid_color, PlanningCatalog};
 use super::model::WishPriority;
 use super::position_validate::{validate_positions, PositionEntryKind, PositionPlanningInput};
+use super::targets::DutyTargetRange;
 use chrono::{Datelike, NaiveDate, Weekday};
 use serde::{Deserialize, Serialize};
 
@@ -134,6 +135,11 @@ pub struct EmployeeHours {
     pub legacy_entries: u32,
     /// Unterdeckung / Soll erreicht / Überschreitung / kein Planungsziel.
     pub target_status: String,
+    /// Dienste im Monat und Lage gegenüber dem Dienst-Zielbereich (Spezifikation 25).
+    pub duties: u32,
+    pub duty_target: Option<DutyTargetRange>,
+    pub duty_deviation: i32,
+    pub duty_status: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -338,6 +344,10 @@ pub fn month_view(input: &PositionPlanningInput) -> Result<MonthView, String> {
             difference_h: stats.deviation_hours,
             legacy_entries: stats.legacy_entries,
             target_status: stats.target_status.clone(),
+            duties: stats.duties,
+            duty_target: stats.duty_target,
+            duty_deviation: stats.duty_deviation,
+            duty_status: stats.duty_status.clone(),
         })
         .collect();
 

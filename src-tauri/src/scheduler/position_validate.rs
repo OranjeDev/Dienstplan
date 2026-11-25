@@ -22,8 +22,9 @@ use super::sequence_rules::{
     absolute_minute, anchor, check_sequence, involves_draft, SequenceLimits, TimedWork,
 };
 use super::targets::{
-    position_monthly_target, position_target_status, round2, EmployeeTarget, STATUS_OVER,
-    STATUS_UNDER,
+    duty_deviation, duty_target_status, position_duty_target, position_monthly_target,
+    position_target_status, round2, DutyTargetRange, EmployeeTarget, DUTY_STATUS_OVER,
+    DUTY_STATUS_UNDER,
 };
 use super::validate::{wish_conflict, PlanStatus, Summary, WishOutcome};
 use chrono::NaiveDate;
@@ -219,6 +220,19 @@ pub struct PositionEmployeeStats {
     pub total_hours: f64,
     pub deviation_hours: f64,
     pub target_status: String,
+    /// Dienste im Monat (alle Arbeitsdienste: Entwurf und eingetragene Dienste, auch
+    /// Altdienste ohne Position – dieselbe Grundlage wie die gearbeiteten Stunden).
+    #[serde(default)]
+    pub duties: u32,
+    /// Dienst-Zielbereich des Monats (Spezifikation 25); `None` für inaktive Personen.
+    #[serde(default)]
+    pub duty_target: Option<DutyTargetRange>,
+    /// Abstand zum Zielbereich in Diensten: unter dem Bereich negativ, darüber positiv, sonst 0.
+    #[serde(default)]
+    pub duty_deviation: i32,
+    /// „unter dem Zielbereich“ / „im Zielbereich“ / „über dem Zielbereich“ / „kein Planungsziel“.
+    #[serde(default)]
+    pub duty_status: String,
     /// Dienste im Monat je Positionskürzel (fixiert mit Position + Entwurf).
     pub per_position: BTreeMap<String, u32>,
     /// Fixierte Arbeitsdienste ohne Position im Monat.
@@ -253,50 +267,43 @@ fn fmt(date: NaiveDate) -> String {
     date.format("%d.%m.%Y").to_string()
 }
 
-/// Stundenbewertung gegen das Monatsziel (Modell 2). Die Obergrenze
-/// (Ziel + Toleranz) ist eine harte Regel für Entwurfsdienste; Unterdeckung
-/// und Überschreitung des Ziels sind nur Hinweise und ändern den Planstatus
-/// nicht. Inaktive Mitarbeiter haben kein Ziel und werden nicht bewertet.
-fn assess_position_hours(
+/// Bewertung der Dienstzahl gegen den Zielbereich (Modell 2, Spezifikation 25.4).
+///
+/// Der Zielbereich ist **weich**: unter dem Bereich ein Hinweis (Info), im Bereich
+/// keine Meldung, darüber eine Warnung. Beides ändert weder den Planstatus noch
+/// die Freigabe. Eine harte Obergrenze gibt es für Modell 2 nicht mehr. Meldungen
+/// gibt es nur für planbare, aktive Personen. Bei struktureller Unterdeckung
+/// (`structural`) ersetzt ein zusammengefasster Hinweis die Einzelhinweise
+/// unter dem Bereich; Warnungen über dem Bereich bleiben einzeln.
+fn assess_duty_target(
     employee: &PlanEmployee,
-    total: f64,
-    target_h: f64,
-    max_total_h: f64,
+    duties: u32,
+    range: DutyTargetRange,
     status: &str,
-    has_draft: bool,
+    structural: bool,
 ) -> Option<Conflict> {
-    if !employee.active {
+    if !employee.active || !employee.is_plannable() {
         return None;
     }
     let name = &employee.display_name;
-    let deviation = round2(total - target_h);
-    let conflict = if total > max_total_h + 1e-9 {
-        if has_draft {
-            Conflict::new(
-                ConflictCode::CapExceeded,
-                Severity::Error,
-                format!(
-                    "{name}: {total:.0} h geplant, Obergrenze {max_total_h:.0} h (Monatsziel {target_h:.0} h + Toleranz)."
-                ),
-            )
-        } else {
-            Conflict::new(
-                ConflictCode::PreexistingConflict,
-                Severity::Warning,
-                format!("{name}: bestehende Einträge ergeben {total:.0} h und liegen über der Obergrenze {max_total_h:.0} h."),
-            )
-        }
-    } else if employee.is_plannable() && status == STATUS_UNDER {
+    let deviation = duty_deviation(duties, range);
+    let conflict = if status == DUTY_STATUS_UNDER && !structural {
         Conflict::new(
-            ConflictCode::TargetUnder,
+            ConflictCode::DutyTargetUnder,
             Severity::Info,
-            format!("{name}: Unterdeckung – {total:.0} h von {target_h:.0} h Monatsziel ({deviation:+.0} h)."),
+            format!(
+                "{name}: {duties} Dienste, unter dem Zielbereich {}–{} ({deviation:+}). Das ist keine Unterbesetzung einer Position.",
+                range.min, range.max
+            ),
         )
-    } else if employee.is_plannable() && status == STATUS_OVER {
+    } else if status == DUTY_STATUS_OVER {
         Conflict::new(
-            ConflictCode::TargetOver,
-            Severity::Info,
-            format!("{name}: Überschreitung – {total:.0} h bei {target_h:.0} h Monatsziel ({deviation:+.0} h, innerhalb der Obergrenze)."),
+            ConflictCode::DutyTargetOver,
+            Severity::Warning,
+            format!(
+                "{name}: {duties} Dienste, über dem Zielbereich {}–{} ({deviation:+}).",
+                range.min, range.max
+            ),
         )
     } else {
         return None;
@@ -699,6 +706,30 @@ pub fn validate_positions(
 
     // Stunden je Mitarbeiter (tatsächliche Dauer aus Katalog bzw. Historie).
     let weekdays = super::calendar::weekdays_in_month(&context);
+    // Dienst-Zielbereich des Monats (Februar 20–21, sonst 25–26; Spezifikation 25).
+    let duty_range = position_duty_target(&context);
+    // Strukturelle Unterdeckung: Der Positionsbedarf des Monats reicht rechnerisch nicht,
+    // damit jede aktive, planbare Person die untere Grenze erreicht. Das ist keine
+    // Unterbesetzung einer Position und wird einmal zusammengefasst ausgewiesen.
+    let target_group = employees
+        .iter()
+        .filter(|e| e.active && e.is_plannable())
+        .count() as u32;
+    let structural = target_group > 0 && required_slots < target_group * duty_range.min;
+    if structural {
+        let average = required_slots as f64 / target_group as f64;
+        conflicts.push(Conflict::new(
+            ConflictCode::StructuralDutyGap,
+            Severity::Info,
+            format!(
+                "Bedarf {required_slots} Dienste für {target_group} Personen: Ø {average:.1} je Person, Zielbereich {}–{}; rechnerisch fehlen {}–{} Dienste. Strukturelle Unterdeckung des Zielbereichs, keine Unterbesetzung einer Position.",
+                duty_range.min,
+                duty_range.max,
+                target_group * duty_range.min - required_slots,
+                (target_group * duty_range.max).saturating_sub(required_slots)
+            ),
+        ));
+    }
     let mut stats = Vec::new();
     for (e, employee) in employees.iter().enumerate() {
         let (
@@ -752,13 +783,14 @@ pub fn validate_positions(
         let total = already + draft_hours;
         let plannable = employee.is_plannable();
         let status = position_target_status(employee.active, total, monthly_target_h);
-        conflicts.extend(assess_position_hours(
+        let duties = fixed_shifts + draft_shifts;
+        let duty_status = duty_target_status(employee.active, duties, duty_range);
+        conflicts.extend(assess_duty_target(
             employee,
-            total,
-            monthly_target_h,
-            max_total_h,
-            status,
-            draft_shifts > 0,
+            duties,
+            duty_range,
+            duty_status,
+            structural,
         ));
         if employee.active && employee.excluded {
             conflicts.push(
@@ -800,6 +832,14 @@ pub fn validate_positions(
             total_hours: round2(total),
             deviation_hours: round2(total - monthly_target_h),
             target_status: status.to_string(),
+            duties,
+            duty_target: employee.active.then_some(duty_range),
+            duty_deviation: if employee.active {
+                duty_deviation(duties, duty_range)
+            } else {
+                0
+            },
+            duty_status: duty_status.to_string(),
             per_position,
             legacy_entries: legacy,
         });

@@ -559,6 +559,13 @@ pub enum ConflictCode {
     StructuralTargetGap,
     TargetUnder,
     TargetOver,
+    /// Modell 2: Dienstzahl unter dem Zielbereich (Hinweis, nie eine Sperre).
+    DutyTargetUnder,
+    /// Modell 2: Dienstzahl über dem Zielbereich (Warnung, nie eine Sperre).
+    DutyTargetOver,
+    /// Modell 2: Der Positionsbedarf reicht rechnerisch nicht für die untere
+    /// Grenze des Zielbereichs (zusammengefasster Hinweis, keine Unterbesetzung).
+    StructuralDutyGap,
     WishImportantViolated,
     PreexistingConflict,
     OverstaffedFixed,

@@ -315,10 +315,11 @@ fn status_under_reached_and_over() {
         ),
         (-8.0, STATUS_UNDER)
     );
-    assert!(under
+    // Phase 2: Die Stundenhinweise entfallen für Modell 2 (Hinweise laufen auf Dienstbasis).
+    assert!(!under
         .conflicts
         .iter()
-        .any(|c| c.code == ConflictCode::TargetUnder && c.severity == Severity::Info));
+        .any(|c| matches!(c.code, ConflictCode::TargetUnder | ConflictCode::TargetOver)));
     let reached = vacation(22);
     assert_eq!(
         (
@@ -339,10 +340,10 @@ fn status_under_reached_and_over() {
         ),
         (8.0, STATUS_OVER)
     );
-    assert!(over
+    assert!(!over
         .conflicts
         .iter()
-        .any(|c| c.code == ConflictCode::TargetOver && c.severity == Severity::Info));
+        .any(|c| matches!(c.code, ConflictCode::TargetUnder | ConflictCode::TargetOver)));
     // Unter-/Überschreitung des Ziels sind keine Fehler.
     for report in [&under, &reached, &over] {
         assert!(errors(report).is_empty());

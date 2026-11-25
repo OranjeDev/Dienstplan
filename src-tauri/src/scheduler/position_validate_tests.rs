@@ -497,7 +497,7 @@ fn more_than_three_nights_and_two_free_days_after_block() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn monthly_target_and_plus_8_hour_cap() {
+fn monthly_hours_stay_visible_but_the_old_cap_is_no_longer_a_hard_rule() {
     let mut input = input();
     // Wochenstunden bestimmen das Ziel nicht mehr (Schritt 8): 176 h, Obergrenze 184 h.
     input.employees[0].weekly_hours = 5.0;
@@ -520,12 +520,12 @@ fn monthly_target_and_plus_8_hour_cap() {
     assert_eq!(e1.target_status, "Überschreitung");
     assert!(!has(&report, ConflictCode::CapExceeded, Severity::Error));
 
+    // Phase 2 (Spezifikation 25.4): Die Obergrenze von 184 h / 23 Diensten ist für Modell 2
+    // keine harte Regel mehr – ein dritter Dienst (192 h) ist kein Fehler.
     let three: Vec<_> = [23, 25, 27].iter().map(|&day| a("e1", day, "f1")).collect();
-    assert!(has(
-        &validate(&input, &three),
-        ConflictCode::CapExceeded,
-        Severity::Error
-    ));
+    let over_cap = validate(&input, &three);
+    assert!(!has(&over_cap, ConflictCode::CapExceeded, Severity::Error));
+    assert!(errors(&over_cap).is_empty(), "{:?}", errors(&over_cap));
 
     // Urlaub wird mit 8 h angerechnet.
     input
@@ -538,8 +538,14 @@ fn monthly_target_and_plus_8_hour_cap() {
         .find(|s| s.employee_id == "e2")
         .unwrap();
     assert_eq!(e2.target.absence_credit_h, 8.0);
-    // Unterschreitung des Solls ist nur ein Hinweis.
-    assert!(has(&report, ConflictCode::TargetUnder, Severity::Info));
+    // Der Stundenhinweis entfällt für Modell 2; bei diesem Bedarf (8 Personen, 147 Plätze)
+    // erscheint stattdessen der zusammengefasste Hinweis zur strukturellen Unterdeckung.
+    assert!(!has(&report, ConflictCode::TargetUnder, Severity::Info));
+    assert!(has(
+        &report,
+        ConflictCode::StructuralDutyGap,
+        Severity::Info
+    ));
     assert!(errors(&report).is_empty());
 }
 
@@ -789,4 +795,271 @@ fn json_contract_of_report() {
         .map(|c| c["code"].as_str().unwrap().to_string())
         .collect();
     assert!(codes.contains(&"UNFILLED_POSITION".to_string()));
+}
+
+// ---------------------------------------------------------------------------
+// Dienst-Zielbereiche (Phase 7, Spezifikation Abschnitt 25)
+// ---------------------------------------------------------------------------
+
+/// Nur e1 ist planbar: 147 Plätze im Dezember (≥ 25), also keine strukturelle Unterdeckung.
+fn single_person_input() -> PositionPlanningInput {
+    let mut input = input();
+    input.employees.truncate(1);
+    input.permissions.retain(|p| p.employee_id == "e1");
+    input
+}
+
+/// Dienste von e1 an den ersten `count` Arbeitstagen eines 6-an-1-frei-Musters
+/// (Montag frei) im Dezember 2026: hält 6 am Stück und 6 je ISO-Woche ein.
+fn december_duties(count: usize) -> Vec<PositionAssignment> {
+    [
+        1u32, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 22, 23, 24, 25, 26, 27,
+        29, 30, 31,
+    ]
+    .iter()
+    .take(count)
+    .map(|&day| a("e1", day, "f1"))
+    .collect()
+}
+
+fn stats_of<'a>(report: &'a PositionPlanReport, id: &str) -> &'a PositionEmployeeStats {
+    report
+        .employees
+        .iter()
+        .find(|s| s.employee_id == id)
+        .unwrap()
+}
+
+fn has_code(report: &PositionPlanReport, code: ConflictCode) -> bool {
+    report.conflicts.iter().any(|c| c.code == code)
+}
+
+#[test]
+fn below_the_range_is_only_a_hint() {
+    let input = single_person_input();
+    let report = validate(&input, &december_duties(21));
+    let e1 = stats_of(&report, "e1");
+    assert_eq!(e1.duties, 21);
+    assert_eq!(e1.duty_target.map(|t| (t.min, t.max)), Some((25, 26)));
+    assert_eq!(e1.duty_deviation, -4);
+    assert_eq!(e1.duty_status, "unter dem Zielbereich");
+    assert!(has(&report, ConflictCode::DutyTargetUnder, Severity::Info));
+    assert!(!has_code(&report, ConflictCode::DutyTargetOver));
+    assert!(
+        !has_code(&report, ConflictCode::StructuralDutyGap),
+        "Bedarf reicht strukturell"
+    );
+    assert!(errors(&report).is_empty(), "{:?}", errors(&report));
+}
+
+#[test]
+fn inside_the_range_there_is_no_target_message() {
+    let input = single_person_input();
+    for count in [25, 26] {
+        let report = validate(&input, &december_duties(count));
+        let e1 = stats_of(&report, "e1");
+        assert_eq!((e1.duties as usize, e1.duty_deviation), (count, 0));
+        assert_eq!(e1.duty_status, "im Zielbereich");
+        for code in [
+            ConflictCode::DutyTargetUnder,
+            ConflictCode::DutyTargetOver,
+            ConflictCode::StructuralDutyGap,
+        ] {
+            assert!(!has_code(&report, code), "{count} Dienste: {code:?}");
+        }
+        assert!(errors(&report).is_empty(), "{:?}", errors(&report));
+    }
+}
+
+#[test]
+fn above_the_range_is_a_warning_and_never_a_rule_violation() {
+    let input = single_person_input();
+    let report = validate(&input, &december_duties(27));
+    let e1 = stats_of(&report, "e1");
+    assert_eq!((e1.duties, e1.duty_deviation), (27, 1));
+    assert_eq!(e1.duty_status, "über dem Zielbereich");
+    assert!(has(
+        &report,
+        ConflictCode::DutyTargetOver,
+        Severity::Warning
+    ));
+    // Keine neue harte Regel: 27 Dienste liegen weit über der früheren Grenze von 23.
+    assert!(!has_code(&report, ConflictCode::CapExceeded));
+    assert!(errors(&report).is_empty(), "{:?}", errors(&report));
+    assert_ne!(report.status, PlanStatus::Invalid);
+}
+
+#[test]
+fn the_range_does_not_change_the_plan_status() {
+    let input = single_person_input();
+    let under = validate(&input, &december_duties(21));
+    let within = validate(&input, &december_duties(25));
+    let over = validate(&input, &december_duties(27));
+    // Der Status hängt nur an Fehlern und offenen Plätzen (hier sind Plätze offen).
+    for report in [&under, &within, &over] {
+        assert_eq!(report.status, PlanStatus::Incomplete);
+        assert!(errors(report).is_empty());
+    }
+}
+
+#[test]
+fn structural_gap_is_one_summary_hint_not_an_understaffing() {
+    // 8 Personen, 147 Plätze im Dezember: Ø 18,4 < 25.
+    let input = input();
+    let report = validate(&input, &december_duties(21));
+    let gaps: Vec<_> = report
+        .conflicts
+        .iter()
+        .filter(|c| c.code == ConflictCode::StructuralDutyGap)
+        .collect();
+    assert_eq!(gaps.len(), 1, "genau ein zusammengefasster Hinweis");
+    assert_eq!(gaps[0].severity, Severity::Info);
+    assert!(
+        gaps[0]
+            .message
+            .contains("Bedarf 147 Dienste für 8 Personen"),
+        "{}",
+        gaps[0].message
+    );
+    assert!(gaps[0].message.contains("Zielbereich 25–26"));
+    assert!(gaps[0].message.contains("keine Unterbesetzung"));
+    // Die Einzelhinweise unter dem Bereich entfallen in diesem Fall ...
+    assert!(!has_code(&report, ConflictCode::DutyTargetUnder));
+    // ... und offene Positionen bleiben davon getrennt (echte Unterbesetzung).
+    assert!(has(
+        &report,
+        ConflictCode::UnfilledPosition,
+        Severity::Warning
+    ));
+    assert_eq!(report.status, PlanStatus::Incomplete);
+    // Die Dienstzahl je Person wird trotzdem ausgewertet.
+    assert_eq!(stats_of(&report, "e1").duty_status, "unter dem Zielbereich");
+    assert_eq!(stats_of(&report, "e2").duties, 0);
+}
+
+#[test]
+fn a_warning_above_the_range_stays_individual_even_with_a_structural_gap() {
+    let report = validate(&input(), &december_duties(27));
+    assert!(has_code(&report, ConflictCode::StructuralDutyGap));
+    assert!(has(
+        &report,
+        ConflictCode::DutyTargetOver,
+        Severity::Warning
+    ));
+}
+
+#[test]
+fn no_gap_hint_when_the_demand_is_large_enough() {
+    // 5 planbare Personen × 25 = 125 ≤ 147 Plätze: keine strukturelle Unterdeckung,
+    // Einzelhinweise unter dem Bereich bleiben.
+    let mut input = input();
+    input.employees.truncate(5);
+    input
+        .permissions
+        .retain(|p| ["e1", "e2", "e3", "e4", "e5"].contains(&p.employee_id.as_str()));
+    let report = validate(&input, &december_duties(21));
+    assert!(!has_code(&report, ConflictCode::StructuralDutyGap));
+    assert!(has(&report, ConflictCode::DutyTargetUnder, Severity::Info));
+}
+
+fn february_input(year: i32) -> PositionPlanningInput {
+    let mut input = single_person_input();
+    input.year = year;
+    input.month = 2;
+    input
+}
+
+/// Februar: sonntags frei; Montag bis Samstag Dienst auf F1.
+fn february_duties(year: i32, count: usize) -> Vec<PositionAssignment> {
+    use chrono::Datelike;
+    let days = if year == 2028 { 29 } else { 28 };
+    (1..=days)
+        .map(|day| NaiveDate::from_ymd_opt(year, 2, day).unwrap())
+        .filter(|date| date.weekday() != chrono::Weekday::Sun)
+        .take(count)
+        .map(|date| PositionAssignment {
+            employee_id: "e1".into(),
+            date,
+            position_id: "f1".into(),
+            source: Source::Manual,
+        })
+        .collect()
+}
+
+#[test]
+fn february_with_28_and_29_days_targets_20_to_21() {
+    for year in [2027, 2028] {
+        let input = february_input(year);
+        for (count, status, deviation) in [
+            (19usize, "unter dem Zielbereich", -1),
+            (20, "im Zielbereich", 0),
+            (21, "im Zielbereich", 0),
+            (22, "über dem Zielbereich", 1),
+        ] {
+            let report = validate(&input, &february_duties(year, count));
+            let e1 = stats_of(&report, "e1");
+            assert_eq!(
+                e1.duty_target.map(|t| (t.min, t.max)),
+                Some((20, 21)),
+                "{year}"
+            );
+            assert_eq!(
+                (e1.duties as usize, e1.duty_deviation),
+                (count, deviation),
+                "{year}"
+            );
+            assert_eq!(e1.duty_status, status, "{year}: {count} Dienste");
+            assert!(errors(&report).is_empty(), "{year}: {:?}", errors(&report));
+        }
+    }
+}
+
+#[test]
+fn inactive_people_have_no_target_and_no_messages() {
+    let mut input = single_person_input();
+    input.employees[0].active = false;
+    let report = validate(&input, &[]);
+    // Inaktiv ohne Einträge erscheint nicht in der Statistik; mit Eintrag: kein Ziel.
+    assert!(report.employees.iter().all(|s| s.employee_id != "e1"));
+    input
+        .fixed
+        .push(fixed("e1", d(2), work(Some("f1"), "F1", 360, 480, false)));
+    let report = validate(&input, &[]);
+    let e1 = stats_of(&report, "e1");
+    assert_eq!(
+        (e1.duty_target, e1.duty_deviation, e1.duty_status.as_str()),
+        (None, 0, "kein Planungsziel")
+    );
+    assert!(!has_code(&report, ConflictCode::DutyTargetUnder));
+    assert!(!has_code(&report, ConflictCode::DutyTargetOver));
+}
+
+#[test]
+fn fixed_entries_and_legacy_entries_count_as_duties() {
+    let mut input = single_person_input();
+    input
+        .fixed
+        .push(fixed("e1", d(2), work(Some("f1"), "F1", 360, 480, false)));
+    input
+        .fixed
+        .push(fixed("e1", d(3), work(None, "Spät", 840, 480, false)));
+    let report = validate(&input, &[a("e1", 4, "f1")]);
+    // eingetragener Dienst + Altdienst ohne Position + Entwurfsdienst = 3 Dienste
+    assert_eq!(stats_of(&report, "e1").duties, 3);
+}
+
+#[test]
+fn old_stored_reports_without_the_new_fields_still_load() {
+    let input = single_person_input();
+    let report = validate(&input, &december_duties(25));
+    let mut json = serde_json::to_value(&report).unwrap();
+    for employee in json["employees"].as_array_mut().unwrap() {
+        let object = employee.as_object_mut().unwrap();
+        for key in ["duties", "dutyTarget", "dutyDeviation", "dutyStatus"] {
+            object.remove(key);
+        }
+    }
+    let loaded: PositionPlanReport = serde_json::from_value(json).unwrap();
+    assert_eq!(loaded.employees[0].duties, 0);
+    assert_eq!(loaded.employees[0].duty_status, "");
 }

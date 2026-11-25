@@ -73,7 +73,7 @@ pub const POSITION_TARGET_RULE: &str = "dienstziel-v1-feb20-21-sonst25-26";
 
 /// Zielbereich der Dienste je Person und Monat. Ein **weicher** Zielbereich:
 /// weder die untere noch die obere Grenze ist eine harte Regel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DutyTargetRange {
     pub min: u32,
     pub max: u32,
@@ -91,8 +91,7 @@ pub const DUTY_TARGET_OTHER_MONTHS: DutyTargetRange = DutyTargetRange { min: 25,
 /// Schaltjahr ändern den Zielbereich nicht. Der Bereich gilt einheitlich für
 /// alle aktiven Mitarbeitenden (keine individuellen Ausnahmen).
 ///
-/// Noch nicht von Generator, Validierung und Anzeige verwendet (Phasen 2 bis 4).
-#[cfg_attr(not(test), allow(dead_code))]
+/// Genutzt von der Auswertung (Phase 2); Generator und Anzeige folgen in den Phasen 3 und 4.
 pub fn position_duty_target(context: &MonthContext) -> DutyTargetRange {
     if context.month == 2 {
         DUTY_TARGET_FEBRUARY
@@ -131,6 +130,39 @@ pub fn position_target_status(active: bool, total_h: f64, target_h: f64) -> &'st
         STATUS_OVER
     } else {
         STATUS_REACHED
+    }
+}
+
+/// Lage der Dienstzahl gegenüber dem Zielbereich (Modell 2, Spezifikation 25.3).
+pub const DUTY_STATUS_UNDER: &str = "unter dem Zielbereich";
+pub const DUTY_STATUS_WITHIN: &str = "im Zielbereich";
+pub const DUTY_STATUS_OVER: &str = "über dem Zielbereich";
+
+/// Status einer Person: unter, im oder über dem Zielbereich; inaktive
+/// Personen haben kein Planungsziel. Reine Auswertungsgröße – weder eine
+/// Mindest- noch eine Höchstgrenze und ohne Einfluss auf Planstatus oder Freigabe.
+pub fn duty_target_status(active: bool, duties: u32, range: DutyTargetRange) -> &'static str {
+    if !active {
+        STATUS_NO_TARGET
+    } else if duties < range.min {
+        DUTY_STATUS_UNDER
+    } else if duties > range.max {
+        DUTY_STATUS_OVER
+    } else {
+        DUTY_STATUS_WITHIN
+    }
+}
+
+/// Abweichung in Diensten als Abstand zum Zielbereich: unter dem Bereich
+/// negativ (Dienste − untere Grenze), über dem Bereich positiv (Dienste −
+/// obere Grenze), im Bereich 0 (bestätigte Definition, Spezifikation 25.10).
+pub fn duty_deviation(duties: u32, range: DutyTargetRange) -> i32 {
+    if duties < range.min {
+        duties as i32 - range.min as i32
+    } else if duties > range.max {
+        duties as i32 - range.max as i32
+    } else {
+        0
     }
 }
 
@@ -298,6 +330,40 @@ mod tests {
             (DUTY_TARGET_OTHER_MONTHS.min, DUTY_TARGET_OTHER_MONTHS.max),
             (25, 26)
         );
+    }
+
+    #[test]
+    fn status_is_under_within_or_over_the_range() {
+        let r = DUTY_TARGET_OTHER_MONTHS;
+        assert_eq!(duty_target_status(true, 24, r), DUTY_STATUS_UNDER);
+        assert_eq!(duty_target_status(true, 25, r), DUTY_STATUS_WITHIN);
+        assert_eq!(duty_target_status(true, 26, r), DUTY_STATUS_WITHIN);
+        assert_eq!(duty_target_status(true, 27, r), DUTY_STATUS_OVER);
+        assert_eq!(duty_target_status(true, 0, r), DUTY_STATUS_UNDER);
+        let f = DUTY_TARGET_FEBRUARY;
+        assert_eq!(duty_target_status(true, 19, f), DUTY_STATUS_UNDER);
+        assert_eq!(duty_target_status(true, 20, f), DUTY_STATUS_WITHIN);
+        assert_eq!(duty_target_status(true, 21, f), DUTY_STATUS_WITHIN);
+        assert_eq!(duty_target_status(true, 22, f), DUTY_STATUS_OVER);
+        assert_eq!(
+            duty_target_status(false, 30, r),
+            STATUS_NO_TARGET,
+            "inaktiv: kein Ziel"
+        );
+    }
+
+    #[test]
+    fn deviation_is_the_distance_to_the_range() {
+        let r = DUTY_TARGET_OTHER_MONTHS;
+        assert_eq!(duty_deviation(21, r), -4);
+        assert_eq!(duty_deviation(24, r), -1);
+        assert_eq!(duty_deviation(25, r), 0);
+        assert_eq!(duty_deviation(26, r), 0);
+        assert_eq!(duty_deviation(27, r), 1);
+        assert_eq!(duty_deviation(30, r), 4);
+        assert_eq!(duty_deviation(0, r), -25);
+        assert_eq!(duty_deviation(19, DUTY_TARGET_FEBRUARY), -1);
+        assert_eq!(duty_deviation(22, DUTY_TARGET_FEBRUARY), 1);
     }
 
     #[test]

@@ -755,3 +755,76 @@ fn unknown_actor() -> crate::security::access::Actor {
         role: crate::security::access::Role::Objektleiter,
     }
 }
+
+// ---------------------------------------------------------------------------
+// Dienst-Zielbereiche (Phase 7, Spezifikation Abschnitt 25): Einordnung bei der Freigabe
+// ---------------------------------------------------------------------------
+
+#[test]
+fn duty_target_hints_never_block_a_release() {
+    let mut c = database("rel-duty-hint");
+    let id = draft(&mut c, 12, 41);
+    let check = check_draft(&c, &id).unwrap();
+    // 14 planbare Personen, rund 21 Dienste je Person < 25: ein zusammengefasster Hinweis.
+    assert!(
+        check.infos.iter().any(|f| f.code == "STRUCTURAL_DUTY_GAP"),
+        "{:?}",
+        check.infos
+    );
+    assert!(!check.blocking.iter().any(|f| f.code.contains("DUTY")));
+    assert!(!check.warnings.iter().any(|f| f.code.contains("DUTY")));
+    assert!(check.can_release, "{:?}", check.blocking);
+    // Die Freigabe selbst bleibt unverändert möglich.
+    assert_eq!(approve(&mut c, &id).outcome, ReleaseOutcomeKind::Released);
+}
+
+#[test]
+fn a_warning_above_the_duty_range_stays_a_warning_and_never_blocks() {
+    let c = database("rel-duty-over");
+    let position: String = c
+        .query_row("SELECT id FROM positions WHERE code = 'LF'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    // 27 Dienste (Montag frei, 6 am Stück, 6 je ISO-Woche) für e01 im Dezember 2026.
+    let days = [
+        1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 22, 23, 24, 25, 26, 27, 29,
+        30, 31,
+    ];
+    for (i, day) in days.iter().enumerate() {
+        insert_shift(
+            &c,
+            plain_shift(
+                &format!("z{i}"),
+                "e01",
+                &format!("2026-12-{day:02}"),
+                &position,
+            ),
+        )
+        .unwrap();
+    }
+    let check = check_current_plan(&c, 2026, 12).unwrap();
+    assert!(
+        check.warnings.iter().any(|f| f.code == "DUTY_TARGET_OVER"),
+        "{:?}",
+        check.warnings
+    );
+    assert!(
+        !check.blocking.iter().any(|f| f.code.contains("DUTY")),
+        "{:?}",
+        check.blocking
+    );
+}
+
+#[test]
+fn the_transitional_model_reports_no_duty_target_findings() {
+    let mut c = database("rel-model3-duty");
+    let detail = generate_draft(&mut c, 2026, 12, 5, &mut |_| {}).unwrap();
+    assert_eq!(detail.draft.planning_model, PLANNING_MODEL_TRANSITIONAL);
+    let report = serde_json::to_string(&detail.report).unwrap();
+    assert!(
+        !report.contains("DUTY_TARGET"),
+        "Modell 3 kennt keine Dienst-Zielbereiche"
+    );
+    assert!(!report.contains("STRUCTURAL_DUTY_GAP"));
+}
