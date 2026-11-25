@@ -31,15 +31,21 @@ where
 }
 
 #[tauri::command]
-pub async fn get_catalog_overview_command(app: AppHandle) -> Result<CatalogOverview, String> {
+pub async fn get_catalog_overview_command(
+    auth: tauri::State<'_, crate::security::auth::AuthState>,
+    app: AppHandle,
+) -> Result<CatalogOverview, String> {
+    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     blocking(move || repo::catalog_overview(&open_connection(&app)?)).await
 }
 
 #[tauri::command]
 pub async fn create_shift_definition_command(
+    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     shift: ShiftDefinition,
 ) -> Result<CatalogOverview, String> {
+    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     change(app, move |connection| {
         repo::create_shift(connection, shift).map(|_| ())
     })
@@ -48,9 +54,11 @@ pub async fn create_shift_definition_command(
 
 #[tauri::command]
 pub async fn update_shift_definition_command(
+    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     shift: ShiftDefinition,
 ) -> Result<CatalogOverview, String> {
+    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     change(app, move |connection| {
         repo::update_shift(connection, shift).map(|_| ())
     })
@@ -59,10 +67,12 @@ pub async fn update_shift_definition_command(
 
 #[tauri::command]
 pub async fn set_shift_definition_active_command(
+    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     shift_id: String,
     active: bool,
 ) -> Result<CatalogOverview, String> {
+    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     change(app, move |connection| {
         repo::set_shift_active(connection, &shift_id, active).map(|_| ())
     })
@@ -71,9 +81,11 @@ pub async fn set_shift_definition_active_command(
 
 #[tauri::command]
 pub async fn delete_shift_definition_command(
+    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     shift_id: String,
 ) -> Result<CatalogOverview, String> {
+    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     change(app, move |connection| {
         repo::delete_shift(connection, &shift_id)
     })
@@ -82,9 +94,11 @@ pub async fn delete_shift_definition_command(
 
 #[tauri::command]
 pub async fn create_position_command(
+    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     position: PositionInput,
 ) -> Result<CatalogOverview, String> {
+    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     change(app, move |connection| {
         repo::create_position(connection, position.into_position()?).map(|_| ())
     })
@@ -93,9 +107,11 @@ pub async fn create_position_command(
 
 #[tauri::command]
 pub async fn update_position_command(
+    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     position: PositionInput,
 ) -> Result<CatalogOverview, String> {
+    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     change(app, move |connection| {
         repo::update_position(connection, position.into_position()?).map(|_| ())
     })
@@ -104,10 +120,12 @@ pub async fn update_position_command(
 
 #[tauri::command]
 pub async fn set_position_active_command(
+    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     position_id: String,
     active: bool,
 ) -> Result<CatalogOverview, String> {
+    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     change(app, move |connection| {
         repo::set_position_active(connection, &position_id, active).map(|_| ())
     })
@@ -116,9 +134,11 @@ pub async fn set_position_active_command(
 
 #[tauri::command]
 pub async fn delete_position_command(
+    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     position_id: String,
 ) -> Result<CatalogOverview, String> {
+    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     change(app, move |connection| {
         repo::delete_position(connection, &position_id)
     })

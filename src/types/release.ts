@@ -57,6 +57,11 @@ export type ReleaseRecord = {
   approvedBy: string
   approvedAt: string
   withdrawnBy: string | null
+  /** Rolle zum Zeitpunkt der Aktion (nur bei verifizierter Identität) */
+  approvedByRole: string | null
+  withdrawnByRole: string | null
+  /** false: Historischer Eintrag – ursprüngliche Identität nicht verifiziert */
+  identityVerified: boolean
   withdrawnAt: string | null
   withdrawReason: string | null
   duties: number
@@ -68,6 +73,8 @@ export type ReleaseEvent = {
   version: number
   kind: "freigegeben" | "zurückgezogen"
   actor: string
+  actorRole: string | null
+  identityVerified: boolean
   note: string
   occurredAt: string
 }

@@ -1,17 +1,13 @@
 mod database;
 mod migrations;
 mod scheduler;
-
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
+mod security;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .manage(security::auth::AuthState::new())
         .setup(|app| {
             database::initialize_database(app.handle())
                 .map_err(Box::<dyn std::error::Error>::from)?;
@@ -19,7 +15,18 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            greet,
+            security::commands::auth_status_command,
+            security::commands::auth_begin_setup_command,
+            security::commands::auth_complete_setup_command,
+            security::commands::auth_login_command,
+            security::commands::auth_recover_command,
+            security::commands::auth_logout_command,
+            security::commands::auth_touch_command,
+            security::commands::auth_change_password_command,
+            security::commands::auth_list_users_command,
+            security::commands::auth_create_user_command,
+            security::commands::auth_deactivate_user_command,
+            security::commands::auth_reset_password_command,
             database::get_employees_command,
             database::create_employee_command,
             database::update_employee_command,

@@ -16,7 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Höchste von dieser Programmversion unterstützte Schemaversion.
-pub const LATEST_VERSION: i64 = 4;
+pub const LATEST_VERSION: i64 = 5;
 
 pub fn user_version(connection: &Connection) -> Result<i64, String> {
     connection
@@ -141,6 +141,7 @@ fn apply_migration(transaction: &Transaction, version: i64) -> rusqlite::Result<
         2 => migration_v2(transaction),
         3 => migration_v3(transaction),
         4 => migration_v4(transaction),
+        5 => migration_v5(transaction),
         _ => Err(rusqlite::Error::InvalidParameterName(format!(
             "Unbekannte Migration {version}"
         ))),
@@ -413,6 +414,131 @@ fn migration_v4(transaction: &Transaction) -> rusqlite::Result<()> {
         BEGIN SELECT RAISE(ABORT, 'Freigabehistorie ist unveränderlich'); END;
         "#,
     )
+}
+
+/// Version 5 (Phase 7 / Schritt 6, Implementierungsphase 1): lokale
+/// Benutzerverwaltung.
+///
+/// - `users`: Konten (Name, Rolle, aktiv, Zeitstempel). **Keine** Passwörter,
+///   Hashes oder Schlüssel – die Passwortprüfung ist das Entschlüsseln der
+///   Schlüsselhülle im Keystore.
+/// - `security_events`: unveränderliches Sicherheitsprotokoll.
+/// - `schedule_releases` / `schedule_release_events`: nur **neue, nullable**
+///   Identitätsspalten. Bestehende Zeilen bleiben unverändert und behalten
+///   `identity_verified = 0` („Historischer Eintrag – ursprüngliche Identität
+///   nicht verifiziert“); sie werden nie einem Konto zugeordnet.
+fn migration_v5(transaction: &Transaction) -> rusqlite::Result<()> {
+    transaction.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY NOT NULL,
+            username TEXT NOT NULL COLLATE NOCASE,
+            role TEXT NOT NULL CHECK (role IN ('objektleiter', 'dienstplanverantwortlicher')),
+            active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+            must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0, 1)),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+            last_login_at TEXT,
+            password_changed_at TEXT
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users (username COLLATE NOCASE);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_one_active_per_role ON users (role) WHERE active = 1;
+
+        CREATE TRIGGER IF NOT EXISTS trg_users_no_delete
+        BEFORE DELETE ON users
+        BEGIN SELECT RAISE(ABORT, 'Benutzerkonten werden nie gelöscht, nur deaktiviert'); END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_users_immutable_identity
+        BEFORE UPDATE ON users
+        WHEN NEW.id <> OLD.id OR NEW.username <> OLD.username OR NEW.role <> OLD.role
+          OR NEW.created_at <> OLD.created_at
+        BEGIN SELECT RAISE(ABORT, 'Name, Rolle und Kennung eines Kontos sind unveränderlich'); END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_users_no_reactivation
+        BEFORE UPDATE ON users
+        WHEN OLD.active = 0 AND NEW.active = 1
+        BEGIN SELECT RAISE(ABORT, 'Ein deaktiviertes Konto kann nicht reaktiviert werden'); END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_users_leader_stays_active
+        BEFORE UPDATE ON users
+        WHEN OLD.role = 'objektleiter' AND NEW.active = 0
+        BEGIN SELECT RAISE(ABORT, 'Der Objektleiter kann nicht deaktiviert werden'); END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_users_max_two
+        BEFORE INSERT ON users
+        WHEN (SELECT COUNT(*) FROM users WHERE active = 1) >= 2
+        BEGIN SELECT RAISE(ABORT, 'Es sind höchstens zwei aktive Konten zulässig'); END;
+
+        CREATE TABLE IF NOT EXISTS security_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            occurred_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+            kind TEXT NOT NULL,
+            actor_user_id TEXT,
+            actor_username TEXT,
+            actor_role TEXT,
+            subject_user_id TEXT,
+            detail TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE TRIGGER IF NOT EXISTS trg_security_events_immutable_update
+        BEFORE UPDATE ON security_events
+        BEGIN SELECT RAISE(ABORT, 'Das Sicherheitsprotokoll ist unveränderlich'); END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_security_events_immutable_delete
+        BEFORE DELETE ON security_events
+        BEGIN SELECT RAISE(ABORT, 'Das Sicherheitsprotokoll ist unveränderlich'); END;
+        "#,
+    )?;
+
+    for (table, column, definition) in [
+        ("schedule_releases", "approved_by_user_id", "TEXT"),
+        ("schedule_releases", "approved_by_username", "TEXT"),
+        ("schedule_releases", "approved_by_role", "TEXT"),
+        ("schedule_releases", "withdrawn_by_user_id", "TEXT"),
+        ("schedule_releases", "withdrawn_by_username", "TEXT"),
+        ("schedule_releases", "withdrawn_by_role", "TEXT"),
+        (
+            "schedule_releases",
+            "identity_verified",
+            "INTEGER NOT NULL DEFAULT 0",
+        ),
+        ("schedule_release_events", "actor_user_id", "TEXT"),
+        ("schedule_release_events", "actor_role", "TEXT"),
+        (
+            "schedule_release_events",
+            "identity_verified",
+            "INTEGER NOT NULL DEFAULT 0",
+        ),
+    ] {
+        add_column_if_missing(transaction, table, column, definition)?;
+    }
+
+    // Der bisherige Trigger kannte die neuen Spalten nicht. Er wird ersetzt:
+    // erlaubt bleibt nur der Übergang freigegeben → zurückgezogen, und die
+    // Freigabe-Identität ist ebenfalls unveränderlich.
+    transaction.execute_batch(
+        r#"
+        DROP TRIGGER IF EXISTS trg_releases_only_withdraw;
+        CREATE TRIGGER trg_releases_only_withdraw
+        BEFORE UPDATE ON schedule_releases
+        WHEN OLD.status <> 'freigegeben'
+          OR NEW.status <> 'zurückgezogen'
+          OR NEW.id <> OLD.id OR NEW.plan_year <> OLD.plan_year OR NEW.plan_month <> OLD.plan_month
+          OR NEW.version <> OLD.version OR NEW.source <> OLD.source
+          OR COALESCE(NEW.draft_id, '') <> COALESCE(OLD.draft_id, '')
+          OR NEW.planning_model <> OLD.planning_model OR NEW.fingerprint <> OLD.fingerprint
+          OR NEW.content_hash <> OLD.content_hash
+          OR COALESCE(NEW.previous_release_id, '') <> COALESCE(OLD.previous_release_id, '')
+          OR NEW.approved_by <> OLD.approved_by OR NEW.approved_at <> OLD.approved_at
+          OR NEW.check_json <> OLD.check_json
+          OR COALESCE(NEW.approved_by_user_id, '') <> COALESCE(OLD.approved_by_user_id, '')
+          OR COALESCE(NEW.approved_by_username, '') <> COALESCE(OLD.approved_by_username, '')
+          OR COALESCE(NEW.approved_by_role, '') <> COALESCE(OLD.approved_by_role, '')
+          OR NEW.identity_verified <> OLD.identity_verified
+        BEGIN SELECT RAISE(ABORT, 'Freigabehistorie ist unveränderlich'); END;
+        "#,
+    )?;
+    Ok(())
 }
 
 /// Version 3 (Phase 7 / Schritt 3): Urlaubs- und Feiertagsverwaltung.
@@ -1110,5 +1236,64 @@ mod tests {
             count("SELECT COUNT(*) FROM employee_position_permissions"),
             0
         );
+    }
+
+    #[test]
+    fn v5_keeps_legacy_release_history_unchanged_and_unverified() {
+        let dir = temp_dir("v5-legacy");
+        let mut connection = v0_database(&dir);
+        for version in 1..=4 {
+            let transaction = connection.transaction().unwrap();
+            apply_migration(&transaction, version).unwrap();
+            transaction
+                .pragma_update(None, "user_version", version)
+                .unwrap();
+            transaction.commit().unwrap();
+        }
+        connection
+            .execute(
+                "INSERT INTO schedule_releases (id, plan_year, plan_month, version, status, source, planning_model,                  fingerprint, content_hash, approved_by) VALUES ('alt1', 2026, 11, 1, 'freigegeben', 'entwurf', 2, 'f', 'h', 'Max Altname')",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO schedule_release_events (id, release_id, kind, actor, note)                  VALUES ('ev1', 'alt1', 'freigegeben', 'Max Altname', '')",
+                [],
+            )
+            .unwrap();
+        run_migrations(&mut connection, &dir.join("backups")).unwrap();
+        assert_eq!(user_version(&connection).unwrap(), LATEST_VERSION);
+        let row: (String, i64, Option<String>, Option<String>) = connection
+            .query_row(
+                "SELECT approved_by, identity_verified, approved_by_user_id, approved_by_role FROM schedule_releases WHERE id = 'alt1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("Max Altname".to_string(), 0, None, None));
+        let event: (String, i64, Option<String>) = connection
+            .query_row(
+                "SELECT actor, identity_verified, actor_user_id FROM schedule_release_events WHERE id = 'ev1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(event, ("Max Altname".to_string(), 0, None));
+        // Auch nach v5 bleibt die Historie unveränderlich, und die Identität kann
+        // nachträglich nicht „verifiziert“ oder einem Konto zugeordnet werden.
+        for sql in [
+            "UPDATE schedule_releases SET identity_verified = 1 WHERE id = 'alt1'",
+            "UPDATE schedule_releases SET approved_by_user_id = 'x' WHERE id = 'alt1'",
+            "UPDATE schedule_releases SET approved_by = 'Neuer Name' WHERE id = 'alt1'",
+            "DELETE FROM schedule_releases WHERE id = 'alt1'",
+            "UPDATE schedule_release_events SET actor = 'X' WHERE id = 'ev1'",
+        ] {
+            assert!(connection.execute(sql, []).is_err(), "{sql}");
+        }
+        // Zurückziehen bleibt für Altfreigaben möglich (einziger erlaubter Übergang).
+        connection
+            .execute("UPDATE schedule_releases SET status = 'zurückgezogen', withdrawn_by = 'X' WHERE id = 'alt1'", [])
+            .unwrap();
     }
 }

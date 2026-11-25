@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { getMonthReleases } from "../../api/release"
-import { formatTimestamp } from "../../lib/releaseView"
+import { actorLabel, formatTimestamp } from "../../lib/releaseView"
 import type { MonthReleases } from "../../types/release"
 
 type Props = {
@@ -33,7 +33,8 @@ function ReleaseBanner({ year, month, refreshKey }: Props) {
   if (active) {
     return (
       <div className="sched-release sched-release-active" role="status">
-        <strong>Freigegeben</strong> – Version {active.version} von {active.approvedBy}, {formatTimestamp(active.approvedAt)}. Der
+        <strong>Freigegeben</strong> – Version {active.version} von{" "}
+        {actorLabel(active.approvedBy, active.approvedByRole, active.identityVerified)}, {formatTimestamp(active.approvedAt)}. Der
         Dienstplan ist gesperrt (Änderungen über Generator → Freigabe → Zurückziehen).
         {info.impact.length > 0 && (
           <span className="sched-release-impact"> · {info.impact.length} Abweichung(en) seit der Freigabe</span>
@@ -44,7 +45,7 @@ function ReleaseBanner({ year, month, refreshKey }: Props) {
   const last = info.history[0]
   return (
     <div className="sched-release sched-release-withdrawn" role="status">
-      <strong>Nicht freigegeben</strong> – Version {last.version} wurde von {last.withdrawnBy} zurückgezogen
+      <strong>Nicht freigegeben</strong> – Version {last.version} wurde von {actorLabel(last.withdrawnBy ?? "", last.withdrawnByRole, last.identityVerified)} zurückgezogen
       {last.withdrawnAt ? ` (${formatTimestamp(last.withdrawnAt)})` : ""}. Der Plan ist bearbeitbar und gilt nicht als offiziell.
     </div>
   )

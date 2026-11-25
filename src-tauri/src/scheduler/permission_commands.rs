@@ -18,16 +18,22 @@ where
 }
 
 #[tauri::command]
-pub async fn get_permission_matrix_command(app: AppHandle) -> Result<PermissionMatrix, String> {
+pub async fn get_permission_matrix_command(
+    auth: tauri::State<'_, crate::security::auth::AuthState>,
+    app: AppHandle,
+) -> Result<PermissionMatrix, String> {
+    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     blocking(move || repo::permission_matrix(&open_connection(&app)?)).await
 }
 
 /// Eine Berechtigung setzen (Ja/Nein).
 #[tauri::command]
 pub async fn set_position_permission_command(
+    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     permission: PositionPermission,
 ) -> Result<PermissionMatrix, String> {
+    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     blocking(move || {
         let connection = open_connection(&app)?;
         repo::set_permission(&connection, &permission)?;
@@ -39,9 +45,11 @@ pub async fn set_position_permission_command(
 /// Mehrere Berechtigungen setzen – ganz oder gar nicht.
 #[tauri::command]
 pub async fn set_position_permissions_command(
+    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     permissions: Vec<PositionPermission>,
 ) -> Result<PermissionMatrix, String> {
+    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     blocking(move || {
         let mut connection = open_connection(&app)?;
         repo::set_permissions(&mut connection, &permissions)?;

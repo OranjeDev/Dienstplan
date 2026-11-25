@@ -66,3 +66,13 @@ export function formatTimestamp(iso: string): string {
 
 export const percentLabel = (value: number) =>
   value.toLocaleString("de-DE", { minimumFractionDigits: 0, maximumFractionDigits: 1 }) + " %"
+
+/** Kennzeichnung historischer Freigaben ohne verifizierte Identität. */
+export const LEGACY_IDENTITY_NOTE = "Historischer Eintrag – ursprüngliche Identität nicht verifiziert"
+
+/** Person der Freigabe/Rücknahme mit Rolle bzw. Hinweis auf nicht verifizierte Herkunft. */
+export function actorLabel(name: string, role: string | null, verified: boolean): string {
+  if (!verified) return `${name} (${LEGACY_IDENTITY_NOTE})`
+  const roleText = role === "objektleiter" ? "Objektleiter" : role === "dienstplanverantwortlicher" ? "Dienstplanverantwortlicher" : null
+  return roleText ? `${name} (${roleText})` : name
+}

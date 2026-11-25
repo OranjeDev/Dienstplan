@@ -28,6 +28,8 @@ use super::repository::{
 use super::vacation::VacationStatus;
 use super::vacation_repository as vr;
 use super::validate::{validate, Summary};
+use crate::security::access::{Actor, Role};
+use crate::security::users;
 use chrono::{Datelike, NaiveDate, Weekday};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -214,6 +216,11 @@ pub struct ReleaseRecord {
     pub approved_by: String,
     pub approved_at: String,
     pub withdrawn_by: Option<String>,
+    /// Rolle zum Zeitpunkt der Freigabe bzw. des Zurückziehens (nur bei verifizierter Identität).
+    pub approved_by_role: Option<String>,
+    pub withdrawn_by_role: Option<String>,
+    /// `false` bei historischen Einträgen: „Historischer Eintrag – ursprüngliche Identität nicht verifiziert“.
+    pub identity_verified: bool,
     pub withdrawn_at: Option<String>,
     pub withdraw_reason: Option<String>,
     pub duties: u32,
@@ -229,6 +236,8 @@ pub struct ReleaseEvent {
     /// `freigegeben` | `zurückgezogen`
     pub kind: String,
     pub actor: String,
+    pub actor_role: Option<String>,
+    pub identity_verified: bool,
     pub note: String,
     pub occurred_at: String,
 }
@@ -418,6 +427,9 @@ fn record_from_row(row: &rusqlite::Row) -> rusqlite::Result<ReleaseRecord> {
         approved_by: row.get("approved_by")?,
         approved_at: row.get("approved_at")?,
         withdrawn_by: row.get("withdrawn_by")?,
+        approved_by_role: row.get("approved_by_role")?,
+        withdrawn_by_role: row.get("withdrawn_by_role")?,
+        identity_verified: row.get::<_, i64>("identity_verified")? != 0,
         withdrawn_at: row.get("withdrawn_at")?,
         withdraw_reason: row.get("withdraw_reason")?,
         duties: row.get::<_, i64>("duties")? as u32,
@@ -464,7 +476,7 @@ fn load_events(
 ) -> Result<Vec<ReleaseEvent>, String> {
     let mut statement = connection
         .prepare(
-            "SELECT e.release_id, r.version, e.kind, e.actor, e.note, e.occurred_at \
+            "SELECT e.release_id, r.version, e.kind, e.actor, e.note, e.occurred_at, e.actor_role, e.identity_verified \
              FROM schedule_release_events e JOIN schedule_releases r ON r.id = e.release_id \
              WHERE r.plan_year = ?1 AND r.plan_month = ?2 \
              ORDER BY e.occurred_at DESC, e.rowid DESC",
@@ -477,6 +489,8 @@ fn load_events(
                 version: row.get(1)?,
                 kind: row.get(2)?,
                 actor: row.get(3)?,
+                actor_role: row.get(6)?,
+                identity_verified: row.get::<_, i64>(7)? != 0,
                 note: row.get(4)?,
                 occurred_at: row.get(5)?,
             })
@@ -889,17 +903,6 @@ pub fn check_current_plan(
 // Freigeben und Zurückziehen
 // ---------------------------------------------------------------------------
 
-fn clean_actor(actor: &str) -> Result<String, String> {
-    let trimmed = actor.trim();
-    if trimmed.is_empty() {
-        return Err("Bitte den Namen der freigebenden Person eintragen.".to_string());
-    }
-    if trimmed.chars().count() > 80 {
-        return Err("Der Name darf höchstens 80 Zeichen lang sein.".to_string());
-    }
-    Ok(trimmed.to_string())
-}
-
 struct Item {
     employee_id: String,
     employee_name: String,
@@ -1002,7 +1005,7 @@ fn write_release(
     model: i64,
     check: &ReleaseCheck,
     items: &[Item],
-    actor: &str,
+    actor: &Actor,
 ) -> Result<ReleaseRecord, String> {
     let previous: Option<(String, i64)> = transaction
         .query_row(
@@ -1020,8 +1023,9 @@ fn write_release(
     transaction
         .execute(
             "INSERT INTO schedule_releases (id, plan_year, plan_month, version, status, source, draft_id, \
-             planning_model, fingerprint, content_hash, previous_release_id, approved_by, approved_at, check_json) \
-             VALUES (?1, ?2, ?3, ?4, 'freigegeben', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+             planning_model, fingerprint, content_hash, previous_release_id, approved_by, approved_at, check_json, \
+             approved_by_user_id, approved_by_username, approved_by_role, identity_verified) \
+             VALUES (?1, ?2, ?3, ?4, 'freigegeben', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?11, ?15, 1)",
             params![
                 id,
                 year,
@@ -1033,9 +1037,11 @@ fn write_release(
                 check.fingerprint,
                 content_hash(items),
                 previous.as_ref().map(|(p, _)| p.clone()),
-                actor,
+                actor.username,
                 check.checked_at,
-                check_json
+                check_json,
+                actor.user_id,
+                actor.role.as_db()
             ],
         )
         .map_err(db("Freigabe konnte nicht gespeichert werden"))?;
@@ -1050,9 +1056,9 @@ fn write_release(
     }
     transaction
         .execute(
-            "INSERT INTO schedule_release_events (id, release_id, kind, actor, note, occurred_at) \
-             VALUES (?1, ?2, 'freigegeben', ?3, '', ?4)",
-            params![new_id(transaction)?, id, actor, check.checked_at],
+            "INSERT INTO schedule_release_events (id, release_id, kind, actor, note, occurred_at, actor_user_id, actor_role, identity_verified) \
+             VALUES (?1, ?2, 'freigegeben', ?3, '', ?4, ?5, ?6, 1)",
+            params![new_id(transaction)?, id, actor.username, check.checked_at, actor.user_id, actor.role.as_db()],
         )
         .map_err(db("Freigabeverlauf konnte nicht gespeichert werden"))?;
     release_by_id(transaction, &id)
@@ -1064,16 +1070,18 @@ fn write_release(
 pub fn approve_draft(
     connection: &mut Connection,
     draft_id: &str,
-    approver: &str,
+    actor: &Actor,
     confirmed: bool,
 ) -> Result<ReleaseOutcome, String> {
-    let actor = clean_actor(approver)?;
     if !confirmed {
         return Err("Die Freigabe muss ausdrücklich bestätigt werden.".to_string());
     }
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(db("Freigabe konnte nicht gestartet werden"))?;
+    // Die Identität wird in der Transaktion erneut gegen die Datenbank geprüft
+    // (aktives Konto, Rolle Objektleiter), nicht nur gegen die Sitzung.
+    users::verify_actor_is(&transaction, actor, Role::Objektleiter)?;
 
     let check = check_draft(&transaction, draft_id)?;
     if !check.can_release {
@@ -1119,7 +1127,7 @@ pub fn approve_draft(
         model,
         &check,
         &items,
-        &actor,
+        actor,
     )?;
     mark_applied(&transaction, &row, draft_id)?;
     transaction
@@ -1143,10 +1151,9 @@ pub fn approve_current_plan(
     connection: &mut Connection,
     year: i32,
     month: u32,
-    approver: &str,
+    actor: &Actor,
     confirmed: bool,
 ) -> Result<ReleaseOutcome, String> {
-    let actor = clean_actor(approver)?;
     if !confirmed {
         return Err("Die Freigabe muss ausdrücklich bestätigt werden.".to_string());
     }
@@ -1154,6 +1161,7 @@ pub fn approve_current_plan(
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(db("Freigabe konnte nicht gestartet werden"))?;
+    users::verify_actor_is(&transaction, actor, Role::Objektleiter)?;
     let check = check_current_plan(&transaction, year, month)?;
     if !check.can_release {
         let message = format!(
@@ -1172,7 +1180,7 @@ pub fn approve_current_plan(
         PLANNING_MODEL_POSITIONS,
         &check,
         &items,
-        &actor,
+        actor,
     )?;
     // Offene Entwürfe des Monats gelten nach der Freigabe als veraltet.
     transaction
@@ -1202,11 +1210,10 @@ pub fn approve_current_plan(
 pub fn withdraw(
     connection: &mut Connection,
     release_id: &str,
-    actor: &str,
+    actor: &Actor,
     reason: &str,
     confirmed: bool,
 ) -> Result<MonthReleases, String> {
-    let actor = clean_actor(actor)?;
     if !confirmed {
         return Err("Das Zurückziehen muss ausdrücklich bestätigt werden.".to_string());
     }
@@ -1217,6 +1224,7 @@ pub fn withdraw(
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(db("Zurückziehen konnte nicht gestartet werden"))?;
+    users::verify_actor_is(&transaction, actor, Role::Objektleiter)?;
     let release = release_by_id(&transaction, release_id)?;
     if release.status != "freigegeben" {
         return Err("Diese Version ist bereits zurückgezogen.".to_string());
@@ -1225,15 +1233,16 @@ pub fn withdraw(
     transaction
         .execute(
             "UPDATE schedule_releases SET status = 'zurückgezogen', withdrawn_by = ?2, withdrawn_at = ?3, \
-             withdraw_reason = ?4 WHERE id = ?1 AND status = 'freigegeben'",
-            params![release_id, actor, at, reason],
+             withdraw_reason = ?4, withdrawn_by_user_id = ?5, withdrawn_by_username = ?2, withdrawn_by_role = ?6 \
+             WHERE id = ?1 AND status = 'freigegeben'",
+            params![release_id, actor.username, at, reason, actor.user_id, actor.role.as_db()],
         )
         .map_err(db("Zurückziehen fehlgeschlagen"))?;
     transaction
         .execute(
-            "INSERT INTO schedule_release_events (id, release_id, kind, actor, note, occurred_at) \
-             VALUES (?1, ?2, 'zurückgezogen', ?3, ?4, ?5)",
-            params![new_id(&transaction)?, release_id, actor, reason, at],
+            "INSERT INTO schedule_release_events (id, release_id, kind, actor, note, occurred_at, actor_user_id, actor_role, identity_verified) \
+             VALUES (?1, ?2, 'zurückgezogen', ?3, ?4, ?5, ?6, ?7, 1)",
+            params![new_id(&transaction)?, release_id, actor.username, reason, at, actor.user_id, actor.role.as_db()],
         )
         .map_err(db("Freigabeverlauf konnte nicht gespeichert werden"))?;
     transaction

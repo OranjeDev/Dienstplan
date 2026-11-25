@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react"
 import "./ReleasePanel.css"
 import * as api from "../../api/release"
+import { useSession } from "../auth/SessionContext"
 import {
   STATE_LABEL,
+  actorLabel,
   formatTimestamp,
   groupFindings,
   percentLabel,
@@ -28,16 +30,8 @@ type Props = {
 type Mode = "draft" | "plan"
 type Dialog = "approve" | "withdraw" | null
 
-const NAME_KEY = "dienstplan.release.approver"
 const errorText = (error: unknown) => (typeof error === "string" ? error : error instanceof Error ? error.message : "Unbekannter Fehler")
 
-function loadName() {
-  try {
-    return window.localStorage.getItem(NAME_KEY) ?? ""
-  } catch {
-    return ""
-  }
-}
 
 function FindingList({ title, tone, findings }: { title: string; tone: string; findings: ReleaseFinding[] }) {
   const grouped = groupFindings(findings)
@@ -70,7 +64,9 @@ function ReleasePanel({ year, month, draftId, draftOpen, busy, onChanged }: Prop
   const [check, setCheck] = useState<ReleaseCheck | null>(null)
   const [mode, setMode] = useState<Mode>("draft")
   const [dialog, setDialog] = useState<Dialog>(null)
-  const [name, setName] = useState(loadName)
+  const session = useSession()
+  // Nur Anzeige; das Backend lässt Freigabe und Rücknahme ausschließlich dem Objektleiter zu.
+  const canRelease = session?.permissions.release === true
   const [reason, setReason] = useState("")
   const [confirmed, setConfirmed] = useState(false)
   const [working, setWorking] = useState(false)
@@ -99,15 +95,6 @@ function ReleasePanel({ year, month, draftId, draftOpen, busy, onChanged }: Prop
     setMode("draft")
   }, [year, month, draftId])
 
-  const remember = (value: string) => {
-    setName(value)
-    try {
-      window.localStorage.setItem(NAME_KEY, value)
-    } catch {
-      /* nur Komfort */
-    }
-  }
-
   const run = async (task: () => Promise<string | null>) => {
     setWorking(true)
     setError(null)
@@ -131,8 +118,8 @@ function ReleasePanel({ year, month, draftId, draftOpen, busy, onChanged }: Prop
     run(async () => {
       const outcome =
         mode === "plan"
-          ? await api.approvePlanRelease(year, month, name, confirmed)
-          : await api.approveDraftRelease(draftId ?? "", name, confirmed)
+          ? await api.approvePlanRelease(year, month, confirmed)
+          : await api.approveDraftRelease(draftId ?? "", confirmed)
       if (outcome.outcome === "released") return outcome.message
       setCheck(outcome.check)
       setDialog(null)
@@ -143,7 +130,7 @@ function ReleasePanel({ year, month, draftId, draftOpen, busy, onChanged }: Prop
   const withdraw = () =>
     run(async () => {
       if (!months?.active) return null
-      await api.withdrawRelease(months.active.id, name, reason, confirmed)
+      await api.withdrawRelease(months.active.id, reason, confirmed)
       return "Die Freigabe wurde zurückgezogen. Der Dienstplan ist wieder bearbeitbar; die Version bleibt in der Historie erhalten."
     })
 
@@ -201,18 +188,22 @@ function ReleasePanel({ year, month, draftId, draftOpen, busy, onChanged }: Prop
               </ul>
             </details>
           )}
-          <div className="gen-actions">
-            <button
-              className="secondary-button"
-              disabled={busy || working}
-              onClick={() => {
-                setConfirmed(false)
-                setDialog("withdraw")
-              }}
-            >
-              Zurückziehen …
-            </button>
-          </div>
+          {canRelease ? (
+            <div className="gen-actions">
+              <button
+                className="secondary-button"
+                disabled={busy || working}
+                onClick={() => {
+                  setConfirmed(false)
+                  setDialog("withdraw")
+                }}
+              >
+                Zurückziehen …
+              </button>
+            </div>
+          ) : (
+            <p className="gen-muted">Nur der Objektleiter kann eine Freigabe zurückziehen.</p>
+          )}
         </>
       ) : check && mode === "draft" && isArchivedState(check.state) ? (
         <>
@@ -259,11 +250,22 @@ function ReleasePanel({ year, month, draftId, draftOpen, busy, onChanged }: Prop
           <FindingList title="Blockierende Fehler" tone="blocking" findings={check.blocking} />
           <FindingList title="Warnungen" tone="warning" findings={check.warnings} />
           <FindingList title="Informationen" tone="info" findings={check.infos} />
+          {!canRelease && (
+            <p className="rel-verdict rel-verdict-neutral">
+              Sie können den Prüfbericht lesen. Freigeben darf nur der Objektleiter.
+            </p>
+          )}
           <div className="gen-actions">
             <button
               className="primary-button"
-              disabled={!canStart || busy || working}
-              title={canStart ? "Prüfen, übernehmen und sperren" : "Die Freigabe ist nur ohne blockierende Fehler möglich"}
+              disabled={!canStart || !canRelease || busy || working}
+              title={
+                !canRelease
+                  ? "Nur der Objektleiter darf freigeben"
+                  : canStart
+                    ? "Prüfen, übernehmen und sperren"
+                    : "Die Freigabe ist nur ohne blockierende Fehler möglich"
+              }
               onClick={() => {
                 setConfirmed(false)
                 setDialog("approve")
@@ -310,11 +312,14 @@ function ReleasePanel({ year, month, draftId, draftOpen, busy, onChanged }: Prop
                 <strong>Version {record.version}</strong> · {record.status === "freigegeben" ? "freigegeben" : "zurückgezogen"} ·{" "}
                 {record.duties} Dienste · {record.source === "plan" ? "aus dem Dienstplan" : "aus Entwurf"}
                 <div className="gen-muted">
-                  Freigabe: {record.approvedBy}, {formatTimestamp(record.approvedAt)}
+                  Freigabe: {actorLabel(record.approvedBy, record.approvedByRole, record.identityVerified)},{" "}
+                  {formatTimestamp(record.approvedAt)}
                   {record.withdrawnAt && (
                     <>
                       {" "}
-                      · Zurückgezogen: {record.withdrawnBy}, {formatTimestamp(record.withdrawnAt)}
+                      · Zurückgezogen:{" "}
+                      {actorLabel(record.withdrawnBy ?? "", record.withdrawnByRole, record.identityVerified)},{" "}
+                      {formatTimestamp(record.withdrawnAt)}
                       {record.withdrawReason ? ` – Grund: ${record.withdrawReason}` : ""}
                     </>
                   )}
@@ -336,7 +341,7 @@ function ReleasePanel({ year, month, draftId, draftOpen, busy, onChanged }: Prop
           title={mode === "plan" ? "Dienstplan freigeben?" : "Entwurf freigeben?"}
           eyebrow="FREIGABE"
           confirmLabel="Freigeben"
-          confirmDisabled={!name.trim() || !confirmed}
+          confirmDisabled={!confirmed}
           busy={working}
           onConfirm={() => void approve()}
           onCancel={() => setDialog(null)}
@@ -346,10 +351,9 @@ function ReleasePanel({ year, month, draftId, draftOpen, busy, onChanged }: Prop
             Warnung(en), keine blockierenden Fehler). Danach gilt der Plan {month}/{year} als offiziell und ist gesperrt.
             {mode === "draft" ? " Die Dienste werden dabei in den Dienstplan übernommen." : ""}
           </p>
-          <label className="rel-field">
-            Name der freigebenden Person
-            <input value={name} onChange={(event) => remember(event.target.value)} maxLength={80} />
-          </label>
+          <p className="gen-muted">
+            Freigabe als <strong>{session?.username}</strong> ({session?.roleLabel}). Die Identität stammt aus der Anmeldung.
+          </p>
           <label className="rel-confirm">
             <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
             Ich habe die Prüfung gelesen und gebe diesen Dienstplan ausdrücklich frei.
@@ -363,7 +367,7 @@ function ReleasePanel({ year, month, draftId, draftOpen, busy, onChanged }: Prop
           eyebrow="FREIGABE"
           danger
           confirmLabel="Zurückziehen"
-          confirmDisabled={!name.trim() || !confirmed}
+          confirmDisabled={!confirmed}
           busy={working}
           onConfirm={() => void withdraw()}
           onCancel={() => setDialog(null)}
@@ -373,10 +377,9 @@ function ReleasePanel({ year, month, draftId, draftOpen, busy, onChanged }: Prop
             unverändert; der Monat wird bearbeitbar. Danach kann eine Korrekturversion aus dem Dienstplan erneut geprüft und
             freigegeben werden.
           </p>
-          <label className="rel-field">
-            Name
-            <input value={name} onChange={(event) => remember(event.target.value)} maxLength={80} />
-          </label>
+          <p className="gen-muted">
+            Zurückziehen als <strong>{session?.username}</strong> ({session?.roleLabel}).
+          </p>
           <label className="rel-field">
             Grund (optional)
             <input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} />

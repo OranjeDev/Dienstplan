@@ -1,0 +1,291 @@
+/* Anmeldung und Benutzerverwaltung (Phase 7 / Schritt 6, Phase 1). */
+
+.auth-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: #f4f1ea;
+}
+
+.auth-card {
+  --auth-border: #ddd7cd;
+  --auth-bad-bg: #fbe3e0;
+  --auth-bad-fg: #a23b31;
+  --auth-ok-bg: #e5f3e7;
+  --auth-ok-fg: #2d6a3a;
+  --auth-warn-bg: #fff4dc;
+  --auth-warn-fg: #7a5a10;
+  width: 100%;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 26px 24px;
+  border: 1px solid var(--auth-border);
+  border-radius: 14px;
+  background: #fffdf9;
+  color: #3a352d;
+  box-shadow: 0 8px 28px rgba(60, 50, 30, 0.08);
+}
+
+.auth-wide {
+  max-width: 560px;
+}
+
+.auth-brand {
+  text-align: center;
+}
+
+.auth-brand h1 {
+  margin: 4px 0 2px;
+  font-size: 22px;
+}
+
+.auth-brand p {
+  margin: 0;
+  color: #7a7468;
+  font-size: 13px;
+}
+
+.brand-logo {
+  font-size: 30px;
+}
+
+.auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.auth-field input,
+.auth-field select {
+  padding: 9px 10px;
+  border: 1px solid var(--auth-border, #ddd7cd);
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  font-weight: 400;
+  font-size: 14px;
+}
+
+.auth-mono {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.auth-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.auth-hint {
+  margin: 0;
+  font-size: 12px;
+  color: #7a5a10;
+}
+
+.auth-error,
+.auth-notice,
+.auth-warning {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.auth-error {
+  background: #fbe3e0;
+  color: #a23b31;
+}
+
+.auth-notice {
+  background: #e5f3e7;
+  color: #2d6a3a;
+}
+
+.auth-warning {
+  background: #fff4dc;
+  color: #7a5a10;
+}
+
+.auth-submit {
+  width: 100%;
+}
+
+.auth-link {
+  align-self: center;
+  border: 0;
+  background: none;
+  color: #5b6c8f;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.auth-key {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px 10px;
+  padding: 12px;
+  border: 1px dashed #c9c1b2;
+  border-radius: 10px;
+  background: #faf7f1;
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 16px;
+  letter-spacing: 0.08em;
+  text-align: center;
+  user-select: all;
+}
+
+.auth-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.auth-details {
+  font-size: 13px;
+}
+
+.auth-details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.auth-details > * {
+  margin-top: 8px;
+}
+
+.auth-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.auth-answers {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+/* Benutzerverwaltung */
+
+.auth-admin {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 980px;
+  padding: 24px;
+}
+
+.auth-admin-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.auth-admin-head h1 {
+  margin: 0;
+}
+
+.auth-admin-head p {
+  margin: 2px 0 0;
+  color: #7a7468;
+  font-size: 13px;
+}
+
+.auth-panel {
+  padding: 16px;
+  border: 1px solid #ddd7cd;
+  border-radius: 12px;
+  background: #fffdf9;
+}
+
+.auth-panel h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.auth-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.auth-table th,
+.auth-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #eee9df;
+  text-align: left;
+}
+
+.auth-inactive {
+  color: #8a847b;
+}
+
+.auth-row-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 380px;
+}
+
+/* Benutzerkachel in der Seitenleiste */
+
+.user-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 8px;
+  border-top: 1px solid #ddd7cd;
+  font-size: 12px;
+}
+
+.user-chip strong {
+  font-size: 13px;
+}
+
+.user-chip span {
+  color: #7a7468;
+}
+
+.user-chip-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.user-chip-actions button {
+  padding: 4px 8px;
+  border: 1px solid #ddd7cd;
+  border-radius: 6px;
+  background: #fff;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+/* Eingabefelder dürfen die Karte nicht sprengen (Raster, schmale Fenster). */
+.auth-field,
+.auth-answers .auth-field {
+  min-width: 0;
+}
+
+.auth-field input,
+.auth-field select {
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+}
