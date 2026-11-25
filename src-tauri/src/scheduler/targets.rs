@@ -57,7 +57,49 @@ pub const POSITION_MONTHLY_TARGET_H: f64 = 176.0;
 
 /// Kennung der Sollregel von Modell 2; Teil des Modell-2-Fingerprints, damit
 /// Entwürfe nach einer Regeländerung als veraltet erkannt werden.
-pub const POSITION_TARGET_RULE: &str = "soll-176h-aktiv-v1";
+///
+/// Phase 7 (Spezifikation Abschnitt 25): Die Kennung steht für die
+/// **Dienst-Zielbereiche** (Februar 20–21, übrige Monate 25–26) und ersetzt die
+/// frühere Kennung `soll-176h-aktiv-v1`. Offene Modell-2-Entwürfe gelten damit
+/// als veraltet. Die Bewertung selbst (Stundenziel, Obergrenze, Generator)
+/// wird erst in den Phasen 2 und 3 umgestellt; bis dahin rechnen
+/// `position_monthly_target` und die bestehende Validierung unverändert.
+/// Jede Änderung der Zielbereiche muss diese Kennung ändern.
+pub const POSITION_TARGET_RULE: &str = "dienstziel-v1-feb20-21-sonst25-26";
+
+// ---------------------------------------------------------------------------
+// Dienst-Zielbereiche (Phase 7, Spezifikation Abschnitt 25)
+// ---------------------------------------------------------------------------
+
+/// Zielbereich der Dienste je Person und Monat. Ein **weicher** Zielbereich:
+/// weder die untere noch die obere Grenze ist eine harte Regel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DutyTargetRange {
+    pub min: u32,
+    pub max: u32,
+}
+
+/// Februar: 20–21 Dienste – bei 28 **und** bei 29 Tagen.
+pub const DUTY_TARGET_FEBRUARY: DutyTargetRange = DutyTargetRange { min: 20, max: 21 };
+
+/// Alle übrigen Monate: 25–26 Dienste.
+pub const DUTY_TARGET_OTHER_MONTHS: DutyTargetRange = DutyTargetRange { min: 25, max: 26 };
+
+/// Einzige Berechnungsstelle des Dienst-Zielbereichs (Modell 2).
+///
+/// Der Februar wird **allein an der Monatsnummer** erkannt; Monatslänge und
+/// Schaltjahr ändern den Zielbereich nicht. Der Bereich gilt einheitlich für
+/// alle aktiven Mitarbeitenden (keine individuellen Ausnahmen).
+///
+/// Noch nicht von Generator, Validierung und Anzeige verwendet (Phasen 2 bis 4).
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn position_duty_target(context: &MonthContext) -> DutyTargetRange {
+    if context.month == 2 {
+        DUTY_TARGET_FEBRUARY
+    } else {
+        DUTY_TARGET_OTHER_MONTHS
+    }
+}
 
 /// Planungsziel eines Mitarbeiters im Modell 2 (einzige Berechnungsstelle):
 /// 176 h für aktive Mitarbeiter, kein Ziel (0 h) für inaktive.
@@ -150,4 +192,119 @@ pub fn compute_target(
 
 pub fn round2(value: f64) -> f64 {
     (value * 100.0).round() / 100.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn range(year: i32, month: u32) -> DutyTargetRange {
+        position_duty_target(&MonthContext::new(year, month).unwrap())
+    }
+
+    #[test]
+    fn february_with_28_days_targets_20_to_21_duties() {
+        let context = MonthContext::new(2027, 2).unwrap();
+        assert_eq!(context.days_in_month, 28);
+        assert_eq!(
+            position_duty_target(&context),
+            DutyTargetRange { min: 20, max: 21 }
+        );
+    }
+
+    #[test]
+    fn february_with_29_days_targets_the_same_20_to_21_duties() {
+        let context = MonthContext::new(2028, 2).unwrap();
+        assert_eq!(context.days_in_month, 29);
+        assert_eq!(
+            position_duty_target(&context),
+            DutyTargetRange { min: 20, max: 21 }
+        );
+    }
+
+    #[test]
+    fn february_in_every_leap_and_non_leap_year_is_identical() {
+        // 2024, 2028 und 2032 sind Schaltjahre; 2026, 2027, 2100 nicht (2100 ist kein Schaltjahr).
+        for (year, days) in [
+            (2024, 29),
+            (2026, 28),
+            (2027, 28),
+            (2028, 29),
+            (2032, 29),
+            (2100, 28),
+        ] {
+            let context = MonthContext::new(year, 2).unwrap();
+            assert_eq!(context.days_in_month, days, "{year}");
+            assert_eq!(
+                position_duty_target(&context),
+                DUTY_TARGET_FEBRUARY,
+                "{year}"
+            );
+        }
+    }
+
+    #[test]
+    fn months_with_30_days_target_25_to_26_duties() {
+        for month in [4, 6, 9, 11] {
+            let context = MonthContext::new(2027, month).unwrap();
+            assert_eq!(context.days_in_month, 30, "Monat {month}");
+            assert_eq!(
+                position_duty_target(&context),
+                DutyTargetRange { min: 25, max: 26 },
+                "Monat {month}"
+            );
+        }
+    }
+
+    #[test]
+    fn months_with_31_days_target_25_to_26_duties() {
+        for month in [1, 3, 5, 7, 8, 10, 12] {
+            let context = MonthContext::new(2027, month).unwrap();
+            assert_eq!(context.days_in_month, 31, "Monat {month}");
+            assert_eq!(
+                position_duty_target(&context),
+                DutyTargetRange { min: 25, max: 26 },
+                "Monat {month}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_the_month_number_decides_not_the_year_or_the_length() {
+        for year in 2024..=2032 {
+            for month in 1..=12 {
+                let expected = if month == 2 {
+                    DUTY_TARGET_FEBRUARY
+                } else {
+                    DUTY_TARGET_OTHER_MONTHS
+                };
+                assert_eq!(range(year, month), expected, "{year}-{month}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_ranges_are_well_formed_and_soft_bounds_are_not_hard_limits() {
+        for target in [DUTY_TARGET_FEBRUARY, DUTY_TARGET_OTHER_MONTHS] {
+            assert!(target.min <= target.max);
+        }
+        // Hinweis: Die Spezifikation macht die Bereiche ausdrücklich nicht zu harten Grenzen;
+        // diese Phase führt noch keine Prüfung gegen sie ein.
+        assert_eq!(
+            (DUTY_TARGET_FEBRUARY.min, DUTY_TARGET_FEBRUARY.max),
+            (20, 21)
+        );
+        assert_eq!(
+            (DUTY_TARGET_OTHER_MONTHS.min, DUTY_TARGET_OTHER_MONTHS.max),
+            (25, 26)
+        );
+    }
+
+    #[test]
+    fn the_rule_identifier_names_the_duty_targets_and_replaces_the_hours_rule() {
+        assert_eq!(POSITION_TARGET_RULE, "dienstziel-v1-feb20-21-sonst25-26");
+        assert_ne!(POSITION_TARGET_RULE, "soll-176h-aktiv-v1");
+        // Phase 1 ändert die Stundenberechnung nicht.
+        assert_eq!(POSITION_MONTHLY_TARGET_H, 176.0);
+    }
 }

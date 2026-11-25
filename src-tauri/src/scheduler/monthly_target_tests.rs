@@ -529,6 +529,7 @@ fn wishes_fixed_entries_and_permissions_are_respected() {
 
 mod database {
     use super::super::calendar::MonthContext;
+    use super::super::catalog::PLANNING_MODEL_LEGACY;
     use super::super::repository::*;
     use super::*;
     use crate::database::create_schema;
@@ -569,6 +570,42 @@ mod database {
     fn fingerprint_before_step8(connection: &Connection, context: &MonthContext) -> String {
         let mut hasher = Sha256::new();
         hasher.update(fingerprint(connection, context).unwrap().as_bytes());
+        let mut statement = connection
+            .prepare(
+                "SELECT 'B', employee_id || '|' || position_id || '|' || allowed FROM employee_position_permissions \
+                 UNION ALL \
+                 SELECT 'M', id || '|' || active || '|' || weekly_hours || '|' || exclude_from_auto_planning FROM employees \
+                 ORDER BY 1, 2",
+            )
+            .unwrap();
+        let rows: Vec<(String, String)> = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        for (kind, value) in rows {
+            hasher.update(kind.as_bytes());
+            hasher.update(value.as_bytes());
+            hasher.update([0x1e]);
+        }
+        hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    /// Fingerprint von Modell 2 mit einer **wählbaren** Sollregel-Kennung
+    /// (gleicher Aufbau wie `fingerprint_for_model`).
+    fn fingerprint_with_rule(
+        connection: &Connection,
+        context: &MonthContext,
+        rule: &str,
+    ) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(fingerprint(connection, context).unwrap().as_bytes());
+        hasher.update(rule.as_bytes());
+        hasher.update([0x1e]);
         let mut statement = connection
             .prepare(
                 "SELECT 'B', employee_id || '|' || position_id || '|' || allowed FROM employee_position_permissions \
@@ -662,5 +699,74 @@ mod database {
             .unwrap();
         let target = compute_target(&employee, &context, &[], &PlannerConfig::default());
         assert_eq!(target.monthly_target_h, 92.0);
+    }
+
+    #[test]
+    fn the_model_2_fingerprint_contains_the_duty_target_rule() {
+        let connection = database("rule-in-fingerprint");
+        let context = MonthContext::new(2026, 12).unwrap();
+        let current =
+            fingerprint_for_model(&connection, &context, PLANNING_MODEL_POSITIONS).unwrap();
+        assert_eq!(
+            current,
+            fingerprint_with_rule(&connection, &context, POSITION_TARGET_RULE),
+            "die aktuelle Regelkennung fließt in den Fingerprint ein"
+        );
+        assert_ne!(
+            current,
+            fingerprint_with_rule(&connection, &context, "soll-176h-aktiv-v1"),
+            "die frühere 176-h-Kennung ergibt einen anderen Fingerprint"
+        );
+        assert_ne!(
+            current,
+            fingerprint_with_rule(&connection, &context, "andere-regel"),
+            "jede andere Kennung ergibt einen anderen Fingerprint"
+        );
+    }
+
+    #[test]
+    fn open_model_2_drafts_from_the_176h_rule_become_stale_and_can_be_revalidated() {
+        let mut connection = database("rule-stale");
+        let context = MonthContext::new(2026, 12).unwrap();
+        let current =
+            fingerprint_for_model(&connection, &context, PLANNING_MODEL_POSITIONS).unwrap();
+        let old_rule = fingerprint_with_rule(&connection, &context, "soll-176h-aktiv-v1");
+        insert_draft(&connection, "alt", &old_rule);
+        insert_draft(&connection, "neu", &current);
+
+        assert!(
+            get_draft(&connection, "alt").unwrap().draft.is_stale,
+            "offener Entwurf mit alter Regel ist veraltet"
+        );
+        assert!(!get_draft(&connection, "neu").unwrap().draft.is_stale);
+        assert_eq!(
+            apply_draft(&mut connection, "alt", true).unwrap().outcome,
+            ApplyOutcome::Stale,
+            "veraltet: keine Übernahme"
+        );
+        // „Neu prüfen“ setzt den Basisstand neu; der Entwurf ist danach nicht mehr veraltet.
+        revalidate_draft(&mut connection, "alt").unwrap();
+        assert!(!get_draft(&connection, "alt").unwrap().draft.is_stale);
+    }
+
+    #[test]
+    fn models_1_and_3_fingerprints_do_not_depend_on_the_duty_target_rule() {
+        let connection = database("rule-model3");
+        for (year, month) in [(2026, 12), (2027, 2), (2028, 2), (2027, 4)] {
+            let context = MonthContext::new(year, month).unwrap();
+            let plain = fingerprint(&connection, &context).unwrap();
+            for model in [PLANNING_MODEL_LEGACY, PLANNING_MODEL_TRANSITIONAL] {
+                assert_eq!(
+                    fingerprint_for_model(&connection, &context, model).unwrap(),
+                    plain,
+                    "Modell {model}, {year}-{month}"
+                );
+            }
+            assert_ne!(
+                fingerprint_for_model(&connection, &context, PLANNING_MODEL_POSITIONS).unwrap(),
+                plain,
+                "Modell 2 enthält zusätzlich die Regelkennung"
+            );
+        }
     }
 }
