@@ -78,6 +78,7 @@ Februar 2027 (20) 160 h. 176 h sind nur ein Orientierungswert (22 Werktage).
 - Eine Unterschreitung des Solls ist nur ein Hinweis. Der Generator erzeugt keine
   Dienste über den Bedarf hinaus.
 - Umsetzung: `scheduler/targets.rs`.
+- **Hinweis (Abschnitt 25):** Diese Wochenstunden-Rechnung gilt unverändert für das Übergangsmodell 3 und das gesperrte Modell 1. Für Modell 2 wird das Stunden-Soll durch Dienst-Zielbereiche ersetzt; Modell 3 und die Wochenstundenfelder sind davon ausgenommen.
 
 ## 5. Harte Planungsregeln
 
@@ -803,6 +804,8 @@ Ende dieses Kapitels).
 
 ## 18. Phase 6 / Schritt 8 – Monatsziel 176 h und Berechtigungsschutz
 
+> **Hinweis (Phase 0, Abschnitt 25):** Das einheitliche Monatsziel von 176 h, die Obergrenze von 184 h und die Stundenstatus „Unterdeckung/Soll erreicht/Überschreitung“ gelten für Modell 2 **nur bis zur Umsetzung von Abschnitt 25** und werden dort durch Dienst-Zielbereiche ersetzt (Februar 20–21, übrige Monate 25–26; keine harte Obergrenze). Der Stand des Codes entspricht bis dahin diesem Abschnitt.
+
 ### Einheitliches Monatsziel (nur positionsbasiertes Modell 2)
 
 - **Monatsziel = 176 h je aktivem Mitarbeiter**, unabhängig von Monatslänge
@@ -1079,6 +1082,8 @@ Urlaub noch in der Feiertagsfairness.
   (Dienst/Krank) im genehmigten Urlaub werden vom Backend abgewiesen.
 - Das Monatsziel bleibt 176 h; Urlaubsverbrauch (Tage) und Stundengutschrift
   (8 h je gezähltem Tag) sind getrennte Rechnungen.
+  (Hinweis: Das Monatsziel von 176 h wird für Modell 2 durch Abschnitt 25 ersetzt; die
+  Urlaubs- und Gutschriftsregeln dieses Abschnitts bleiben davon unberührt.)
 - Vorgemerkter Urlaub ist nur Anzeige (gelb) ohne Wirkung auf Planung und
   Stunden. Planungsmodell 3 (Übergang) nutzt ab Schritt 4 dieselbe Überlagerung (Abschnitt 23).
 - Konsistenzprüfung: Überschneidungen, Dienste im genehmigten Urlaub,
@@ -1223,3 +1228,151 @@ mit Name, Historie) und Statuszeile in der Monatsansicht.
 **Einschränkungen:** Korrekturversion nur für Modell 2; Freigeben und
 Zurückziehen sind per Name und Bestätigung, nicht per Anmeldung abgesichert;
 Zeitstempel in UTC gespeichert und lokal angezeigt.
+
+
+## 25. Phase 7 – Dienstziel-Logik: Zielbereiche statt 176 h (Phase 0, Spezifikation)
+
+**Status:** Spezifikation freigegeben (Phase 0). **Noch nichts implementiert**; Code, Tests und Datenbank sind unverändert. Die Phasen 1 bis 5 (Abschnitt 25.9) sind nicht freigegeben und beginnen erst nach ausdrücklicher Freigabe.
+
+Dieser Abschnitt ersetzt für das **positionsbasierte Modell 2** das einheitliche Monatsziel von 176 h samt Obergrenze von 184 h (Abschnitt 18). Bis zur Umsetzung gelten die Regeln aus Abschnitt 18 im Code unverändert weiter.
+
+### 25.1 Geltungsbereich
+
+**Betroffen:** ausschließlich das positionsbasierte Modell 2 (Generator, Validierung/Prüfbericht, Monatsansicht, Qualitätsanalyse, Anzeige der Dienstziele).
+
+**Ausdrücklich außerhalb des Umfangs (unverändert):**
+
+- **Modell 3** (Übergangsmodell) einschließlich seiner Berechnung „Soll = Wochenstunden / 5 × Werktage“, seines Generators, seiner Validierung und seiner Stundenanzeige (`HoursTable`) sowie das gesperrte **Modell 1**.
+- Die **Wochenstundenfelder**: Datenbankspalte `weekly_hours`, Eingabe im Mitarbeiterprofil, die Planbarkeitsbedingung „Wochenstunden > 0“ und deren Anteil am Fingerprint. Sie dienen weiter als Information und Planbarkeitsmerkmal.
+- Die bestehende Behandlung von **Urlaub, Krankheit und Gutschriften** sowie von Feiertagen: Sie ist nicht Gegenstand dieser Änderung und bleibt unverändert.
+- Die **Fairnessbewertung**: Die fairen Anteile leiten sich aus Bedarf und Vergleichsgruppe ab, nicht aus dem Ziel; sie bleibt unverändert.
+- Die **Freigabe- und Sperrmechanik** (Abschnitt 24) und die Benutzerverwaltung.
+
+### 25.2 Zielbereiche (bestätigte Vorgabe)
+
+| Monat | Zielbereich Dienste je Person |
+| --- | --- |
+| **Februar** (28 Tage) | **20–21** |
+| **Februar** (29 Tage, Schaltjahr) | **20–21** (derselbe Bereich) |
+| alle übrigen Monate (30 und 31 Tage) | **25–26** |
+
+- Der Februar-Sonderfall wird allein an der **Monatsnummer 2** erkannt. Das Schaltjahr ändert den Bereich nicht.
+- Die Zielbereiche gelten **einheitlich für alle aktiven Mitarbeitenden**. Es gibt **keine individuellen Ausnahmen**. Inaktive Mitarbeitende haben keinen Zielbereich (Status „kein Planungsziel“, wie bisher).
+- Die 40-Stunden-Woche und das daraus abgeleitete Stunden-Soll sind für Modell 2 **nicht** mehr Planungsgrundlage. Es gibt für Modell 2 kein Soll in Stunden mehr.
+- Die Zielbereiche haben **eine einzige Berechnungsstelle** (Funktion „Monat → Zielbereich“), die von Generator, Validierung und Anzeige gemeinsam genutzt wird (Umsetzung Phase 1).
+
+### 25.3 Begriffe und abgeleitete Größen
+
+- **Dienst:** ein eingetragener Arbeitsdienst der Person im Kalendermonat. Gezählt wird dieselbe Grundlage wie bei den „gearbeiteten“ Stunden (Konkretisierung, siehe 25.10).
+- **Freier Kalendertag:** ein Kalendertag des Monats **ohne Dienst** der Person. **Freie Kalendertage = Kalendertage des Monats − Dienste.**
+- Die freien Kalendertage sind **abgeleitet** und kein eigener Zielwert: Die frühere Vorgabe „höchstens 5–6 freie Tage“ besteht nicht als zweite, unabhängige Regel. Sie folgt für 31-Tage-Monate aus dem Zielbereich; für andere Monatslängen ergeben sich die Werte der Tabelle.
+
+| Kalender | Tage | Zielbereich | freie Kalendertage bei Zielbereich |
+| --- | --- | --- | --- |
+| Februar | 28 | 20–21 | 7–8 |
+| Februar (Schaltjahr) | 29 | 20–21 | 8–9 |
+| Monate mit 30 Tagen | 30 | 25–26 | 4–5 |
+| Monate mit 31 Tagen | 31 | 25–26 | 5–6 |
+
+- **Status je Person:** „unter dem Zielbereich“ (Dienste < untere Grenze), „im Zielbereich“ (untere Grenze ≤ Dienste ≤ obere Grenze), „über dem Zielbereich“ (Dienste > obere Grenze), „kein Planungsziel“ (inaktiv).
+- **Abweichung in Diensten:** Abstand zum Zielbereich (unter dem Bereich negativ, über dem Bereich positiv, im Bereich 0) – Konkretisierung, siehe 25.10.
+
+### 25.4 Zielbereiche sind weich: keine harte Obergrenze, keine harte Untergrenze
+
+- Die Zielbereiche sind **keine harten Mindest- oder Höchstgrenzen**. Weder die untere noch die obere Grenze macht einen Plan ungültig oder blockiert die Freigabe.
+- Die bisherige **harte Grenze von 23 Diensten** (Monatsziel + 8 h = 184 h) **entfällt für Modell 2**. Das betrifft:
+  - den Validierungsfehler `CapExceeded` bei Überschreitung der Obergrenze,
+  - die Warnung `PreexistingConflict` für bereits über der Obergrenze liegende Einträge,
+  - die harte Schranke `max_total_h` bei der Auswahl von Diensten im Generator (Modell 2).
+- Begrenzt wird die Dienstzahl einer Person **nur** durch die unveränderten harten Regeln (Abschnitt 25.6).
+
+**Einordnung der Abweichungen:**
+
+| Lage | Meldung | Stufe |
+| --- | --- | --- |
+| unter dem Zielbereich | Hinweis | Information (Info) |
+| im Zielbereich | keine Abweichungsmeldung | – |
+| über dem Zielbereich | Warnung | Warnung (Warning) |
+
+- Hinweis und Warnung **blockieren weder Plan noch Freigabe**. Der Planstatus ist unabhängig von ihnen: `Invalid` entsteht nur durch Fehler, `Incomplete` nur durch offene Positionsplätze (bestätigt im Code der Validierung). In der Freigabeprüfung erscheint die Warnung als Warnung (überstimmbar), der Hinweis als Information.
+- Die Meldungen gelten, wie bisher, nur für **planbare** aktive Mitarbeitende.
+
+### 25.5 Unterdeckung des persönlichen Zielbereichs ≠ Unterbesetzung
+
+| | Persönliche Unterdeckung | Tatsächliche Unterbesetzung |
+| --- | --- | --- |
+| Bedeutung | eine Person hat weniger Dienste als ihr Zielbereich | ein Positionsplatz des Bedarfs bleibt unbesetzt |
+| Ursache | meist strukturell: der Positionsbedarf ist kleiner als die Summe der Zielbereiche | fehlende Berechtigung, Regel, Wunsch oder Personal |
+| Einstufung | Hinweis (Info) | blockierend für die Freigabe (offener Platz → `Incomplete`) |
+
+- Der Generator erzeugt **keine Dienste über den tatsächlichen Positionsbedarf hinaus** (Option A). Dienste entstehen ausschließlich aus Positionsbedarf.
+- Der Generator **priorisiert weiterhin die vollständige Besetzung des Bedarfs** vor dem persönlichen Zielbereich. Ein Zielbereich verdrängt nie eine Besetzung.
+- **Strukturelle Unterdeckung:** Reicht der Positionsbedarf des Monats rechnerisch nicht aus, damit jede Person mit Zielbereich die untere Grenze erreicht (Bedarf in Diensten geteilt durch die Zahl der Personen mit Zielbereich < untere Grenze), wird sie **einmal je Plan als zusammengefasster Hinweis** ausgewiesen, z. B. „Bedarf 294 Dienste für 14 Personen, Ø 21,0, Zielbereich 25–26, rechnerisch fehlen 56–70 Dienste“. Sie ist keine Unterbesetzung. Konkretisierung siehe 25.10.
+- *Rechenbeispiel (Stand der Datenbankkopie: 14 planbare Personen, 10 Positionen mit je 1 Platz, IK3 und ANL nur Montag bis Freitag):* Dezember 2026 hat 294 Plätze (Ø 21,0 je Person, Zielbereich 25–26, es fehlen 56–70), Februar 2027 hat 264 Plätze (Ø 18,9, Zielbereich 20–21, es fehlen 16–30), Februar 2028 hat 274 Plätze (Ø 19,6, es fehlen 6–20). Die Zielbereiche sind bei diesem Bedarf strukturell nicht erreichbar; das ist keine Unterbesetzung. Eine Bedarfsänderung (mehr Positionen) wäre eine fachliche Katalogentscheidung außerhalb dieser Spezifikation.
+
+### 25.6 Unverändert geltende harte Regeln
+
+Folgende verbindliche Regeln bleiben **unverändert** und gelten in jedem Monat, auch im Februar, unabhängig von den Zielbereichen:
+
+- **Ruhezeit:** mindestens 11 Stunden zwischen zwei Diensten (§ 5 ArbZG).
+- **Höchstens 6 aufeinanderfolgende Arbeitstage.**
+- **Höchstens 6 Dienste je ISO-Kalenderwoche** (auch über Monatsgrenzen).
+- **Nachtregeln:** höchstens 3 Nächte am Stück, danach 2 freie Kalendertage.
+- Einsatzberechtigungen (Berechtigungsmatrix), Besetzung der Positionen, bestehende Konsistenzregeln der Urlaubsverwaltung und der Sperre freigegebener Monate.
+
+*Hintergrund (Nachweis, keine neue Regel):* Mit nur den beiden Regeln „6 am Stück“ und „6 je ISO-Woche“ kann eine Person höchstens leisten: Februar 2027 (28 Tage, genau vier ISO-Wochen) 24 Dienste, Februar 2028 (29 Tage) 25 Dienste, Monate mit 30 Tagen 26 und Monate mit 31 Tagen 27 Dienste (exakt berechnet, ohne Übertrag aus dem Vormonat; echte Pläne liegen wegen Ruhezeit, Nachtregeln und Wünschen darunter). Der Februar-Zielbereich 20–21 verletzt diese Regeln daher nicht. Dies ist eine Orientierung; verbindlich bleibt allein die Prüfung durch die Regeln.
+
+### 25.7 Auswirkungen
+
+**Modell 2 (fachlich):**
+
+- Das Ziel ist eine Dienstzahl (Zielbereich je Monat) statt Stunden. Die Einzelstellen: Berechnung des Zielbereichs (`targets.rs`), Auswertung/Status und Wegfall der Obergrenze (`position_validate.rs`), Obergrenze und Zielbewertung im Generator (`position_generator.rs`), Monatsansicht (`schedule_view.rs`) und Qualitätsanalyse (`quality.rs`).
+- Der Generator bewertet den Zielbereich **nur weich** (Bewertung, keine Schranke). Die Gewichtung wird in Phase 3 auf Dienste umgestellt; ihre Rangordnung bleibt: Besetzung des Bedarfs vor Zielbereich, die harten Regeln gelten immer.
+
+**Bestehende Entwürfe:**
+
+- Die Regelkennung `POSITION_TARGET_RULE` ist Teil des Modell-2-Fingerprints. Mit der **neuen Regelkennung** gelten **offene Modell-2-Entwürfe (Status „Entwurf“) als veraltet**. Sie lassen sich bis zu einer erneuten Bewertung weder übernehmen noch freigeben.
+- Sie können durch **„Neu prüfen“** erneut bewertet (Basisstand wird neu gesetzt, die Dienste bleiben unverändert) oder **neu generiert** werden.
+- Entwürfe des Modells 3, übernommene und verworfene Entwürfe sind nicht betroffen.
+- **Freigegebene Pläne bleiben unverändert.** Ihre Version und ihr Stand der Dienste sind unveränderlich, der Monat bleibt gesperrt. Sie werden nicht nachträglich verändert.
+- Jede spätere Änderung der Zielregel macht offene Modell-2-Entwürfe erneut veraltet; das ist beabsichtigt.
+
+**Anzeige (Modell 2):**
+
+- Die Oberfläche zeigt je Person: **Dienste, monatlicher Zielbereich, Abweichung in Diensten, Status und freie Kalendertage**. Der Monatskopf nennt den Zielbereich des Monats.
+- **Zielbezogene Soll-Stunden und Stundenabweichungen entfallen** (Monatsziel in Stunden, Differenz in Stunden, „Soll vs. 176 h“, Texte „Monatsziel 176 h“).
+- **Tatsächlich gearbeitete Stunden** dürfen weiterhin als Information angezeigt werden.
+- **Modell 3 und dessen Stundenanzeige bleiben unverändert.**
+
+### 25.8 Zusammenfassung der bestätigten Entscheidungen
+
+| Nr. | Entscheidung | Abbildung |
+| --- | --- | --- |
+| 1 | Dienstbedarf Option A | 25.5 |
+| 2 | Keine harte Obergrenze durch das Ziel; Februar 20–21, übrige 25–26; 23-Dienste-Grenze entfällt für Modell 2; harte Regeln unverändert | 25.2, 25.4, 25.6 |
+| 3 | Unter: Hinweis; im Ziel: keine Meldung; über: Warnung; blockieren nichts | 25.4 |
+| 4 | Anzeige: Dienste, Zielbereich, Abweichung, Status, freie Kalendertage; keine Soll-Stunden; gearbeitete Stunden erlaubt; Modell 3 unverändert | 25.7 |
+| 5 | Neue Regelkennung macht offene Modell-2-Entwürfe veraltet; „Neu prüfen“ oder neu generieren; freigegebene Pläne unverändert | 25.7 |
+| 6 | Einheitliche Zielbereiche für alle aktiven Mitarbeitenden, keine Ausnahmen | 25.2 |
+
+### 25.9 Vorgesehene Umsetzungsphasen (nicht freigegeben)
+
+| Phase | Inhalt | Wesentliche Dateien |
+| --- | --- | --- |
+| 1 | Zielbereich als einzige Berechnungsstelle, neue Regelkennung/Fingerprint | `targets.rs`, `repository.rs` (nur Modell 2) |
+| 2 | Status, Abweichung, Hinweis/Warnung, Wegfall von `CapExceeded`, zusammengefasste strukturelle Unterdeckung | `position_validate.rs`, `schedule_view.rs`, `quality.rs` |
+| 3 | Generator: Wegfall der harten Schranke, weiche Bewertung in Diensten, Besetzung vor Ziel | `position_generator.rs` |
+| 4 | Oberfläche und Texte | `HoursSummary.tsx`, `PositionHoursTable.tsx`, `VacationPlanning.tsx`, Typen |
+| 5 | Dokumentation, Beispiele, Gesamtregression | Tests, Spezifikation |
+
+Tests (je Phase): Zielbereich für alle Monatslängen und Schaltjahre; Februar 28 und 29 Tage; Status und Abweichung an den Rändern; keine harte Obergrenze mehr, aber unveränderte Regeln (Ruhezeit, 6 am Stück, 6 je ISO-Woche, Nacht); Warnung/Hinweis blockieren Plan und Freigabe nicht; zusammengefasster Hinweis bei struktureller Unterdeckung; Fingerprint macht offene Modell-2-Entwürfe veraltet, „Neu prüfen“ stellt sie wieder her; Modell 3 und freigegebene Pläne unverändert; alle bisherigen Tests.
+
+### 25.10 Konkretisierungen und offene Umsetzungsdetails
+
+Kein Widerspruch zu den bestätigten Entscheidungen; die folgenden Punkte präzisieren sie und sind bei der Umsetzung zu bestätigen:
+
+1. **Zählweise „Dienst“:** Es zählt dieselbe Grundlage wie die gearbeiteten Stunden (alle eingetragenen Arbeitsdienste des Monats, auch ohne Position).
+2. **Abweichung in Diensten** wird als Abstand zum Zielbereich verstanden (unter: negativ, über: positiv, im Bereich: 0).
+3. **Strukturelle Unterdeckung:** Definition und Zusammenfassung wie in 25.5. In diesem Fall ersetzt der eine zusammengefasste Hinweis die einzelnen Unterdeckungs-Hinweise je Person.
+4. **Stundenspalten ohne Zielbezug:** Ob die Modell-2-Anzeige neben den gearbeiteten Stunden weitere bestehende Stundenspalten (Gutschrift, Gesamt) beibehält, entscheidet sich in Phase 4; die zugrunde liegende Berechnung der Gutschrift bleibt außerhalb des Umfangs unverändert.
+5. **Generatorgewichte:** Die konkrete Umstellung der Zielbewertung von Stunden auf Dienste ist Umsetzungsdetail der Phase 3 und darf die Rangordnung „Besetzung vor Zielbereich“ und die harten Regeln nicht verändern.
