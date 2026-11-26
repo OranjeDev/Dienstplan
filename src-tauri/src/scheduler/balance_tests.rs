@@ -268,11 +268,13 @@ fn hours_no_artificial_duties_are_created() {
     assert_sound(&small, &m, &plan);
     assert!(m.open > 0);
     assert!(plan.assignments.len() < demand_total(&small));
+    // Phase 7 / Dienstziel-Logik: Es gibt keine harte Stundenobergrenze (184 h) mehr; bei
+    // Personalmangel arbeiten die Personen bis zu den unveränderten Zeitregeln (assert_sound).
     assert!(m
         .distribution
         .employees
         .iter()
-        .all(|e| e.total_hours <= 184.0));
+        .any(|e| e.total_hours > 184.0));
 }
 
 // ---------------------------------------------------------------------------
@@ -901,12 +903,9 @@ fn scoring_hard_rule_violations_are_excluded_regardless_of_the_score() {
             ..Scoring::default()
         };
         let (plan, m) = run_with(&input, 1, &scoring);
+        // Harte Regeln, Bedarf und Berechtigungen prüft assert_sound; die frühere harte
+        // Stundenobergrenze (184 h) gibt es im Profil Balanced nicht mehr (Phase 7).
         assert_sound(&input, &m, &plan);
-        assert!(m
-            .distribution
-            .employees
-            .iter()
-            .all(|e| e.total_hours <= 184.0));
     }
     // Eine Position ohne jede Berechtigung bleibt offen – auch wenn die
     // Fairness sie gern besetzen würde.

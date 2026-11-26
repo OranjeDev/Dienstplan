@@ -16,6 +16,14 @@
 //! Stunden, Nacht, Wochenende, Positionen gleichwertig + Ergonomie). Das
 //! Profil `Baseline` ist die bis Phase 6 verwendete Bewertung und nur für den
 //! Vorher-Nachher-Vergleich erhalten.
+//!
+//! Dienst-Zielbereich (Phase 7, Spezifikation Abschnitt 25): Im Standardprofil gibt
+//! es **keine harte Stundenobergrenze** mehr (nur das Vergleichsprofil `Baseline`
+//! behält sie unverändert). Den Zielbereich (Februar 20–21, sonst
+//! 25–26 Dienste) bewertet das Profil `Balanced` nur **weich** je Dienst
+//! unter bzw. über dem Bereich; die Besetzung des Bedarfs (`W_UNFILLED_BALANCED`)
+//! und die harten Zeitregeln gehen immer vor. Es entstehen keine Dienste über
+//! den Positionsbedarf hinaus.
 
 use super::calendar::{is_weekend, MonthContext};
 use super::model::{PlanEmployee, Progress, Source, WishPriority};
@@ -27,7 +35,7 @@ use super::position_validate::{PositionAssignment, PositionEntryKind, PositionPl
 use super::sequence_rules::{
     absolute_minute, check_sequence, involves_draft, SequenceLimits, TimedWork,
 };
-use super::targets::position_monthly_target;
+use super::targets::{position_duty_target, position_monthly_target, DutyTargetRange};
 use chrono::{Datelike, NaiveDate, Weekday};
 use rand::seq::{IndexedRandom, SliceRandom};
 use rand::{Rng, SeedableRng};
@@ -89,6 +97,11 @@ const W_UNFILLED: f64 = 100_000.0;
 const W_FAIRNESS: f64 = 1_000.0;
 const W_OVER_TARGET_PER_HOUR: f64 = 40.0;
 const W_UNDER_TARGET_PER_HOUR: f64 = 2.0;
+/// Profil Balanced: Abweichung vom Dienst-Zielbereich je Dienst. Gleiches
+/// Gewichtsverhältnis wie die bisherigen Stundengewichte (ein Dienst = `HOURS_PER_DUTY`
+/// Stunden), damit sich die Rangordnung gegenüber Besetzung und Fairness nicht ändert.
+const W_OVER_TARGET_PER_DUTY: f64 = W_OVER_TARGET_PER_HOUR * HOURS_PER_DUTY;
+const W_UNDER_TARGET_PER_DUTY: f64 = W_UNDER_TARGET_PER_HOUR * HOURS_PER_DUTY;
 const W_POSITION_BALANCE: f64 = 15.0;
 const W_NIGHT_SHARE: f64 = 60.0;
 const W_WEEKEND_BALANCE: f64 = 50.0;
@@ -175,8 +188,13 @@ struct State {
     cells: Vec<Vec<Cell>>,
     soft_wishes: Vec<Vec<Option<WishPriority>>>,
     target_h: Vec<f64>,
+    /// Dienst-Zielbereich des Monats (weich; Spezifikation Abschnitt 25).
+    duty_range: DutyTargetRange,
     /// Gutschrift + fixierte Stunden im Monat.
     base_h: Vec<f64>,
+    /// Alte Stundenobergrenze (Ziel + Toleranz). Gilt **nur** im Profil `Baseline`, das für
+    /// den Vorher-Nachher-Vergleich unverändert erhalten bleibt; das Standardprofil
+    /// `Balanced` kennt keine harte Stundenobergrenze mehr (Spezifikation Abschnitt 25).
     max_total_h: Vec<f64>,
     /// Geplante Entwurfsminuten im Monat.
     planned_min: Vec<i64>,
@@ -390,6 +408,7 @@ impl State {
             cells,
             soft_wishes,
             target_h,
+            duty_range: position_duty_target(&context),
             base_h,
             max_total_h,
             coverage,
@@ -487,8 +506,15 @@ impl State {
         self.base_h[e] + self.planned_min[e] as f64 / 60.0
     }
 
+    /// Alte harte Stundenobergrenze – nur im Profil `Baseline` wirksam (siehe `max_total_h`).
+    fn legacy_cap_applies(&self) -> bool {
+        self.scoring.profile == ScoringProfile::Baseline
+    }
+
     fn within_cap(&self, e: usize) -> bool {
-        self.planned_min[e] == 0 || self.total_hours(e) <= self.max_total_h[e] + 1e-9
+        !self.legacy_cap_applies()
+            || self.planned_min[e] == 0
+            || self.total_hours(e) <= self.max_total_h[e] + 1e-9
     }
 
     /// Harte Vorbedingungen ohne Zeitregeln.
@@ -509,9 +535,11 @@ impl State {
             Cell::Blocked => return Some("Fest-Freiwunsch"),
             _ => return Some("bereits eingeteilt/fixiert"),
         }
-        let hours = self.total_hours(e) + self.positions[p].duration_min as f64 / 60.0;
-        if hours > self.max_total_h[e] + 1e-9 {
-            return Some("Stundenobergrenze erreicht");
+        if self.legacy_cap_applies() {
+            let hours = self.total_hours(e) + self.positions[p].duration_min as f64 / 60.0;
+            if hours > self.max_total_h[e] + 1e-9 {
+                return Some("Stundenobergrenze erreicht");
+            }
         }
         None
     }
@@ -747,8 +775,11 @@ fn local_cost_balanced(state: &State, e: usize, aggregate: &Aggregate) -> f64 {
         return 0.0;
     }
     let unit = state.scoring.weights.unit;
-    let mut cost = (aggregate.total_h - aggregate.target_h).max(0.0) * W_OVER_TARGET_PER_HOUR
-        + (aggregate.target_h - aggregate.total_h).max(0.0) * W_UNDER_TARGET_PER_HOUR;
+    // Weiche Bewertung gegen den Dienst-Zielbereich (keine Schranke): je Dienst über
+    // der oberen bzw. unter der unteren Grenze.
+    let range = state.duty_range;
+    let mut cost = aggregate.shifts.saturating_sub(range.max) as f64 * W_OVER_TARGET_PER_DUTY
+        + range.min.saturating_sub(aggregate.shifts) as f64 * W_UNDER_TARGET_PER_DUTY;
     for i in state.context.month_indices() {
         if state.cells[e][i].is_assigned() {
             // Wunschgewichte relativ zur Fairnessskala, damit Wünsche gegenüber der
@@ -1386,7 +1417,7 @@ fn wish_move(
 /// Position), jeweils nur innerhalb der Vergleichsgruppe und gemessen am
 /// fairen Anteil nach Verfügbarkeit. Wo beide am selben Tag arbeiten, kann
 /// statt einer Verschiebung getauscht werden (Stunden bleiben gleich). Die
-/// Gültigkeit (Berechtigung, Regeln, Obergrenze) prüft wie bei jedem Zug
+/// Gültigkeit (Berechtigung, Regeln, im Profil Baseline die alte Obergrenze) prüft wie bei jedem Zug
 /// `Change::is_valid`.
 fn fairness_move(
     state: &mut State,

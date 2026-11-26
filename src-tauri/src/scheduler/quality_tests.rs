@@ -663,7 +663,9 @@ fn event_list_matches_the_counters_used_by_the_generator() {
 fn balanced_profile_results_are_unchanged() {
     let cases: [(&str, PositionPlanningInput, u64, u64); 3] = [
         ("team14", team14(), 1, 0xa3fb986ac703b563),
-        ("team14_busy", team14_busy(), 2, 0xf75f6b7982d54370),
+        // Phase 7 / Dienstziel-Logik: neu festgelegt, weil das Standardprofil keine harte
+        // Stundenobergrenze mehr kennt (früher: 0xf75f6b7982d54370).
+        ("team14_busy", team14_busy(), 2, 0x23f3b6f6fba4d197),
         ("uniform16", uniform16(), 1, 0x1cae004b2cacd547),
     ];
     for (name, input, seed, expected) in cases {

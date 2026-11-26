@@ -467,15 +467,10 @@ fn shortage_is_reported_as_open_positions_not_invented_shifts() {
     assert!(report.summary.open_slots > 0);
     assert!(!plan.unfilled.is_empty());
     assert!(report.coverage.iter().all(|c| c.assigned <= c.required));
-    // Obergrenze 176 + 8 h je Mitarbeiter wird nie überschritten.
-    for s in &report.employees {
-        assert!(
-            s.total_hours <= 184.0,
-            "{} {}",
-            s.employee_id,
-            s.total_hours
-        );
-    }
+    // Phase 7 / Dienstziel-Logik: Es gibt keine harte Stundenobergrenze mehr. Bei
+    // Personalmangel arbeiten die Personen bis zu den unveränderten Zeitregeln (keine
+    // Fehler, oben geprüft), und es werden weiterhin keine Dienste erfunden.
+    assert!(report.employees.iter().any(|s| s.total_hours > 184.0));
 }
 
 #[test]
@@ -522,6 +517,101 @@ fn wishes_fixed_entries_and_permissions_are_respected() {
         .assignments
         .iter()
         .any(|a| a.date == d(12) && a.position_id == "f1"));
+}
+
+// ---------------------------------------------------------------------------
+// Generator und Dienst-Zielbereich (Phase 7, Spezifikation Abschnitt 25, Phase 3)
+// ---------------------------------------------------------------------------
+
+/// Eine Person, eine Position mit Bedarf an jedem Tag des Dezembers (31 Plätze).
+fn one_person_everyday() -> PositionPlanningInput {
+    input_for(2026, 12, single_catalog(), 1)
+}
+
+#[test]
+fn without_the_hard_cap_the_balanced_profile_covers_more_than_23_duties() {
+    let input = one_person_everyday();
+    let (plan, report) = run(&input, 1);
+    let duties = plan.assignments.len();
+    // Früher harte Grenze: 184 h = 23 Dienste. Jetzt begrenzen nur noch die Zeitregeln
+    // (höchstens 6 am Stück: im Dezember höchstens 27 Dienste).
+    assert!(duties > 23, "{duties} Dienste");
+    assert!(duties <= 27, "Zeitregeln gelten weiter: {duties}");
+    assert!(errors(&report).is_empty(), "{:?}", errors(&report));
+    // Es werden keine Dienste über den Bedarf hinaus erzeugt.
+    assert!(report.coverage.iter().all(|c| c.assigned <= c.required));
+    assert!(duties <= 31);
+}
+
+#[test]
+fn coverage_comes_before_the_duty_target() {
+    let input = one_person_everyday();
+    let (plan, report) = run(&input, 1);
+    // Über dem Zielbereich (26) liegende Dienste sind nur eine Warnung ...
+    let e01 = stats(&report, "e01");
+    assert_eq!(e01.duties as usize, plan.assignments.len());
+    if e01.duties > 26 {
+        assert_eq!(e01.duty_status, "über dem Zielbereich");
+        assert!(report
+            .conflicts
+            .iter()
+            .any(|c| c.code == ConflictCode::DutyTargetOver && c.severity == Severity::Warning));
+    }
+    // ... und verdrängen keine Besetzung: Der Plan besetzt, soviel die Regeln zulassen,
+    // statt beim Zielbereich aufzuhören.
+    assert!(e01.duties > 26, "{} Dienste", e01.duties);
+    assert!(
+        plan.unfilled.len() as u32 + e01.duties == 31,
+        "offen {}",
+        plan.unfilled.len()
+    );
+}
+
+#[test]
+fn the_baseline_profile_keeps_its_old_hour_cap_for_the_comparison() {
+    let input = one_person_everyday();
+    let plan = generate_positions_with(
+        &input,
+        &search(1),
+        &super::position_balance::Scoring::baseline(),
+        &mut |_| {},
+    )
+    .unwrap();
+    // Baseline unverändert: Obergrenze 176 + 8 h = 184 h = 23 Dienste.
+    assert!(plan.assignments.len() <= 23, "{}", plan.assignments.len());
+}
+
+#[test]
+fn the_balanced_profile_prefers_others_over_exceeding_the_range() {
+    // e01 hat 26 eingetragene Dienste (obere Grenze des Zielbereichs), e02 keinen.
+    let mut input = input_for(2026, 12, single_catalog(), 2);
+    let pattern = [
+        1u32, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 22, 23, 24, 25, 26, 27,
+        29, 30,
+    ];
+    assert_eq!(pattern.len(), 26);
+    input.fixed = pattern
+        .iter()
+        .map(|&day| fixed("e01", d(day), work("f1", "F1")))
+        .collect();
+    let (plan, report) = run(&input, 1);
+    assert!(errors(&report).is_empty(), "{:?}", errors(&report));
+    // Die fünf offenen Tage (7., 14., 21., 28., 31.) werden vollständig besetzt – und zwar
+    // nicht über die obere Grenze von e01 hinaus.
+    assert!(plan.unfilled.is_empty(), "{:?}", plan.unfilled);
+    assert_eq!(stats(&report, "e01").duties, 26);
+    assert_eq!(stats(&report, "e02").duties, 5);
+    assert_eq!(stats(&report, "e01").duty_status, "im Zielbereich");
+}
+
+#[test]
+fn many_people_do_not_create_duties_beyond_the_demand() {
+    // 40 Personen für 31 Plätze: genau der Bedarf, keine Zusatzdienste, keine Fehler.
+    let input = input_for(2026, 12, single_catalog(), 40);
+    let (plan, report) = run(&input, 2);
+    assert_eq!(plan.assignments.len(), 31);
+    assert!(errors(&report).is_empty());
+    assert!(report.coverage.iter().all(|c| c.assigned == c.required));
 }
 
 // ---------------------------------------------------------------------------

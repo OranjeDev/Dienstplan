@@ -308,11 +308,8 @@ fn rest_nights_and_midnight_with_custom_shift_lengths() {
     // Stunden mit tatsächlicher Dauer (12 h).
     let hours: f64 = report.employees.iter().map(|s| s.draft_hours).sum();
     assert_eq!(hours, plan.assignments.len() as f64 * 12.0);
-    // Obergrenze (Soll 184 h + 8 h) wird mit 12-h-Diensten eingehalten.
-    assert!(report
-        .employees
-        .iter()
-        .all(|s| s.total_hours <= s.target.max_total_h + 1e-9));
+    // Phase 7 / Dienstziel-Logik: keine harte Stundenobergrenze mehr; die Zeitregeln
+    // (auch mit 12-h-Diensten) prüft assert_no_errors oben.
 }
 
 #[test]
