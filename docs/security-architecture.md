@@ -558,3 +558,54 @@ Mit `dumpbin /dependents` an `dienstplan.exe` (SQLCipher-Build, Kopie) geprüft:
 - Backup/Rückspielung, Rotation des Wiederherstellungsschlüssels, Sicherheitsbereich der Oberfläche und die Einstellung des Timeouts durch den Objektleiter (nur lesen aus `app_settings`).
 - Unverschlüsselte Altdateien (D7) und CSP (D8) sind nicht Teil dieser Phase.
 - Im Debug-Build ist Argon2id wegen fehlender Optimierung langsam (mehrere Sekunden je Anmeldung); der Release-Build ist deutlich schneller.
+
+---
+
+## 18. Anmeldung per Mitarbeiter-Ausweis (ersetzt den Passwort-Login)
+
+**Stand:** Auf ausdrückliche Vorgabe ersetzt die Ausweis-Anmeldung den Passwort-Login vollständig. Dieser Abschnitt **hebt die Abschnitte 4 bis 6, 7.2 und 17 insoweit auf**, als sie Passwörter, Einrichtung, Wiederherstellung und Benutzerverwaltung beschreiben.
+
+### 18.1 Ablauf
+
+- Der Leser (WaveID/pcProx) arbeitet wie eine Tastatur. Er muss nach der Kennung **Enter** senden.
+- Erfasst wird nur auf dem Anmeldebildschirm: ausschließlich 0-9, A-Z, a-z, 4 bis 64 Zeichen, Abschluss mit Enter. Fehlerhafte oder zu lange Übertragungen werden komplett verworfen; Tastenkombinationen und gehaltene Tasten zählen nicht. Die Pause von 2 s verwirft nur Bruchstücke und ist keine Sicherheitsmaßnahme.
+- Je Übertragung höchstens ein Anmeldeaufruf; das Backend legt unter einer Sperre höchstens eine Sitzung an.
+- Die Oberfläche reicht die Kennung nur durch. Identität, Rolle und Berechtigungen bestimmt allein das Backend. Die Kennung wird nicht protokolliert, gespeichert oder zurückgegeben.
+- Sitzung, Inaktivitäts-Timeout (Standard 15 Minuten) und die Rechteprüfung aller Commands sind unverändert.
+
+### 18.2 Testmodus (nur lokale Entwicklung)
+
+Im Testmodus meldet **jeder** gültig übertragene Ausweis als „Testmodus-Admin“ (Rolle Objektleiter) an. Sichtbarer Hinweis: **„TESTMODUS – beliebiger Ausweis meldet als Admin an“**.
+
+**Aktivieren** (PowerShell, im Projektordner):
+
+```powershell
+$env:DIENSTPLAN_CARD_TEST_MODE = "1"
+# empfohlen: gegen eine Kopie der Datenbank testen
+$env:DIENSTPLAN_DB_PATH = "C:\Pfad\zu\einer\Testkopie.db"
+npm run tauri dev
+```
+
+**Deaktivieren:** App beenden, dann `Remove-Item Env:DIENSTPLAN_CARD_TEST_MODE` (oder ein neues Terminal öffnen) und neu starten. Nur der genaue Wert `1` aktiviert; ohne Variable ist der Testmodus aus, auch beim Entwickeln.
+
+**Achtung:** Ohne `DIENSTPLAN_DB_PATH` arbeitet auch die Entwicklungs-App mit der **echten** Datenbank. Im Testmodus hat dann jede Karte (oder jede passende Tastatureingabe) vollen Zugriff auf die echten Daten.
+
+**Absicherung** (`security/test_mode.rs`, alle Bedingungen nötig): Debug-Build, Tauri-Entwicklungsmodus (`tauri::is_dev()`), Umgebungsvariable `= 1`. Release-Builds enthalten den Einschaltcode nicht; auch `tauri build --debug` schaltet den Testmodus aus. Der Nachweis „Testmodus aktiv“ ist ein nur in diesem Modul erzeugbarer Typ. Das Frontend hat keinen Schalter.
+
+**Bewusste Einschränkung:** Im Testmodus sind **Freigabe und Zurückziehen gesperrt**. Freigaben sind unveränderliche Nachweise; es gibt keine echte Person. Der Testmodus schreibt auch sonst nichts über sich in die Datenbank.
+
+### 18.3 Ohne Testmodus: noch niemand freigeschaltet
+
+Es gibt **noch keine Kartenregistrierung**. Außerhalb des Testmodus wird jede Karte mit „Dieser Ausweis ist nicht freigeschaltet“ abgewiesen (mit Protokolleintrag ohne Kennung). **Ein Produktionsbuild ist damit derzeit nicht benutzbar.** Vorschlag für den nächsten Schritt (noch nicht freigegeben): Tabelle `auth_cards` (gehashte Kennung, Konto, aktiv; neue Migration), Anlernen durch den Objektleiter, und ein dokumentierter, einmaliger Weg für die allererste Admin-Karte. Der Hash einer kurzen Kartennummer ist durchsuchbar; er schützt vor versehentlichem Mitlesen, nicht vor gezieltem Angriff.
+
+### 18.4 Folgen für Wiederherstellung und Verschlüsselung
+
+- Die Passworthüllen waren die Grundlage von **D1** (Passwort entsperrt den Datenbankschlüssel). Eine Kartenkennung ist kurz, fest und kopierbar; sie taugt **nicht** als Schlüssel. D1 ist mit der Ausweis-Anmeldung nicht umsetzbar.
+- `keystore`, `crypto` und `recovery_key` bleiben **ungenutzt** im Code (mit ihren Tests); eine vorhandene Datei `dienstplan.keystore` und die Konten in der Datenbank werden weder gelöscht noch verändert. Die Einrichtungs- und Wiederherstellungsansicht ist entfernt, weil es kein Passwort mehr gibt.
+- **Vor der SQLCipher-Integration** ist eine neue Entscheidung zum Datenbankschlüssel nötig, z. B. Schutz per Windows-DPAPI (Schutz an das Windows-Konto gebunden, unabhängig vom Ausweis) plus Wiederherstellungsschlüssel für den Gerätewechsel.
+
+### 18.5 Sicherheitsgrenzen der Ausweis-Anmeldung
+
+- Ein Tastatur-Leser ist **nicht von einer Tastatur unterscheidbar**: Wer die Kartennummer kennt, kann sie tippen.
+- Viele Ausweise (insbesondere 125-kHz-Karten) sind leicht auslesbar und kopierbar. Es gibt keine PIN als zweiten Faktor (Vorgabe).
+- Wer eine fremde Karte hält, ist diese Person. Verlorene Karten müssen sperrbar sein (Teil der noch fehlenden Registrierung).
