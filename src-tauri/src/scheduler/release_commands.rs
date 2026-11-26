@@ -11,6 +11,7 @@ use crate::database::open_connection;
 use crate::security::access::Capability;
 use crate::security::auth::AuthState;
 use crate::security::guard;
+use crate::security::test_mode::refuse_release_in_test_mode;
 use tauri::{AppHandle, State};
 
 async fn blocking<T, F>(task: F) -> Result<T, String>
@@ -52,6 +53,7 @@ pub async fn approve_draft_release_command(
     confirmed: bool,
 ) -> Result<ReleaseOutcome, String> {
     let actor = guard(&auth, Capability::Release)?;
+    refuse_release_in_test_mode(&actor)?;
     blocking(move || {
         release::approve_draft(&mut open_connection(&app)?, &draft_id, &actor, confirmed)
     })
@@ -78,6 +80,7 @@ pub async fn approve_plan_release_command(
     confirmed: bool,
 ) -> Result<ReleaseOutcome, String> {
     let actor = guard(&auth, Capability::Release)?;
+    refuse_release_in_test_mode(&actor)?;
     blocking(move || {
         release::approve_current_plan(&mut open_connection(&app)?, year, month, &actor, confirmed)
     })
@@ -93,6 +96,7 @@ pub async fn withdraw_release_command(
     confirmed: bool,
 ) -> Result<MonthReleases, String> {
     let actor = guard(&auth, Capability::Release)?;
+    refuse_release_in_test_mode(&actor)?;
     blocking(move || {
         release::withdraw(
             &mut open_connection(&app)?,

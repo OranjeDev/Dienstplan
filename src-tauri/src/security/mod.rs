@@ -1,23 +1,28 @@
-//! Lokale Benutzerverwaltung und Authentifizierung
-//! (Phase 7 / Schritt 6, Implementierungsphase 1).
-//!
-//! Maßgeblich ist `docs/security-architecture.md`. Dieses Modul enthält keine
-//! eigene Kryptografie, sondern setzt etablierte Bibliotheken ein.
+//! Anmeldung per Mitarbeiter-Ausweis, Sitzung und Berechtigungen.
 //!
 //! - `access`: Rollen, Berechtigungen, Zuordnung **aller** Commands
-//! - `crypto`: Argon2id, XChaCha20-Poly1305, HKDF, Zufall
-//! - `recovery_key`: Wiederherstellungsschlüssel (Darstellung, Prüfung)
-//! - `keystore`: Schlüsselhüllen je Konto und für die Wiederherstellung
+//! - `auth`: Sitzung und Ausweis-Anmeldung
+//! - `card`: Prüfung der Kartenkennung
+//! - `test_mode`: abgesicherter Testmodus (nur Entwicklung)
 //! - `users`: Konten und Sicherheitsprotokoll in der Datenbank
-//! - `auth`: Sitzung, Anmeldung, Einrichtung, Konten, Wiederherstellung
 //! - `commands`: Tauri-Commands
+//!
+//! Ruhend seit der Umstellung auf den Ausweis (nicht mehr verwendet, aber nicht
+//! stillschweigend entfernt, siehe `docs/security-architecture.md`):
+//! `crypto`, `keystore`, `recovery_key`.
 
 pub mod access;
 pub mod auth;
+pub mod card;
 pub mod commands;
+#[allow(dead_code)]
 pub mod crypto;
+#[allow(dead_code)]
 pub mod keystore;
+#[allow(dead_code)]
 pub mod recovery_key;
+pub mod test_mode;
+#[allow(dead_code)]
 pub mod users;
 
 #[cfg(test)]

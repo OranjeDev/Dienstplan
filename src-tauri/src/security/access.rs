@@ -122,24 +122,16 @@ pub enum Access {
 }
 
 use Access::{Public, Requires};
-use Capability::{ManageUsers, Plan, Release, Session};
+use Capability::{Plan, Release, Session};
 
 /// Zuordnung **aller** registrierten Commands (siehe `lib.rs`).
 #[cfg_attr(not(test), allow(dead_code))]
 pub const COMMAND_ACCESS: &[(&str, Access)] = &[
-    // Anmeldung und Konten
+    // Ausweis-Anmeldung
     ("auth_status_command", Public),
-    ("auth_begin_setup_command", Public),
-    ("auth_complete_setup_command", Public),
-    ("auth_login_command", Public),
-    ("auth_recover_command", Public),
+    ("auth_card_login_command", Public),
     ("auth_logout_command", Requires(Session)),
     ("auth_touch_command", Requires(Session)),
-    ("auth_change_password_command", Requires(Session)),
-    ("auth_list_users_command", Requires(ManageUsers)),
-    ("auth_create_user_command", Requires(ManageUsers)),
-    ("auth_deactivate_user_command", Requires(ManageUsers)),
-    ("auth_reset_password_command", Requires(ManageUsers)),
     // Mitarbeiter, Wünsche, Dienste
     ("get_employees_command", Requires(Plan)),
     ("create_employee_command", Requires(Plan)),

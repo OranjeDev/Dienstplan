@@ -16,17 +16,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             security::commands::auth_status_command,
-            security::commands::auth_begin_setup_command,
-            security::commands::auth_complete_setup_command,
-            security::commands::auth_login_command,
-            security::commands::auth_recover_command,
+            security::commands::auth_card_login_command,
             security::commands::auth_logout_command,
             security::commands::auth_touch_command,
-            security::commands::auth_change_password_command,
-            security::commands::auth_list_users_command,
-            security::commands::auth_create_user_command,
-            security::commands::auth_deactivate_user_command,
-            security::commands::auth_reset_password_command,
             database::get_employees_command,
             database::create_employee_command,
             database::update_employee_command,

@@ -22,8 +22,6 @@ import "./components/schedule/MonthSchedule.css"
 import { getMonthSchedule } from "./api/schedule"
 import ReleaseBanner from "./components/schedule/ReleaseBanner"
 import AuthGate from "./components/auth/AuthGate"
-import UserManagement from "./components/auth/UserManagement"
-import { MIN_PASSWORD_CHARS } from "./lib/authView"
 import type { SessionView } from "./types/auth"
 import { getCatalogOverview } from "./api/catalog"
 import { getPermissionMatrix } from "./api/permissions"
@@ -40,15 +38,14 @@ type Shift = {
   positionId?: string | null
 }
 
-type View = "schedule" | "employees" | "requests" | "generator" | "catalog" | "permissions" | "vacation" | "users"
+type View = "schedule" | "employees" | "requests" | "generator" | "catalog" | "permissions" | "vacation"
 
 type PlannerProps = {
   session: SessionView
   onLogout: () => void
-  onChangePassword: () => void
 }
 
-function Planner({ session, onLogout, onChangePassword }: PlannerProps) {
+function Planner({ session, onLogout }: PlannerProps) {
   const [view, setView] = useState<View>("schedule")
   const [currentDate, setCurrentDate] = useState(new Date())
   const [employees, setEmployees] = useState<Employee[]>([])
@@ -407,10 +404,6 @@ function Planner({ session, onLogout, onChangePassword }: PlannerProps) {
     }
   }
 
-  if (view === "users" && session.permissions.manageUsers) {
-    return <UserManagement minPasswordLength={MIN_PASSWORD_CHARS} onBack={() => setView("schedule")} />
-  }
-
   if (view === "employees") {
     return (
       <EmployeeManagement
@@ -527,20 +520,12 @@ function Planner({ session, onLogout, onChangePassword }: PlannerProps) {
             <span className="nav-icon">▦</span>
             Berechtigungsmatrix
           </button>
-
-          {session.permissions.manageUsers && (
-            <button className={`nav-button ${isActive("users") ? "active" : ""}`} onClick={() => setView("users")}>
-              <span className="nav-icon">◍</span>
-              Benutzer
-            </button>
-          )}
         </nav>
 
         <div className="user-chip">
           <strong>{session.username}</strong>
           <span>{session.roleLabel}</span>
           <div className="user-chip-actions">
-            <button onClick={onChangePassword}>Passwort ändern</button>
             <button onClick={onLogout}>Abmelden</button>
           </div>
         </div>
@@ -718,7 +703,7 @@ function App() {
   return (
     <AuthGate>
       {(session, actions) => (
-        <Planner session={session} onLogout={actions.logout} onChangePassword={actions.changePassword} />
+        <Planner session={session} onLogout={actions.logout} />
       )}
     </AuthGate>
   )

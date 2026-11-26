@@ -5,27 +5,24 @@ import { displayError } from "../../lib/authView"
 import { removeLegacyFreigabeName } from "../../lib/legacyStorage"
 import type { AuthStatus, SessionView } from "../../types/auth"
 import LoginScreen from "./LoginScreen"
-import PasswordDialog from "./PasswordDialog"
 import { SessionContext } from "./SessionContext"
-import SetupWizard from "./SetupWizard"
+import TestModeBanner from "./TestModeBanner"
 
 const POLL_MS = 20_000
 const TOUCH_EVERY_MS = 60_000
 
 type Props = {
-  children: (session: SessionView, actions: { logout: () => void; changePassword: () => void }) => ReactNode
+  children: (session: SessionView, actions: { logout: () => void }) => ReactNode
 }
 
 /**
- * Schaltet die Anwendung hinter die lokale Anmeldung. Der Zustand der Sitzung
- * kommt ausschließlich aus dem Backend (`auth_status`); hier liegt weder ein
- * Token noch ein Schlüssel. Bedienaktivität verlängert die Sitzung, Inaktivität
- * beendet sie im Backend (Standard 15 Minuten).
+ * Schaltet die Anwendung hinter die Ausweis-Anmeldung. Der Zustand der Sitzung
+ * kommt ausschließlich aus dem Backend (`auth_status`). Bedienaktivität verlängert
+ * die Sitzung, Inaktivität beendet sie im Backend (Standard 15 Minuten).
  */
 function AuthGate({ children }: Props) {
   const [status, setStatus] = useState<AuthStatus | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [changing, setChanging] = useState(false)
   const lastTouch = useRef(0)
 
   const refresh = useCallback(async () => {
@@ -79,9 +76,10 @@ function AuthGate({ children }: Props) {
     } catch {
       /* Sitzung war schon beendet */
     }
-    setChanging(false)
     await refresh()
   }, [refresh])
+
+  const onLoggedIn = useCallback(() => void refresh(), [refresh])
 
   if (!status) {
     return (
@@ -98,40 +96,18 @@ function AuthGate({ children }: Props) {
     )
   }
 
-  if (status.setupRequired) {
-    return <SetupWizard minPasswordLength={status.minPasswordLength} onDone={() => void refresh()} />
-  }
-
   const session = status.session
-  if (!session) {
-    return <LoginScreen accounts={status.accounts} minPasswordLength={status.minPasswordLength} onLoggedIn={() => void refresh()} />
-  }
-
   return (
-    <SessionContext.Provider value={session}>
-      {session.mustChangePassword ? (
-        <main className="auth-page">
-          <PasswordDialog
-            username={session.username}
-            minPasswordLength={status.minPasswordLength}
-            forced
-            onChanged={() => void refresh()}
-          />
-        </main>
+    <>
+      {status.testMode && <TestModeBanner />}
+      {session ? (
+        <SessionContext.Provider value={session}>
+          {children(session, { logout: () => void logout() })}
+        </SessionContext.Provider>
       ) : (
-        <>
-          {children(session, { logout: () => void logout(), changePassword: () => setChanging(true) })}
-          {changing && (
-            <PasswordDialog
-              username={session.username}
-              minPasswordLength={status.minPasswordLength}
-              onChanged={() => setChanging(false)}
-              onCancel={() => setChanging(false)}
-            />
-          )}
-        </>
+        <LoginScreen onLoggedIn={onLoggedIn} />
       )}
-    </SessionContext.Provider>
+    </>
   )
 }
 
