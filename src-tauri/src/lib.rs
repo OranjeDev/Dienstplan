@@ -8,9 +8,12 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(security::auth::AuthState::new())
+        .manage(security::enrollment::EnrollmentState::default())
         .setup(|app| {
-            database::initialize_database(app.handle())
-                .map_err(Box::<dyn std::error::Error>::from)?;
+            // Ein Fehler wird in der Oberfläche angezeigt; Anmeldung und Erstzugang
+            // bleiben dann gesperrt (nichts wird neu angelegt oder ersetzt).
+            let error = database::initialize_database(app.handle()).err();
+            tauri::Manager::manage(app, security::startup::StartupState::new(error));
 
             Ok(())
         })
@@ -19,6 +22,14 @@ pub fn run() {
             security::commands::auth_card_login_command,
             security::commands::auth_logout_command,
             security::commands::auth_touch_command,
+            security::commands::enrollment_begin_command,
+            security::commands::enrollment_scan_command,
+            security::commands::enrollment_confirm_command,
+            security::commands::enrollment_cancel_command,
+            security::commands::cards_list_command,
+            security::commands::card_change_begin_command,
+            security::commands::card_change_scan_command,
+            security::commands::card_change_cancel_command,
             database::get_employees_command,
             database::create_employee_command,
             database::update_employee_command,

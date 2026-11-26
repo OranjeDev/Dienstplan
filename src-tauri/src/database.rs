@@ -55,6 +55,8 @@ struct SeedEmployee {
 
 pub fn initialize_database(app: &AppHandle) -> Result<(), String> {
     let database_path = database_path(app)?;
+    // Fehlt oder beschädigt: sicher abbrechen, nichts ersetzen.
+    crate::security::startup::check_database(&database_path)?;
 
     let mut connection = Connection::open(&database_path).map_err(|error| {
         format!(
@@ -116,8 +118,12 @@ pub fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
 
 pub(crate) fn open_connection(app: &AppHandle) -> Result<Connection, String> {
     let path = database_path(app)?;
-    let connection = Connection::open(&path)
-        .map_err(|error| format!("SQLite konnte nicht geöffnet werden: {error}"))?;
+    // Ohne `CREATE`: Eine fehlende Datenbank wird nie nebenbei neu angelegt.
+    let connection = Connection::open_with_flags(
+        &path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|error| format!("SQLite konnte nicht geöffnet werden: {error}"))?;
 
     connection
         .pragma_update(None, "foreign_keys", "ON")

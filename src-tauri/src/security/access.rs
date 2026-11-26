@@ -122,7 +122,7 @@ pub enum Access {
 }
 
 use Access::{Public, Requires};
-use Capability::{Plan, Release, Session};
+use Capability::{ManageUsers, Plan, Release, Session};
 
 /// Zuordnung **aller** registrierten Commands (siehe `lib.rs`).
 #[cfg_attr(not(test), allow(dead_code))]
@@ -132,6 +132,17 @@ pub const COMMAND_ACCESS: &[(&str, Access)] = &[
     ("auth_card_login_command", Public),
     ("auth_logout_command", Requires(Session)),
     ("auth_touch_command", Requires(Session)),
+    // Erstregistrierung: ohne Sitzung, im Backend nur ohne Objektleiter-Karte
+    // und nur nach Prüfung des alten Passworts.
+    ("enrollment_begin_command", Public),
+    ("enrollment_scan_command", Public),
+    ("enrollment_confirm_command", Public),
+    ("enrollment_cancel_command", Public),
+    // Kartenverwaltung (nur Objektleiter)
+    ("cards_list_command", Requires(ManageUsers)),
+    ("card_change_begin_command", Requires(ManageUsers)),
+    ("card_change_scan_command", Requires(ManageUsers)),
+    ("card_change_cancel_command", Requires(ManageUsers)),
     // Mitarbeiter, Wünsche, Dienste
     ("get_employees_command", Requires(Plan)),
     ("create_employee_command", Requires(Plan)),

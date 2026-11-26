@@ -596,16 +596,55 @@ npm run tauri dev
 
 ### 18.3 Ohne Testmodus: noch niemand freigeschaltet
 
-Es gibt **noch keine Kartenregistrierung**. Außerhalb des Testmodus wird jede Karte mit „Dieser Ausweis ist nicht freigeschaltet“ abgewiesen (mit Protokolleintrag ohne Kennung). **Ein Produktionsbuild ist damit derzeit nicht benutzbar.** Vorschlag für den nächsten Schritt (noch nicht freigegeben): Tabelle `auth_cards` (gehashte Kennung, Konto, aktiv; neue Migration), Anlernen durch den Objektleiter, und ein dokumentierter, einmaliger Weg für die allererste Admin-Karte. Der Hash einer kurzen Kartennummer ist durchsuchbar; er schützt vor versehentlichem Mitlesen, nicht vor gezieltem Angriff.
+Außerhalb des Testmodus meldet nur eine **registrierte, aktive** Karte an (Abschnitt 19). Jede andere wird mit „Dieser Ausweis ist nicht freigeschaltet“ abgewiesen (Protokolleintrag ohne Kennung).
 
 ### 18.4 Folgen für Wiederherstellung und Verschlüsselung
 
 - Die Passworthüllen waren die Grundlage von **D1** (Passwort entsperrt den Datenbankschlüssel). Eine Kartenkennung ist kurz, fest und kopierbar; sie taugt **nicht** als Schlüssel. D1 ist mit der Ausweis-Anmeldung nicht umsetzbar.
-- `keystore`, `crypto` und `recovery_key` bleiben **ungenutzt** im Code (mit ihren Tests); eine vorhandene Datei `dienstplan.keystore` und die Konten in der Datenbank werden weder gelöscht noch verändert. Die Einrichtungs- und Wiederherstellungsansicht ist entfernt, weil es kein Passwort mehr gibt.
+- `keystore`, `crypto` und `recovery_key` werden nur noch für den einmaligen Erstzugang gebraucht (Abschnitt 19.1): Er prüft die Passworthülle in `dienstplan.keystore` und erneuert die Wiederherstellungshülle. Die Einrichtungs- und Wiederherstellungsansicht ist entfernt, weil es kein Passwort mehr gibt.
 - **Vor der SQLCipher-Integration** ist eine neue Entscheidung zum Datenbankschlüssel nötig, z. B. Schutz per Windows-DPAPI (Schutz an das Windows-Konto gebunden, unabhängig vom Ausweis) plus Wiederherstellungsschlüssel für den Gerätewechsel.
 
 ### 18.5 Sicherheitsgrenzen der Ausweis-Anmeldung
 
 - Ein Tastatur-Leser ist **nicht von einer Tastatur unterscheidbar**: Wer die Kartennummer kennt, kann sie tippen.
 - Viele Ausweise (insbesondere 125-kHz-Karten) sind leicht auslesbar und kopierbar. Es gibt keine PIN als zweiten Faktor (Vorgabe).
-- Wer eine fremde Karte hält, ist diese Person. Verlorene Karten müssen sperrbar sein (Teil der noch fehlenden Registrierung).
+- Wer eine fremde Karte hält, ist diese Person. Verlorene Karten werden gesperrt (Abschnitt 19.3).
+
+## 19. Registrierung der Objektleiter-Karte (Schema v6)
+
+### 19.1 Erstzugang (einmalig)
+
+Angeboten nur, wenn **keine** Objektleiter-Karte registriert ist, ein aktives Objektleiter-Konto besteht und der Testmodus aus ist.
+
+1. Früheres Objektleiter-Passwort eingeben. Geprüft wird gegen die vorhandene Passworthülle in `<Datenbank>.keystore`. Fehlversuche bremsen exponentiell (höchstens 300 s) und werden protokolliert.
+2. Neue Karte zweimal einlesen; beide Lesungen müssen exakt gleich sein.
+3. Ein neuer 256-Bit-Wiederherstellungsschlüssel wird **einmal** angezeigt.
+4. Drei zufällige Gruppen eingeben. **Erst jetzt** wird gespeichert: Karte, neue Wiederherstellungshülle (die alte gilt nicht mehr) und Protokolleinträge.
+
+Der Vorgang verfällt nach 5 Minuten. Danach ist der Erstzugang geschlossen, auch wenn Karten später gesperrt werden. Es gibt keinen automatischen Erstkarten-Admin und keinen Karten-Notfallzugang. Das Passwort wird weder gespeichert noch protokolliert und für die weitere Anmeldung nicht gebraucht.
+
+### 19.2 Speicherung
+
+- Tabelle `card_credentials`: Konto, **HMAC-SHA-256** der Kennung, Schlüssel-ID, Status, Zeitpunkte, Urheber, Sperrgrund. Die Kennung selbst wird nie gespeichert.
+- HMAC-Schlüssel: 32 zufällige Byte in `<Datenbank>.cardkey`, geschützt mit **Windows DPAPI** (Benutzerkontext). Die Datei wird nie überschrieben.
+- Datenbankregeln: Kartenzeilen sind nicht löschbar; nur „aktiv → gesperrt“; höchstens zwei aktive Karten je Konto; die letzte Objektleiter-Karte kann nicht gesperrt werden.
+- Die Migration v6 legt nur diese Tabelle an (vorher automatische Sicherung).
+
+### 19.3 Verwaltung („Ausweise“, nur Objektleiter)
+
+Zweitkarte anlernen, Karte ersetzen, Karte sperren – jeweils nach erneutem Vorhalten der **Karte, mit der man angemeldet ist**; neue Karten zweimal. Gesperrte Karten werden nie wieder angenommen. Wird die Karte der laufenden Sitzung ersetzt oder gesperrt, endet die Sitzung.
+
+Verlorene Karte: mit der Zweitkarte anmelden und die verlorene sperren.
+
+### 19.4 Fehlende oder beschädigte Dateien
+
+Fehlt die Datenbank, obwohl Schlüsseldateien oder Sicherungen vorhanden sind, oder ist sie leer oder beschädigt, bleiben Anmeldung und Erstzugang gesperrt; nichts wird neu angelegt. Eine fehlende oder beschädigte Schlüsseldatei wird nicht ersetzt.
+
+### 19.5 Grenzen und offene Punkte
+
+- Der neue Wiederherstellungsschlüssel hat **noch keinen Anwendungsweg**: Sind alle Karten verloren, gibt es derzeit keinen Zugang. Er ist für die spätere Wiederherstellung und Verschlüsselung vorgesehen.
+- `<Datenbank>.cardkey` ist an das Windows-Benutzerprofil gebunden. Profilverlust, anderer Rechner oder Verlust der Datei sperrt alle Karten aus.
+- Eine frische Installation ohne Objektleiter-Konto kann keine Karte registrieren.
+- Karten gibt es nur für den Objektleiter; Konten für Dienstplanverantwortliche werden nicht angelegt.
+- Die Passwortbremse des Erstzugangs gilt nur bis zum Neustart; die Schutzwirkung gegen Offline-Angriffe kommt aus Argon2id.
+- Die Datenbank ist unverschlüsselt. Wer unter dem Windows-Konto schreiben kann, kann auch Karten eintragen. Die Verschlüsselung ist ein eigenes Folgeprojekt; die Karte ist kein Datenbankschlüssel.

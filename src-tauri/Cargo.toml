@@ -26,6 +26,7 @@ argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 chacha20poly1305 = "0.10"
 hkdf = "0.12"
 zeroize = "1"
+hmac = "0.12"
 
 [profile.release]
 codegen-units = 1
@@ -33,3 +34,6 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }

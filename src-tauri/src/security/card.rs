@@ -21,7 +21,7 @@ impl CardId {
         Ok(CardId(text.to_ascii_uppercase()))
     }
 
-    #[cfg(test)]
+    /// Vereinheitlichte Kennung – nur für den HMAC-Prüfwert.
     pub fn normalized(&self) -> &str {
         &self.0
     }

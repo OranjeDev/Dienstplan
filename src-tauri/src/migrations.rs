@@ -16,7 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Höchste von dieser Programmversion unterstützte Schemaversion.
-pub const LATEST_VERSION: i64 = 5;
+pub const LATEST_VERSION: i64 = 6;
 
 pub fn user_version(connection: &Connection) -> Result<i64, String> {
     connection
@@ -142,6 +142,7 @@ fn apply_migration(transaction: &Transaction, version: i64) -> rusqlite::Result<
         3 => migration_v3(transaction),
         4 => migration_v4(transaction),
         5 => migration_v5(transaction),
+        6 => migration_v6(transaction),
         _ => Err(rusqlite::Error::InvalidParameterName(format!(
             "Unbekannte Migration {version}"
         ))),
@@ -412,6 +413,56 @@ fn migration_v4(transaction: &Transaction) -> rusqlite::Result<()> {
         CREATE TRIGGER IF NOT EXISTS trg_release_events_immutable_delete
         BEFORE DELETE ON schedule_release_events
         BEGIN SELECT RAISE(ABORT, 'Freigabehistorie ist unveränderlich'); END;
+        "#,
+    )
+}
+
+/// Version 6: registrierte Ausweise. Ausschließlich eine **neue** Tabelle;
+/// Benutzer, Rollen, Freigaben und Dienstplandaten bleiben unverändert.
+/// Gespeichert wird nur der HMAC-Prüfwert der Kartenkennung.
+fn migration_v6(transaction: &Transaction) -> rusqlite::Result<()> {
+    transaction.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS card_credentials (
+            id TEXT PRIMARY KEY NOT NULL,
+            user_id TEXT NOT NULL,
+            card_hmac TEXT NOT NULL,
+            key_id TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('aktiv', 'gesperrt')),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+            created_by_user_id TEXT NOT NULL,
+            revoked_at TEXT,
+            revoked_by_user_id TEXT,
+            revoke_reason TEXT NOT NULL DEFAULT '',
+            FOREIGN KEY (user_id) REFERENCES users(id)
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_card_credentials_hmac ON card_credentials (card_hmac);
+
+        CREATE TRIGGER IF NOT EXISTS trg_cards_no_delete
+        BEFORE DELETE ON card_credentials
+        BEGIN SELECT RAISE(ABORT, 'Ausweise werden nie gelöscht, nur gesperrt'); END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_cards_only_revoke
+        BEFORE UPDATE ON card_credentials
+        WHEN OLD.status <> 'aktiv' OR NEW.status <> 'gesperrt'
+          OR NEW.id <> OLD.id OR NEW.user_id <> OLD.user_id OR NEW.card_hmac <> OLD.card_hmac
+          OR NEW.key_id <> OLD.key_id OR NEW.created_at <> OLD.created_at
+          OR NEW.created_by_user_id <> OLD.created_by_user_id
+        BEGIN SELECT RAISE(ABORT, 'Ein Ausweis kann nur einmal gesperrt werden'); END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_cards_max_two
+        BEFORE INSERT ON card_credentials
+        WHEN NEW.status = 'aktiv'
+          AND (SELECT COUNT(*) FROM card_credentials WHERE user_id = NEW.user_id AND status = 'aktiv') >= 2
+        BEGIN SELECT RAISE(ABORT, 'Höchstens zwei aktive Ausweise je Konto'); END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_cards_keep_last_leader_card
+        BEFORE UPDATE ON card_credentials
+        WHEN NEW.status = 'gesperrt'
+          AND (SELECT role FROM users WHERE id = OLD.user_id) = 'objektleiter'
+          AND (SELECT COUNT(*) FROM card_credentials WHERE user_id = OLD.user_id AND status = 'aktiv') <= 1
+        BEGIN SELECT RAISE(ABORT, 'Die letzte Karte des Objektleiters kann nicht gesperrt werden'); END;
         "#,
     )
 }
@@ -1295,5 +1346,46 @@ mod tests {
         connection
             .execute("UPDATE schedule_releases SET status = 'zurückgezogen', withdrawn_by = 'X' WHERE id = 'alt1'", [])
             .unwrap();
+    }
+
+    #[test]
+    fn v6_adds_only_the_card_table_and_keeps_users_releases_and_duties() {
+        let dir = temp_dir("v6-keep");
+        let mut connection = v0_database(&dir);
+        for version in 1..=5 {
+            let transaction = connection.transaction().unwrap();
+            apply_migration(&transaction, version).unwrap();
+            transaction
+                .pragma_update(None, "user_version", version)
+                .unwrap();
+            transaction.commit().unwrap();
+        }
+        connection
+            .execute_batch(
+                "INSERT INTO employees (id, first_name, last_name) VALUES ('e1', 'Test', 'Person');
+                 INSERT INTO users (id, username, role) VALUES ('u1', 'Anna', 'objektleiter');
+                 INSERT INTO schedule_releases (id, plan_year, plan_month, version, status, source, planning_model, \
+                    fingerprint, content_hash, approved_by) VALUES ('r1', 2026, 11, 1, 'freigegeben', 'entwurf', 2, 'f', 'h', 'Anna');",
+            )
+            .unwrap();
+        let dump = |c: &Connection| -> String {
+            c.query_row(
+                "SELECT (SELECT group_concat(id || username || role || active) FROM users) \
+                 || '|' || (SELECT group_concat(id || status || approved_by) FROM schedule_releases) \
+                 || '|' || (SELECT count(*) FROM employees) || '|' || (SELECT count(*) FROM shifts)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        let before = dump(&connection);
+        let backup = run_migrations(&mut connection, &dir.join("backups")).unwrap();
+        assert!(backup.is_some(), "Sicherung vor der Migration");
+        assert_eq!(user_version(&connection).unwrap(), 6);
+        assert_eq!(dump(&connection), before);
+        let cards: i64 = connection
+            .query_row("SELECT COUNT(*) FROM card_credentials", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(cards, 0, "keine Karte wird automatisch angelegt");
     }
 }

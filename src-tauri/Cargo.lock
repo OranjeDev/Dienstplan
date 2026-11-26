@@ -809,6 +809,7 @@ dependencies = [
  "chacha20poly1305",
  "chrono",
  "hkdf",
+ "hmac",
  "rand",
  "rand_chacha",
  "rusqlite",
@@ -818,6 +819,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
+ "windows-sys 0.59.0",
  "zeroize",
 ]
 

@@ -35,13 +35,17 @@ fn database(name: &str) -> Connection {
     connection
 }
 
+fn key_path(c: &Connection) -> std::path::PathBuf {
+    std::path::Path::new(c.path().unwrap()).with_extension("cardkey")
+}
+
 fn test_login(
     state: &AuthState,
     c: &Connection,
     card: &str,
     clock: &Clock,
 ) -> Result<SessionView, String> {
-    state.card_login(c, card, Some(test_mode::for_tests()), clock)
+    state.card_login(c, &key_path(c), card, Some(test_mode::for_tests()), clock)
 }
 
 fn event_text(c: &Connection) -> String {
@@ -81,7 +85,9 @@ fn without_test_mode_every_card_is_rejected_and_never_logged_with_its_number() {
     let c = database("rejected");
     let state = AuthState::new();
     let clock = Clock::now();
-    let error = state.card_login(&c, CARD, None, &clock).unwrap_err();
+    let error = state
+        .card_login(&c, &key_path(&c), CARD, None, &clock)
+        .unwrap_err();
     assert!(error.contains("nicht freigeschaltet"), "{error}");
     assert!(!error.contains(CARD));
     assert!(
@@ -142,7 +148,13 @@ fn one_card_presentation_creates_only_one_session_even_in_parallel() {
             std::thread::spawn(move || {
                 let c = Connection::open(path).unwrap();
                 state
-                    .card_login(&c, CARD, Some(test_mode::for_tests()), &clock)
+                    .card_login(
+                        &c,
+                        &key_path(&c),
+                        CARD,
+                        Some(test_mode::for_tests()),
+                        &clock,
+                    )
                     .is_ok()
             })
         })
@@ -278,7 +290,11 @@ fn every_registered_command_is_in_the_access_matrix_and_checks_its_capability() 
         .map(|item| item.trim().rsplit("::").next().unwrap_or("").to_string())
         .filter(|name| !name.is_empty())
         .collect();
-    assert_eq!(registered.len(), 56, "52 fachliche und 4 Anmelde-Commands");
+    assert_eq!(
+        registered.len(),
+        64,
+        "52 fachliche und 12 Anmelde-/Karten-Commands"
+    );
     for name in &registered {
         assert!(
             access_of(name).is_some(),
@@ -349,7 +365,7 @@ fn every_registered_command_is_in_the_access_matrix_and_checks_its_capability() 
 #[test]
 fn only_the_central_guard_decides_about_the_test_mode() {
     let commands = include_str!("commands.rs");
-    assert_eq!(commands.matches("test_mode::current()").count(), 2);
+    assert_eq!(commands.matches("test_mode::current()").count(), 3);
     assert!(!commands.contains("for_tests"));
     assert!(
         !commands.contains("test_mode: bool"),

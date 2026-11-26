@@ -4,6 +4,7 @@ import * as api from "../../api/auth"
 import { displayError } from "../../lib/authView"
 import { removeLegacyFreigabeName } from "../../lib/legacyStorage"
 import type { AuthStatus, SessionView } from "../../types/auth"
+import EnrollmentScreen from "./EnrollmentScreen"
 import LoginScreen from "./LoginScreen"
 import { SessionContext } from "./SessionContext"
 import TestModeBanner from "./TestModeBanner"
@@ -12,7 +13,7 @@ const POLL_MS = 20_000
 const TOUCH_EVERY_MS = 60_000
 
 type Props = {
-  children: (session: SessionView, actions: { logout: () => void }) => ReactNode
+  children: (session: SessionView, actions: { logout: () => void; refresh: () => void }) => ReactNode
 }
 
 /**
@@ -96,14 +97,29 @@ function AuthGate({ children }: Props) {
     )
   }
 
+  if (status.startupError) {
+    return (
+      <main className="auth-page">
+        <div className="auth-card auth-wide">
+          <p className="auth-error" role="alert">
+            {status.startupError}
+          </p>
+          <p className="auth-text">Anmeldung und Erstzugang sind gesperrt, bis das behoben ist.</p>
+        </div>
+      </main>
+    )
+  }
+
   const session = status.session
   return (
     <>
       {status.testMode && <TestModeBanner />}
       {session ? (
         <SessionContext.Provider value={session}>
-          {children(session, { logout: () => void logout() })}
+          {children(session, { logout: () => void logout(), refresh: () => void refresh() })}
         </SessionContext.Provider>
+      ) : status.enrollmentRequired ? (
+        <EnrollmentScreen onDone={onLoggedIn} />
       ) : (
         <LoginScreen onLoggedIn={onLoggedIn} />
       )}

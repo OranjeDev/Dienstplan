@@ -14,6 +14,15 @@ export const CARD_MAX_LENGTH = 64
 /** Längste Pause zwischen zwei Zeichen derselben Übertragung. */
 export const CARD_IDLE_RESET_MS = 2000
 
+/** Markiert das Feld zur manuellen Eingabe des Ausweis-Codes. */
+export const MANUAL_CARD_FIELD = "data-manual-card"
+
+/** true, wenn ein Tastendruck dem manuellen Eingabefeld gilt. */
+export function isManualCardField(target: unknown): boolean {
+  const element = target as { hasAttribute?: (name: string) => boolean } | null
+  return typeof element?.hasAttribute === "function" && element.hasAttribute(MANUAL_CARD_FIELD)
+}
+
 export type CardKey = {
   key: string
   ctrlKey?: boolean

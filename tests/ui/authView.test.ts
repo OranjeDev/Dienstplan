@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
-import { displayError, isLoginRequired, TEST_MODE_NOTICE } from "../../src/lib/authView.ts"
+import { displayError, isLoginRequired, manualCodeError, scanPrompt, TEST_MODE_NOTICE } from "../../src/lib/authView.ts"
 import { LEGACY_IDENTITY_NOTE, actorLabel } from "../../src/lib/releaseView.ts"
 
 test("Hinweistext des Testmodus ist festgelegt", () => {
@@ -43,12 +43,47 @@ test("Keine Sitzungstokens, Passwörter oder Schlüssel im Browser-Speicher", ()
 test("Das Frontend übergibt weder Namen noch Rolle und entscheidet nicht über den Testmodus", () => {
   assert.doesNotMatch(readFileSync("src/api/release.ts", "utf8"), /approver|actor/)
   const auth = readFileSync("src/api/auth.ts", "utf8")
-  assert.doesNotMatch(auth, /role\b|testMode\s*:|password|passwort/i)
+  assert.doesNotMatch(auth, /role\b|testMode\s*:/i)
+  // Das alte Passwort geht ausschließlich an den einmaligen Erstzugang.
+  const rest = auth.replace(/export const enrollmentBegin = .*/, "").replace(/\/\/.*/g, "")
+  assert.doesNotMatch(rest, /password|passwort/i)
 })
 
-test("Kein Passwort-, PIN- oder Benutzernamenfeld mehr in der Anmeldung", () => {
+test("Eingabefelder gibt es nur im Erstzugang und als Ausweis-Code in der Anmeldung", () => {
   for (const file of sources("src/components/auth")) {
     const text = readFileSync(file, "utf8")
-    assert.doesNotMatch(text, /<input|<select|type="password"/, file)
+    assert.doesNotMatch(text, /<select/, file)
+    if (file.endsWith("EnrollmentScreen.tsx") || file.endsWith("LoginScreen.tsx")) continue
+    assert.doesNotMatch(text, /<input|type="password"/, file)
   }
+})
+
+test("Manuelle Anmeldung: ein verdecktes Feld, derselbe Aufruf, Code unverändert", () => {
+  const text = readFileSync("src/components/auth/LoginScreen.tsx", "utf8")
+  assert.equal(text.match(/<input/g)?.length, 1)
+  assert.match(text, /type="password"/)
+  assert.match(text, /placeholder="Ausweis-Code eingeben"/)
+  assert.match(text, /autoComplete="off"/)
+  assert.equal(text.match(/api\./g)?.length, 1, "nur api.cardLogin")
+  assert.match(text, /api\.cardLogin\(card\)/)
+  // Nichts abschneiden oder umformatieren (führende Nullen bleiben erhalten).
+  assert.doesNotMatch(text, /maxLength|\.trim\(|toUpperCase|toLowerCase|Number\(|parseInt|\.replace\(|\.slice\(/)
+  assert.doesNotMatch(text, /autoFocus/, "der Leser darf nicht vom Feld abhängen")
+})
+
+test("Fehlertext der manuellen Eingabe", () => {
+  assert.match(manualCodeError("Der Ausweis wurde nicht vollständig erkannt. Bitte erneut vorhalten."), /ungültig/)
+  assert.equal(manualCodeError("Dieser Ausweis ist nicht freigeschaltet."), "Dieser Ausweis ist nicht freigeschaltet.")
+})
+
+test("Erstzugang und Kartenverwaltung speichern nichts im Browser", () => {
+  for (const file of sources("src/components/auth")) {
+    assert.doesNotMatch(readFileSync(file, "utf8"), /localStorage\.|sessionStorage\.|indexedDB\./, file)
+  }
+})
+
+test("Aufforderungen beim Einlesen", () => {
+  assert.match(scanPrompt("stepUp"), /angemeldet/)
+  assert.match(scanPrompt("firstScan"), /1\. Mal/)
+  assert.match(scanPrompt("secondScan"), /2\. Mal/)
 })

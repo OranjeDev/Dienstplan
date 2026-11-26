@@ -14,13 +14,18 @@
 pub mod access;
 pub mod auth;
 pub mod card;
+pub mod card_key;
+pub mod cards;
 pub mod commands;
 #[allow(dead_code)]
 pub mod crypto;
+pub mod dpapi;
+pub mod enrollment;
 #[allow(dead_code)]
 pub mod keystore;
 #[allow(dead_code)]
 pub mod recovery_key;
+pub mod startup;
 pub mod test_mode;
 #[allow(dead_code)]
 pub mod users;
@@ -30,6 +35,9 @@ pub mod test_support;
 
 #[cfg(test)]
 mod security_tests;
+
+#[cfg(test)]
+mod enrollment_tests;
 
 use access::{Actor, Capability};
 use auth::AuthState;

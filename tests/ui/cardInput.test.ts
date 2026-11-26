@@ -7,7 +7,17 @@ import {
   CARD_MIN_LENGTH,
   createCardCollector,
   createSingleFlight,
+  isManualCardField,
+  MANUAL_CARD_FIELD,
 } from "../../src/lib/cardInput.ts"
+
+test("nur das markierte Code-Feld ist von der Lesererfassung ausgenommen", () => {
+  const field = { hasAttribute: (name: string) => name === MANUAL_CARD_FIELD }
+  assert.equal(isManualCardField(field), true)
+  assert.equal(isManualCardField({ hasAttribute: () => false }), false)
+  assert.equal(isManualCardField({}), false)
+  assert.equal(isManualCardField(null), false)
+})
 
 /** Tippt eine Zeichenfolge mit festem Abstand und liefert alle erkannten Karten. */
 function type(collector: ReturnType<typeof createCardCollector>, keys: string[], start = 0, gap = 5) {

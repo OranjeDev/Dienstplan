@@ -220,6 +220,22 @@ impl Keystore {
         dek_from_plain(plain)
     }
 
+    /// Ersetzt die Wiederherstellungshülle durch eine neue für `key`. Der bisherige
+    /// Wiederherstellungsschlüssel ist danach ungültig; die Passworthüllen bleiben.
+    pub fn set_recovery(&mut self, dek: &Dek, key: &RecoveryKey) -> Result<(), String> {
+        let key_id = key.key_id();
+        let salt = crypto::random_bytes::<SALT_LEN>()?;
+        let kek = crypto::derive_recovery_key(key.bytes(), &salt);
+        let sealed = crypto::seal(&kek, &recovery_aad(&key_id), dek.as_ref())?;
+        self.recovery = RecoverySlot {
+            key_id,
+            salt: crypto::to_hex(&salt),
+            nonce: crypto::to_hex(&sealed.nonce),
+            ciphertext: crypto::to_hex(&sealed.ciphertext),
+        };
+        Ok(())
+    }
+
     /// Fügt ein Konto hinzu: höchstens zwei Konten, höchstens eines je Rolle,
     /// Benutzername eindeutig (ohne Beachtung der Groß-/Kleinschreibung).
     pub fn add_user(

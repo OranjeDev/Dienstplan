@@ -22,6 +22,7 @@ import "./components/schedule/MonthSchedule.css"
 import { getMonthSchedule } from "./api/schedule"
 import ReleaseBanner from "./components/schedule/ReleaseBanner"
 import AuthGate from "./components/auth/AuthGate"
+import CardManagement from "./components/auth/CardManagement"
 import type { SessionView } from "./types/auth"
 import { getCatalogOverview } from "./api/catalog"
 import { getPermissionMatrix } from "./api/permissions"
@@ -38,14 +39,15 @@ type Shift = {
   positionId?: string | null
 }
 
-type View = "schedule" | "employees" | "requests" | "generator" | "catalog" | "permissions" | "vacation"
+type View = "schedule" | "employees" | "requests" | "generator" | "catalog" | "permissions" | "vacation" | "cards"
 
 type PlannerProps = {
   session: SessionView
   onLogout: () => void
+  onSessionMayHaveEnded: () => void
 }
 
-function Planner({ session, onLogout }: PlannerProps) {
+function Planner({ session, onLogout, onSessionMayHaveEnded }: PlannerProps) {
   const [view, setView] = useState<View>("schedule")
   const [currentDate, setCurrentDate] = useState(new Date())
   const [employees, setEmployees] = useState<Employee[]>([])
@@ -404,6 +406,10 @@ function Planner({ session, onLogout }: PlannerProps) {
     }
   }
 
+  if (view === "cards" && session.permissions.manageUsers) {
+    return <CardManagement onBack={() => setView("schedule")} onSessionMayHaveEnded={onSessionMayHaveEnded} />
+  }
+
   if (view === "employees") {
     return (
       <EmployeeManagement
@@ -520,6 +526,13 @@ function Planner({ session, onLogout }: PlannerProps) {
             <span className="nav-icon">▦</span>
             Berechtigungsmatrix
           </button>
+
+          {session.permissions.manageUsers && (
+            <button className={`nav-button ${isActive("cards") ? "active" : ""}`} onClick={() => setView("cards")}>
+              <span className="nav-icon">◍</span>
+              Ausweise
+            </button>
+          )}
         </nav>
 
         <div className="user-chip">
@@ -703,7 +716,7 @@ function App() {
   return (
     <AuthGate>
       {(session, actions) => (
-        <Planner session={session} onLogout={actions.logout} />
+        <Planner session={session} onLogout={actions.logout} onSessionMayHaveEnded={actions.refresh} />
       )}
     </AuthGate>
   )
