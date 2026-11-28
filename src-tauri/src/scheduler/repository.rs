@@ -17,6 +17,7 @@ use super::model::{
     allowed_shifts, Assignment, EntryKind, FixedEntry, IndividualPermissions, PlanEmployee,
     PlannerConfig, PlanningInput, Progress, ShiftKind, Source, Wish, WishPriority,
 };
+use super::planning_settings::{PlanningSettings, SettingsSnapshot};
 use super::position_generator::{
     diagnose_position_assignments, generate_positions, PositionSearchConfig, PositionSlotDiagnosis,
 };
@@ -25,6 +26,7 @@ use super::position_validate::{
     PositionPlanReport, PositionPlanningInput, PositionRules,
 };
 use super::quality::{analyze_plan, QualityReport};
+use super::settings_repository::load_planning_settings;
 use super::validate::{validate, EmployeeStats, PlanReport, PlanStatus};
 use super::{GENERATOR_VERSION, POSITION_GENERATOR_VERSION};
 use chrono::NaiveDate;
@@ -149,6 +151,11 @@ pub struct DraftDetail {
     /// Grundlage der Wunschfrei-Markierung (🌴) – rein visuell, unabhängig
     /// von der Erfüllung.
     pub wishes: Vec<Wish>,
+    /// Einstellungsschnappschuss eines Modell-2-Entwurfs (Stand von Erzeugung
+    /// bzw. letzter „Neu prüfen“-Bewertung); `None` bei älteren Entwürfen und
+    /// anderen Planungsmodellen.
+    #[serde(default)]
+    pub settings_snapshot: Option<SettingsSnapshot>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -455,6 +462,7 @@ pub(super) fn new_id(connection: &Connection) -> Result<String, String> {
 pub(super) struct DraftRow {
     pub(super) summary: DraftSummary,
     pub(super) config: PlannerConfig,
+    pub(super) settings_snapshot: Option<SettingsSnapshot>,
     pub(super) base_fingerprint: String,
     pub(super) report: Option<DraftReport>,
 }
@@ -507,6 +515,7 @@ pub(super) fn read_draft_row(connection: &Connection, draft_id: &str) -> Result<
             |(mut summary, config_json, base_fingerprint, report_json)| {
                 let config: PlannerConfig = serde_json::from_str(&config_json)
                     .map_err(|error| format!("Entwurfskonfiguration ist fehlerhaft: {error}"))?;
+                let settings_snapshot = read_settings_snapshot(&config_json);
                 let report: Option<DraftReport> = serde_json::from_str(&report_json).ok();
                 if let Some(report) = &report {
                     fill_summary(&mut summary, report);
@@ -514,6 +523,7 @@ pub(super) fn read_draft_row(connection: &Connection, draft_id: &str) -> Result<
                 Ok(DraftRow {
                     summary,
                     config,
+                    settings_snapshot,
                     base_fingerprint,
                     report,
                 })
@@ -677,6 +687,7 @@ pub fn get_draft(connection: &Connection, draft_id: &str) -> Result<DraftDetail,
         assignments,
         position_assignments,
         report,
+        settings_snapshot: row.settings_snapshot,
         draft: row.summary,
     })
 }
@@ -1101,6 +1112,16 @@ pub fn revalidate_draft(
             params![draft_id, current],
         )
         .map_err(|error| format!("Prüfung fehlgeschlagen: {error}"))?;
+    if row.summary.planning_model == PLANNING_MODEL_POSITIONS {
+        // Der neue Basisstand bezieht sich auf die aktuellen Einstellungen.
+        let settings = load_planning_settings(&transaction)?;
+        transaction
+            .execute(
+                "UPDATE schedule_drafts SET config_json = ?2 WHERE id = ?1",
+                params![draft_id, position_config_json(&row.config, &settings)?],
+            )
+            .map_err(|error| format!("Prüfung fehlgeschlagen: {error}"))?;
+    }
     transaction
         .commit()
         .map_err(|error| format!("Prüfung fehlgeschlagen: {error}"))?;
@@ -1463,6 +1484,7 @@ pub fn load_position_planning_input(
         fixed,
         wishes: load_wishes(connection, &context)?,
         rules: PositionRules::default(),
+        settings: load_planning_settings(connection)?,
         catalog,
     })
 }
@@ -1685,6 +1707,34 @@ pub(super) fn to_plan_report(report: &PositionPlanReport) -> PlanReport {
     }
 }
 
+/// Feldname des Einstellungsschnappschusses in `schedule_drafts.config_json`.
+const SETTINGS_SNAPSHOT_FIELD: &str = "planningSettings";
+
+/// `config_json` eines Modell-2-Entwurfs: Generatorkonfiguration wie bisher
+/// plus Einstellungsschnappschuss (zusätzliches Feld, keine Schemaänderung;
+/// ältere Leser ignorieren es).
+fn position_config_json(
+    config: &PlannerConfig,
+    settings: &PlanningSettings,
+) -> Result<String, String> {
+    let mut value =
+        serde_json::to_value(config).map_err(|error| format!("Konfiguration: {error}"))?;
+    let snapshot = serde_json::to_value(SettingsSnapshot::of(settings))
+        .map_err(|error| format!("Konfiguration: {error}"))?;
+    match value.as_object_mut() {
+        Some(object) => {
+            object.insert(SETTINGS_SNAPSHOT_FIELD.to_string(), snapshot);
+        }
+        None => return Err("Konfiguration: unerwartetes Format".into()),
+    }
+    serde_json::to_string(&value).map_err(|error| format!("Konfiguration: {error}"))
+}
+
+fn read_settings_snapshot(config_json: &str) -> Option<SettingsSnapshot> {
+    let value: serde_json::Value = serde_json::from_str(config_json).ok()?;
+    serde_json::from_value(value.get(SETTINGS_SNAPSHOT_FIELD)?.clone()).ok()
+}
+
 /// Fingerprint je Planungsmodell. Modell 3 (und 1) unverändert wie bisher.
 /// Modell 2 berücksichtigt zusätzlich Einsatzberechtigungen und die
 /// planungsrelevanten Mitarbeiterdaten.
@@ -1702,6 +1752,15 @@ pub fn fingerprint_for_model(
     // Sollregel (Schritt 8): Regeländerungen lassen Modell-2-Entwürfe veralten.
     hasher.update(super::targets::POSITION_TARGET_RULE.as_bytes());
     hasher.update([0x1e]);
+    // Planungseinstellungen: Jede Änderung lässt offene Modell-2-Entwürfe
+    // veralten. Mit Standardwerten (nichts gespeichert) bleibt der Fingerprint
+    // unverändert, damit bestehende Entwürfe nicht ohne Änderung veralten.
+    let settings = load_planning_settings(connection)?;
+    if !settings.is_default() {
+        hasher.update(b"S");
+        hasher.update(settings.hash().as_bytes());
+        hasher.update([0x1e]);
+    }
     let mut statement = connection
         .prepare(
             r#"
@@ -1844,8 +1903,7 @@ pub fn generate_position_draft(
         ..PlannerConfig::default()
     };
     let draft_id = new_id(connection)?;
-    let config_json =
-        serde_json::to_string(&config).map_err(|error| format!("Konfiguration: {error}"))?;
+    let config_json = position_config_json(&config, &input.settings)?;
     let report_json =
         serde_json::to_string(&report).map_err(|error| format!("Bericht: {error}"))?;
     let codes: BTreeMap<&str, &str> = input

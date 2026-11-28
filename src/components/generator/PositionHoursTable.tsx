@@ -46,7 +46,8 @@ function PositionHoursTable({ stats, onFocusEmployee }: Props) {
               <th title="Urlaub und Krankheit je 8 h">Gutschrift</th>
               <th>Gesamt</th>
               <th>Differenz</th>
-              <th title="Harte Obergrenze: Monatsziel + 8 h">Max.</th>
+              <th title="Weiche Mindeststunden aus den Einstellungen (gearbeitet + Gutschrift)">Min.</th>
+              <th title="Harte Stundenobergrenze aus den Einstellungen">Max.</th>
               <th title="Dienste je Position">Positionen</th>
               <th>Status</th>
             </tr>
@@ -73,6 +74,10 @@ function PositionHoursTable({ stats, onFocusEmployee }: Props) {
                     <strong>{formatHours(row.totalHours)}</strong>
                   </td>
                   <td className={`dev-${TAG[status]}`}>{formatSignedHours(row.deviationHours)}</td>
+                  <td className={row.minShortfallH > 0 ? "dev-under" : "gen-muted"} title={row.minShortfallH > 0 ? `Es fehlen ${formatHours(row.minShortfallH)}` : undefined}>
+                    {row.minTotalH > 0 ? formatHours(row.minTotalH) : "—"}
+                    {row.minShortfallH > 0 && ` (−${formatHours(row.minShortfallH)})`}
+                  </td>
                   <td className="gen-muted">{row.target.maxTotalH > 0 ? formatHours(row.target.maxTotalH) : "—"}</td>
                   <td className="gen-muted">
                     {Object.entries(row.perPosition)

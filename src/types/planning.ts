@@ -1,4 +1,5 @@
 // Spiegel der Rust-Typen aus src-tauri/src/scheduler (serde camelCase).
+import type { SettingsSnapshot } from "./settings"
 
 export type ShiftKind = "Früh" | "Tag" | "Spät" | "Nacht"
 export type PlanStatus = "Complete" | "Incomplete" | "Invalid"
@@ -232,6 +233,8 @@ export type DraftDetail = {
   positionAssignments?: PositionAssignment[]
   /** Freiwünsche des Monats (live geladen) – Grundlage der 🌴-Markierung. */
   wishes: { id: string; employeeId: string; date: string; priority: WishPriority }[]
+  /** Einstellungsschnappschuss (nur Modell 2; fehlt bei älteren Entwürfen). */
+  settingsSnapshot?: SettingsSnapshot | null
 }
 
 export type ApplyOutcome =
@@ -295,6 +298,10 @@ export type PositionEmployeeStats = {
   perPosition: Record<string, number>
   /** Fixierte Arbeitsdienste ohne Position (Altdienste) */
   legacyEntries: number
+  /** Weiche Mindeststunden (Einstellungen, Standard 173 h); 0 für inaktive. */
+  minTotalH: number
+  /** Fehlstunden bis zu den Mindeststunden; 0 = erreicht. */
+  minShortfallH: number
 }
 
 export type PositionPlanReport = {

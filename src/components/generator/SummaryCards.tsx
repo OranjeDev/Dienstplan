@@ -18,6 +18,11 @@ function SummaryCards({ detail }: { detail: DraftDetail }) {
             {draft.status}
           </span>
           {draft.isStale && draft.status === "Entwurf" && <span className="gen-tag stale">Veraltet</span>}
+          {detail.settingsSnapshot && !detail.settingsSnapshot.isDefault && (
+            <span className="gen-tag" title="Dieser Entwurf wurde mit angepassten Planungseinstellungen erstellt bzw. zuletzt geprüft.">
+              Angepasste Einstellungen
+            </span>
+          )}
         </div>
       </div>
 

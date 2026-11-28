@@ -1,8 +1,9 @@
-//! Prüfungen beim Start: Eine fehlende oder beschädigte Datenbank wird **nie**
-//! durch eine leere ersetzt, wenn es Spuren einer bestehenden Installation gibt.
+//! Datenbankprüfungen beim Start; eine bestehende Installation wird nicht durch
+//! eine leere Datenbank ersetzt.
 
 use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
+use tauri::State;
 
 /// Neu angelegt werden darf nur, wenn weder Datenbank noch Schlüsseldateien
 /// noch Sicherungen vorhanden sind (echte Erstinstallation).
@@ -44,24 +45,18 @@ pub fn check_database(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Ergebnis der Startprüfung. Bei einem Fehler sind Anmeldung und Erstzugang gesperrt.
-pub struct StartupState {
+/// Ergebnis der Datenbankinitialisierung, damit die Oberfläche Startfehler anzeigen kann.
+pub struct DatabaseStartupState {
     error: Option<String>,
 }
 
-impl StartupState {
-    pub fn new(error: Option<String>) -> StartupState {
-        StartupState { error }
+impl DatabaseStartupState {
+    pub fn new(error: Option<String>) -> DatabaseStartupState {
+        DatabaseStartupState { error }
     }
+}
 
-    pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
-    pub fn ensure_ok(&self) -> Result<(), String> {
-        match &self.error {
-            Some(error) => Err(error.clone()),
-            None => Ok(()),
-        }
-    }
+#[tauri::command]
+pub fn database_startup_error_command(state: State<'_, DatabaseStartupState>) -> Option<String> {
+    state.error.clone()
 }

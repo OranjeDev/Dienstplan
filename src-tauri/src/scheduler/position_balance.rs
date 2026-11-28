@@ -173,6 +173,9 @@ pub struct Pools {
     pub fair_saturdays: Vec<f64>,
     pub fair_sundays: Vec<f64>,
     pub fair_holidays: Vec<f64>,
+    /// Teammittel der Gesamtstunden (Bedarf + Gutschriften/Altdienste) der
+    /// Stundengruppe – der faire Stundenanteil je Person; 0 ohne Bedarf.
+    pub mean_hours: f64,
 }
 
 impl Pools {
@@ -234,6 +237,7 @@ impl Pools {
             fair_saturdays: vec![0.0; employees],
             fair_sundays: vec![0.0; employees],
             fair_holidays: vec![0.0; employees],
+            mean_hours: 0.0,
         };
         for e in 0..employees {
             // Gruppen nach Berechtigung, Bedarf und tatsächlicher Verfügbarkeit.
@@ -260,6 +264,7 @@ impl Pools {
                 / demand_sum;
             let static_sum: f64 = members.iter().map(|&e| spec.static_hours[e]).sum();
             let target_hours = (static_sum + duty_hours * demand_sum) / members.len() as f64;
+            pools.mean_hours = target_hours;
             let row_target: Vec<f64> = (0..employees)
                 .map(|e| {
                     if pools.hours[e] {

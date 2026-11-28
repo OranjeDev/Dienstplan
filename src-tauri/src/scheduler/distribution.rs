@@ -214,7 +214,7 @@ impl Model {
             static_hours: vec![0.0; employees.len()],
             demand: plannable
                 .iter()
-                .map(|p| dates.iter().map(|d| catalog.demand_on(p, *d)).collect())
+                .map(|p| dates.iter().map(|d| input.demand_on(p, *d)).collect())
                 .collect(),
             holiday: dates
                 .iter()

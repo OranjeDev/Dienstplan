@@ -78,7 +78,6 @@ pub(super) fn database(name: &str) -> Connection {
         .unwrap();
     create_schema(&connection).unwrap();
     run_migrations(&mut connection, &dir.join("backups")).unwrap();
-    crate::security::test_support::seed_accounts(&connection);
     for n in 1..=14 {
         connection
             .execute(

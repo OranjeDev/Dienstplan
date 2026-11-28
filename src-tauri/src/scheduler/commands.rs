@@ -32,12 +32,10 @@ fn new_seed() -> u64 {
 
 #[tauri::command]
 pub async fn check_planning_feasibility_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     year: i32,
     month: u32,
 ) -> Result<FeasibilityReport, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     blocking(move || {
         let connection = open_connection(&app)?;
         repository::feasibility(&connection, year, month)
@@ -49,14 +47,12 @@ pub async fn check_planning_feasibility_command(
 /// Der produktive Dienstplan wird nicht verändert.
 #[tauri::command]
 pub async fn generate_schedule_draft_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     year: i32,
     month: u32,
     planning_model: Option<i64>,
     on_progress: Channel<Progress>,
 ) -> Result<DraftDetail, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     super::ensure_generation_allowed()?;
     // Ohne Angabe: Übergangsmodell (bisheriges Verhalten des Kommandos).
     let model = planning_model.unwrap_or(repository::PLANNING_MODEL_TRANSITIONAL);
@@ -92,12 +88,10 @@ pub async fn generate_schedule_draft_command(
 /// neuer harter Fehler entsteht.
 #[tauri::command]
 pub async fn update_position_draft_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     draft_id: String,
     changes: Vec<repository::PositionDraftChange>,
 ) -> Result<DraftDetail, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     blocking(move || {
         let mut connection = open_connection(&app)?;
         repository::apply_position_draft_changes(&mut connection, &draft_id, &changes)
@@ -107,12 +101,10 @@ pub async fn update_position_draft_command(
 
 #[tauri::command]
 pub async fn list_schedule_drafts_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     year: Option<i32>,
     month: Option<u32>,
 ) -> Result<Vec<DraftSummary>, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     blocking(move || {
         let connection = open_connection(&app)?;
         repository::list_drafts(&connection, year, month)
@@ -122,11 +114,9 @@ pub async fn list_schedule_drafts_command(
 
 #[tauri::command]
 pub async fn get_schedule_draft_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     draft_id: String,
 ) -> Result<DraftDetail, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     blocking(move || {
         let connection = open_connection(&app)?;
         repository::get_draft(&connection, &draft_id)
@@ -137,14 +127,12 @@ pub async fn get_schedule_draft_command(
 /// Manuelle Bearbeitung: `shift_type = null` entfernt den Entwurfsdienst.
 #[tauri::command]
 pub async fn update_draft_assignment_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     draft_id: String,
     employee_id: String,
     date: String,
     shift_type: Option<String>,
 ) -> Result<DraftDetail, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     blocking(move || {
         let date = parse_date(&date)?;
         let shift = match shift_type.as_deref() {
@@ -162,11 +150,9 @@ pub async fn update_draft_assignment_command(
 
 #[tauri::command]
 pub async fn validate_schedule_draft_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     draft_id: String,
 ) -> Result<DraftReport, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     blocking(move || {
         let connection = open_connection(&app)?;
         repository::validate_draft(&connection, &draft_id)
@@ -177,11 +163,9 @@ pub async fn validate_schedule_draft_command(
 /// „Erneut prüfen“.
 #[tauri::command]
 pub async fn revalidate_schedule_draft_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     draft_id: String,
 ) -> Result<DraftDetail, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     blocking(move || {
         let mut connection = open_connection(&app)?;
         repository::revalidate_draft(&mut connection, &draft_id)
@@ -192,12 +176,10 @@ pub async fn revalidate_schedule_draft_command(
 /// „Übernehmen“. Es gibt keinen Parameter zum Umgehen der Fingerprint-Prüfung.
 #[tauri::command]
 pub async fn apply_schedule_draft_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     draft_id: String,
     acknowledged_incomplete: bool,
 ) -> Result<ApplyResult, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     blocking(move || {
         let mut connection = open_connection(&app)?;
         repository::apply_draft(&mut connection, &draft_id, acknowledged_incomplete)
@@ -208,11 +190,9 @@ pub async fn apply_schedule_draft_command(
 /// „Verwerfen“.
 #[tauri::command]
 pub async fn discard_schedule_draft_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     draft_id: String,
 ) -> Result<DraftSummary, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     blocking(move || {
         let connection = open_connection(&app)?;
         repository::discard_draft(&connection, &draft_id)
@@ -222,12 +202,7 @@ pub async fn discard_schedule_draft_command(
 
 /// „Löschen“ (nur Entwurf/Verworfen).
 #[tauri::command]
-pub async fn delete_schedule_draft_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
-    app: AppHandle,
-    draft_id: String,
-) -> Result<(), String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
+pub async fn delete_schedule_draft_command(app: AppHandle, draft_id: String) -> Result<(), String> {
     blocking(move || {
         let connection = open_connection(&app)?;
         repository::delete_draft(&connection, &draft_id)
@@ -239,11 +214,9 @@ pub async fn delete_schedule_draft_command(
 /// Besetzung, Soll/Ist) in einem Aufruf.
 #[tauri::command]
 pub async fn get_month_schedule_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     year: i32,
     month: u32,
 ) -> Result<super::schedule_view::MonthView, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     blocking(move || repository::load_month_view(&open_connection(&app)?, year, month)).await
 }

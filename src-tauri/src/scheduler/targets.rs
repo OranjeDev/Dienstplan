@@ -13,6 +13,7 @@
 
 use super::calendar::{weekdays_in_month, MonthContext};
 use super::model::{EntryKind, FixedEntry, PlanEmployee, PlannerConfig};
+use super::planning_settings::PlanningSettings;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -91,13 +92,12 @@ pub const DUTY_TARGET_OTHER_MONTHS: DutyTargetRange = DutyTargetRange { min: 25,
 /// Schaltjahr ändern den Zielbereich nicht. Der Bereich gilt einheitlich für
 /// alle aktiven Mitarbeitenden (keine individuellen Ausnahmen).
 ///
-/// Genutzt von der Auswertung (Phase 2); Generator und Anzeige folgen in den Phasen 3 und 4.
+/// Diese Funktion liefert die **Standardwerte** (Referenz der Tests); Generator,
+/// Validierung und Anzeige nutzen `PlanningSettings::duty_target` mit den
+/// gespeicherten Einstellungen (gleiche Regel).
+#[cfg(test)]
 pub fn position_duty_target(context: &MonthContext) -> DutyTargetRange {
-    if context.month == 2 {
-        DUTY_TARGET_FEBRUARY
-    } else {
-        DUTY_TARGET_OTHER_MONTHS
-    }
+    PlanningSettings::default().duty_target(context)
 }
 
 /// Planungsziel eines Mitarbeiters im Modell 2 (einzige Berechnungsstelle):
@@ -105,6 +105,29 @@ pub fn position_duty_target(context: &MonthContext) -> DutyTargetRange {
 pub fn position_monthly_target(employee: &PlanEmployee) -> f64 {
     if employee.active {
         POSITION_MONTHLY_TARGET_H
+    } else {
+        0.0
+    }
+}
+
+/// Harte Stundenobergrenze eines Mitarbeiters im Modell 2 (einzige
+/// Berechnungsstelle für Generator und Prüfbericht): für aktive Mitarbeiter
+/// die eingestellte Obergrenze (Standard 184 h), für inaktive (nicht planbar,
+/// kein Planungsziel) unverändert Ziel 0 h + 8 h Toleranz.
+pub fn position_max_total_h(employee: &PlanEmployee, settings: &PlanningSettings) -> f64 {
+    if employee.active {
+        settings.max_monthly_hours
+    } else {
+        position_monthly_target(employee) + PlanningSettings::default().over_target_tolerance_h()
+    }
+}
+
+/// Weiche Mindeststunden eines Mitarbeiters im Modell 2 (einzige
+/// Berechnungsstelle für Generator und Prüfbericht): für aktive Mitarbeiter
+/// die eingestellten Mindeststunden (Standard 173 h), für inaktive keine.
+pub fn position_min_total_h(employee: &PlanEmployee, settings: &PlanningSettings) -> f64 {
+    if employee.active {
+        settings.min_monthly_hours
     } else {
         0.0
     }

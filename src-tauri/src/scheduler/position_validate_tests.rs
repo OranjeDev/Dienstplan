@@ -105,6 +105,7 @@ fn input_with(catalog: PlanningCatalog) -> PositionPlanningInput {
         wishes: Vec::new(),
         rules: PositionRules::default(),
         holidays: Vec::new(),
+        settings: Default::default(),
     }
 }
 

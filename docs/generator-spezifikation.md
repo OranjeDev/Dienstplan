@@ -822,7 +822,7 @@ Ende dieses Kapitels).
   „Überschreitung“ (`targets::position_target_status`). Nur Hinweise (Info);
   `Complete`/`Incomplete`/`Invalid` hängen weiterhin ausschließlich an
   Positionsbesetzung und harten Regeln.
-- **Obergrenze** (harte Regel, unverändert Soll + 8 h): 184 h.
+- **Obergrenze** (harte Regel, unverändert Soll + 8 h): 184 h; seit Abschnitt 26 über die Einstellungsseite änderbar (Standard 184 h).
 - **Generator:** Die bestehende Kostenfunktion (Erfüllungsquote Gesamt/Ziel,
   Abweichung vom Ziel) arbeitet jetzt mit dem einheitlichen Ziel; Gutschriften
   und fixierte Dienste zählen zu den Gesamtstunden. Bei vergleichbaren
@@ -1222,12 +1222,13 @@ und Zurückziehung mit Person/Zeit/Grund, Prüfergebnis), `schedule_release_item
 keine Änderung außer dem einmaligen Übergang „freigegeben → zurückgezogen“).
 
 **Oberfläche:** Bereich „Freigabe“ im Generator (Status, blockierende Fehler,
-Warnungen, Informationen, Besetzungsgrad, Qualität, letzte Prüfung, Bestätigungsdialog
-mit Name, Historie) und Statuszeile in der Monatsansicht.
+Warnungen, Informationen, Besetzungsgrad, Qualität, letzte Prüfung, Bestätigungsdialog,
+Historie) und Statuszeile in der Monatsansicht.
 
 **Einschränkungen:** Korrekturversion nur für Modell 2; Freigeben und
-Zurückziehen sind per Name und Bestätigung, nicht per Anmeldung abgesichert;
-Zeitstempel in UTC gespeichert und lokal angezeigt.
+Zurückziehen benötigen eine ausdrückliche Bestätigung und werden lokal als
+„Lokale Planung“ dokumentiert; eine persönliche Identität wird nicht verifiziert.
+Zeitstempel werden in UTC gespeichert und lokal angezeigt.
 
 
 ## 25. Phase 7 – Dienstziel-Logik: Zielbereiche statt 176 h (Phase 0, Spezifikation)
@@ -1246,7 +1247,7 @@ Dieser Abschnitt ersetzt für das **positionsbasierte Modell 2** das einheitlich
 - Die **Wochenstundenfelder**: Datenbankspalte `weekly_hours`, Eingabe im Mitarbeiterprofil, die Planbarkeitsbedingung „Wochenstunden > 0“ und deren Anteil am Fingerprint. Sie dienen weiter als Information und Planbarkeitsmerkmal.
 - Die bestehende Behandlung von **Urlaub, Krankheit und Gutschriften** sowie von Feiertagen: Sie ist nicht Gegenstand dieser Änderung und bleibt unverändert.
 - Die **Fairnessbewertung**: Die fairen Anteile leiten sich aus Bedarf und Vergleichsgruppe ab, nicht aus dem Ziel; sie bleibt unverändert.
-- Die **Freigabe- und Sperrmechanik** (Abschnitt 24) und die Benutzerverwaltung.
+- Die **Freigabe- und Sperrmechanik** (Abschnitt 24); eine Benutzerverwaltung gibt es nicht mehr.
 
 ### 25.2 Zielbereiche (bestätigte Vorgabe)
 
@@ -1376,3 +1377,61 @@ Kein Widerspruch zu den bestätigten Entscheidungen; die folgenden Punkte präzi
 3. **Strukturelle Unterdeckung:** Definition und Zusammenfassung wie in 25.5. In diesem Fall ersetzt der eine zusammengefasste Hinweis die einzelnen Unterdeckungs-Hinweise je Person.
 4. **Stundenspalten ohne Zielbezug:** Ob die Modell-2-Anzeige neben den gearbeiteten Stunden weitere bestehende Stundenspalten (Gutschrift, Gesamt) beibehält, entscheidet sich in Phase 4; die zugrunde liegende Berechnung der Gutschrift bleibt außerhalb des Umfangs unverändert.
 5. **Generatorgewichte:** Die konkrete Umstellung der Zielbewertung von Stunden auf Dienste ist Umsetzungsdetail der Phase 3 und darf die Rangordnung „Besetzung vor Zielbereich“ und die harten Regeln nicht verändern.
+
+## 26. Phase 7 – Einstellungsseite: Planungseinstellungen für Modell 2
+
+**Geltungsbereich:** nur das positionsbasierte Modell 2. Modell 3 (Übergang)
+und das gesperrte Modell 1 lesen die Einstellungen nicht; ihr Fingerprint bleibt
+unverändert.
+
+**Einstellungen und Standardwerte** (ohne gespeicherte Einstellungen gelten
+die bisherigen festen Werte; neu hinzugekommen ist nur die weiche Regel der
+Mindeststunden mit Standard 173 h):
+
+| Einstellung | Standard | Wirkung |
+| --- | --- | --- |
+| Dienst-Zielbereich Februar | 20–21 | weicher Zielbereich (Abschnitt 25): Hinweis darunter, Warnung darüber, blockiert nichts |
+| Dienst-Zielbereich übrige Monate | 25–26 | wie oben; einheitlich für alle aktiven Mitarbeitenden, keine individuellen Ziele |
+| Stundenobergrenze je Monat | 184 h | **harte** Grenze im Generator (gearbeitete Stunden + Gutschrift); wird im Prüfbericht als Obergrenze angezeigt |
+| Mindeststunden je Monat | 173 h | **weiche** Untergrenze je aktivem Mitarbeiter (gearbeitete Stunden + Gutschrift); 0 schaltet sie ab, sie darf die Obergrenze nicht übersteigen |
+| Besetzung je Position | Bedarf aus dem Katalog | optional je Tagestyp: Mo–Fr, Samstag, Sonntag, gesetzlicher Feiertag |
+
+- **Einzige Berechnungsstellen:** `PlanningSettings::duty_target` (Zielbereich),
+  `targets::position_max_total_h` (Obergrenze), `targets::position_min_total_h`
+  (Mindeststunden) und `PlanningSettings::demand_on`
+  bzw. `PositionPlanningInput::demand_on` (Bedarf). Generator, Validierung,
+  Verteilung/Qualität, Monatsansicht und Freigabeprüfung verwenden dieselben Werte.
+- **Mindeststunden:** Der Generator bewertet Fehlstunden unter dem Minimum als
+  weiche Kosten und plant **keine Dienste über den Bedarf hinaus**. Reicht der
+  Positionsbedarf einschließlich Gutschriften rechnerisch nicht für alle
+  (Teammittel unter dem Minimum), entfällt die Mindestvorgabe im Generator und
+  die Stundenfairness verteilt die Fehlstunden gleichmäßig. Der Prüfbericht
+  zeigt je Person Minimum und Fehlstunden (Spalte „Min.“), je betroffener
+  Person einen Hinweis `MinHoursShortfall` und bei rechnerischem Engpass einen
+  zusammengefassten Hinweis `StructuralHoursGap`. Beides ist Info, ändert den
+  Planstatus nicht und blockiert keine Freigabe.
+- **Besetzung:** Ein leerer Wert übernimmt den Katalogbedarf. Ein Feiertag ohne
+  eigenen Wert nutzt den Wert seines Wochentags (Samstag, Sonntag oder Mo–Fr).
+  Feiertage wirken nur, wenn ein Bundesland festgelegt ist. Die Einstellungen
+  gelten nur an Arbeitstagen der Schicht und für aktive Positionen; sie fügen
+  keine Arbeitstage hinzu.
+- **Einsatzberechtigungen bleiben verbindlich.** Die Einstellungsseite zeigt je
+  Position die Zahl berechtigter aktiver (und davon automatisch planbarer)
+  Mitarbeiter und einen Hinweis, wenn keine oder zu wenige Berechtigte vorhanden
+  sind (weniger als der Tagesbedarf: „nicht erreichbar“; weniger als das
+  Doppelte des Tagesbedarfs: „Plätze können offen bleiben“). Der Hinweis ist
+  reine Anzeige; offene Plätze bleiben offen.
+- **Speicherung:** ein JSON-Wert `planning_settings_model2` in der bestehenden
+  Tabelle `app_settings` (seit Migration v3). Standardwerte entfernen den
+  Eintrag. **Keine Migration v7** – keine Schemaänderung erforderlich.
+- **Entwürfe:** Weichen die Einstellungen vom Standard ab, ist ihr Hash Teil des
+  Modell-2-Fingerprints. Jede Änderung lässt offene Modell-2-Entwürfe veralten;
+  „Neu prüfen“ oder neu generieren. Mit Standardwerten bleibt der Fingerprint
+  unverändert, bestehende Entwürfe veralten durch das Update nicht. Jeder
+  Modell-2-Entwurf speichert einen Einstellungsschnappschuss (Hash, Standard
+  ja/nein, Werte) in `schedule_drafts.config_json` unter `planningSettings`;
+  „Neu prüfen“ setzt ihn zusammen mit dem Basisstand neu.
+- **Freigegebene Dienstpläne** werden nicht verändert: Dienste, Freigabeversion
+  und Sperre bleiben unberührt.
+- **Zurückgestellt:** Mindestzahl freier Tage, Mindestzahl freier Wochenenden,
+  Mindest-/Höchstbesetzung und Stundenkonto für Über-/Minusstunden.

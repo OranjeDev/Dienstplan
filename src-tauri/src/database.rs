@@ -56,7 +56,7 @@ struct SeedEmployee {
 pub fn initialize_database(app: &AppHandle) -> Result<(), String> {
     let database_path = database_path(app)?;
     // Fehlt oder beschädigt: sicher abbrechen, nichts ersetzen.
-    crate::security::startup::check_database(&database_path)?;
+    crate::database_startup::check_database(&database_path)?;
 
     let mut connection = Connection::open(&database_path).map_err(|error| {
         format!(
@@ -329,21 +329,12 @@ pub struct Shift {
 }
 
 #[tauri::command]
-pub fn get_employees_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
-    app: AppHandle,
-) -> Result<Vec<Employee>, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
+pub fn get_employees_command(app: AppHandle) -> Result<Vec<Employee>, String> {
     get_employees(&app)
 }
 
 #[tauri::command]
-pub fn create_employee_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
-    app: AppHandle,
-    employee: Employee,
-) -> Result<Employee, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
+pub fn create_employee_command(app: AppHandle, employee: Employee) -> Result<Employee, String> {
     let connection = open_connection(&app)?;
     connection
         .execute(
@@ -379,12 +370,7 @@ pub fn create_employee_command(
 }
 
 #[tauri::command]
-pub fn update_employee_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
-    app: AppHandle,
-    employee: Employee,
-) -> Result<Employee, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
+pub fn update_employee_command(app: AppHandle, employee: Employee) -> Result<Employee, String> {
     let connection = open_connection(&app)?;
     let affected = connection
         .execute(
@@ -438,12 +424,7 @@ pub fn update_employee_command(
 }
 
 #[tauri::command]
-pub fn delete_employee_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
-    app: AppHandle,
-    employee_id: String,
-) -> Result<(), String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
+pub fn delete_employee_command(app: AppHandle, employee_id: String) -> Result<(), String> {
     let connection = open_connection(&app)?;
     crate::scheduler::release::ensure_employee_deletable(&connection, &employee_id)?;
     let affected = connection
@@ -503,21 +484,15 @@ pub fn get_free_requests(app: &AppHandle) -> Result<Vec<FreeRequest>, String> {
 }
 
 #[tauri::command]
-pub fn get_free_requests_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
-    app: AppHandle,
-) -> Result<Vec<FreeRequest>, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
+pub fn get_free_requests_command(app: AppHandle) -> Result<Vec<FreeRequest>, String> {
     get_free_requests(&app)
 }
 
 #[tauri::command]
 pub fn create_free_request_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     request: FreeRequest,
 ) -> Result<FreeRequest, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     let connection = open_connection(&app)?;
 
     connection
@@ -544,11 +519,9 @@ pub fn create_free_request_command(
 
 #[tauri::command]
 pub fn update_free_request_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     request: FreeRequest,
 ) -> Result<FreeRequest, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     let connection = open_connection(&app)?;
 
     let affected = connection
@@ -585,12 +558,7 @@ pub fn update_free_request_command(
 }
 
 #[tauri::command]
-pub fn delete_free_request_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
-    app: AppHandle,
-    request_id: String,
-) -> Result<(), String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
+pub fn delete_free_request_command(app: AppHandle, request_id: String) -> Result<(), String> {
     let connection = open_connection(&app)?;
 
     let affected = connection
@@ -641,31 +609,17 @@ pub fn get_shifts(app: &AppHandle) -> Result<Vec<Shift>, String> {
 }
 
 #[tauri::command]
-pub fn get_shifts_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
-    app: AppHandle,
-) -> Result<Vec<Shift>, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
+pub fn get_shifts_command(app: AppHandle) -> Result<Vec<Shift>, String> {
     get_shifts(&app)
 }
 
 #[tauri::command]
-pub fn create_shift_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
-    app: AppHandle,
-    shift: Shift,
-) -> Result<Shift, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
+pub fn create_shift_command(app: AppHandle, shift: Shift) -> Result<Shift, String> {
     insert_shift(&open_connection(&app)?, shift)
 }
 
 #[tauri::command]
-pub fn update_shift_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
-    app: AppHandle,
-    shift: Shift,
-) -> Result<Shift, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
+pub fn update_shift_command(app: AppHandle, shift: Shift) -> Result<Shift, String> {
     save_shift(&open_connection(&app)?, shift)
 }
 
@@ -827,12 +781,7 @@ pub(crate) fn save_shift(connection: &Connection, mut shift: Shift) -> Result<Sh
 }
 
 #[tauri::command]
-pub fn delete_shift_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
-    app: AppHandle,
-    shift_id: String,
-) -> Result<(), String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
+pub fn delete_shift_command(app: AppHandle, shift_id: String) -> Result<(), String> {
     let connection = open_connection(&app)?;
     let previous: Option<String> = connection
         .query_row(

@@ -27,7 +27,7 @@ use super::position_validate::{PositionAssignment, PositionEntryKind, PositionPl
 use super::sequence_rules::{
     absolute_minute, check_sequence, involves_draft, SequenceLimits, TimedWork,
 };
-use super::targets::position_monthly_target;
+use super::targets::{position_max_total_h, position_min_total_h, position_monthly_target};
 use chrono::{Datelike, NaiveDate, Weekday};
 use rand::seq::{IndexedRandom, SliceRandom};
 use rand::{Rng, SeedableRng};
@@ -115,6 +115,17 @@ const W_UNFILLED_BALANCED: f64 = 1.0e9;
 /// Wunschgewichte im Profil Balanced als Vielfaches von `ScoreWeights::unit`.
 const W_WISH_NORMAL_FRACTION: f64 = 4.0;
 const W_WISH_IMPORTANT_FRACTION: f64 = 16.0;
+/// Weiche Mindeststunden (Profil Balanced) als Vielfaches von
+/// `ScoreWeights::unit` je **quadrierter** Fehlmenge in Diensten (8 h), gemittelt
+/// über die Stundengruppe wie die Stundenfairness (je Person also doppelt so
+/// stark wie dieselbe Abweichung vom Teammittel).
+/// Reicht der Bedarf rechnerisch für alle (Teammittel ≥ Mindeststunden), wird
+/// die Fehlmenge unter den Mindeststunden bewertet. Sonst (struktureller
+/// Engpass) teilt die Stundenfairness die Fehlmenge gleichmäßig; eine
+/// zusätzliche Strafe entfällt, niemand wird über den fairen Anteil gezogen. Rangordnung:
+/// Besetzung des Bedarfs (`W_UNFILLED_BALANCED`) weit davor; harte Regeln und
+/// Obergrenze gelten immer; es entstehen keine Dienste über den Bedarf hinaus.
+const W_MIN_HOURS_FRACTION: f64 = 2.0;
 /// Anteil der gezielten Fairnesszüge an allen Suchzügen (Profil Balanced).
 const FAIRNESS_MOVE_SHARE: f64 = 0.25;
 
@@ -178,6 +189,9 @@ struct State {
     /// Gutschrift + fixierte Stunden im Monat.
     base_h: Vec<f64>,
     max_total_h: Vec<f64>,
+    /// Wirksame weiche Mindeststunden je Mitarbeiter: Einstellung (Standard
+    /// 173 h), höchstens das Teammittel der Stundengruppe.
+    min_total_h: Vec<f64>,
     /// Geplante Entwurfsminuten im Monat.
     planned_min: Vec<i64>,
     /// Besetzung je Monatstag und Position (fixiert + Entwurf).
@@ -220,7 +234,7 @@ impl State {
                     demand: context
                         .month_dates()
                         .iter()
-                        .map(|date| catalog.demand_on(position, *date))
+                        .map(|date| input.demand_on(position, *date))
                         .collect(),
                 })
             })
@@ -318,9 +332,14 @@ impl State {
         let base_h: Vec<f64> = (0..employees.len())
             .map(|e| absence_days[e] as f64 * rules.absence_credit_h + fixed_min[e] as f64 / 60.0)
             .collect();
-        let max_total_h = target_h
+        // Harte Stundenobergrenze aus den Einstellungen (Standard 184 h).
+        let max_total_h = employees
             .iter()
-            .map(|target| target + rules.over_target_tolerance_h)
+            .map(|employee| position_max_total_h(employee, &input.settings))
+            .collect();
+        let min_total_h: Vec<f64> = employees
+            .iter()
+            .map(|employee| position_min_total_h(employee, &input.settings))
             .collect();
 
         // Vergleichsgruppen (nur für das Profil Balanced bewertungsrelevant).
@@ -370,6 +389,16 @@ impl State {
             .map(|date| input.holidays.iter().any(|h| h.date == *date))
             .collect();
 
+        // Wirksame Mindeststunden: Reicht der Bedarf (Teammittel) für die
+        // Mindeststunden, gelten sie unverändert. Sonst ist der faire Anteil das
+        // Teammittel, auf das die Stundenfairness bereits ausgleicht – die
+        // Fehlstunden werden dadurch fair geteilt, ohne Nacht-, Wochenend- und
+        // Positionsfairness zu verdrängen.
+        let min_total_h: Vec<f64> = min_total_h
+            .iter()
+            .map(|&min: &f64| effective_min_hours(min, pools.mean_hours))
+            .collect();
+
         Ok(State {
             scoring,
             pools,
@@ -392,6 +421,7 @@ impl State {
             target_h,
             base_h,
             max_total_h,
+            min_total_h,
             coverage,
             employees,
         })
@@ -600,6 +630,8 @@ struct Aggregate {
     plannable: bool,
     night_capable: bool,
     target_h: f64,
+    /// Weiche Mindeststunden (nur Profil Balanced bewertet).
+    min_h: f64,
     total_h: f64,
     shifts: u32,
     nights: u32,
@@ -660,6 +692,7 @@ fn aggregate(state: &State, e: usize) -> Aggregate {
             .enumerate()
             .any(|(p, position)| position.night && state.permitted[e][p]),
         target_h: state.target_h[e],
+        min_h: state.min_total_h[e],
         total_h: state.total_hours(e),
         shifts,
         nights,
@@ -739,8 +772,20 @@ fn duty_at(state: &State, e: usize, i: usize) -> Option<Duty> {
     }
 }
 
+/// Wirksame Mindeststunden einer Person (siehe `W_MIN_HOURS_FRACTION`).
+fn effective_min_hours(min_h: f64, mean_h: f64) -> f64 {
+    if min_h <= 0.0 {
+        0.0
+    } else if mean_h + 1e-9 >= min_h {
+        min_h
+    } else {
+        // Struktureller Engpass: fairer Anteil = Teammittel (Stundenfairness).
+        0.0
+    }
+}
+
 /// Kosten eines Mitarbeiters im Profil Balanced: Abweichung vom Monatsziel,
-/// Wünsche und ergonomische Dienstfolgen (die Fairness zwischen Mitarbeitern
+/// Fehlstunden unter den Mindeststunden, Wünsche und ergonomische Dienstfolgen (die Fairness zwischen Mitarbeitern
 /// steckt in `global_cost`).
 fn local_cost_balanced(state: &State, e: usize, aggregate: &Aggregate) -> f64 {
     if !aggregate.plannable {
@@ -749,6 +794,11 @@ fn local_cost_balanced(state: &State, e: usize, aggregate: &Aggregate) -> f64 {
     let unit = state.scoring.weights.unit;
     let mut cost = (aggregate.total_h - aggregate.target_h).max(0.0) * W_OVER_TARGET_PER_HOUR
         + (aggregate.target_h - aggregate.total_h).max(0.0) * W_UNDER_TARGET_PER_HOUR;
+    // Weiche Mindeststunden: quadratische Fehlmenge in Diensten.
+    // Gleiche Skala wie die Stundenfairness (Mittel über die Stundengruppe).
+    let shortfall = (aggregate.min_h - aggregate.total_h).max(0.0) / HOURS_PER_DUTY;
+    let members = state.pools.hours.iter().filter(|&&m| m).count().max(1) as f64;
+    cost += shortfall * shortfall * W_MIN_HOURS_FRACTION * unit / members;
     for i in state.context.month_indices() {
         if state.cells[e][i].is_assigned() {
             // Wunschgewichte relativ zur Fairnessskala, damit Wünsche gegenüber der

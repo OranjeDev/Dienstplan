@@ -12,19 +12,20 @@
 //! 176 h je aktivem Mitarbeiter (`targets::position_monthly_target`).
 
 use super::calendar::MonthContext;
-use super::catalog::{PlanningCatalog, PositionPermission};
+use super::catalog::{PlanningCatalog, Position, PositionPermission};
 use super::holidays::Holiday;
 use super::model::{
     default_shift_defs, Conflict, ConflictCode, PlanEmployee, PlannerConfig, Severity, ShiftKind,
     Source, Wish,
 };
+use super::planning_settings::PlanningSettings;
 use super::sequence_rules::{
     absolute_minute, anchor, check_sequence, involves_draft, SequenceLimits, TimedWork,
 };
 use super::targets::{
-    duty_deviation, duty_target_status, position_duty_target, position_monthly_target,
-    position_target_status, round2, DutyTargetRange, EmployeeTarget, DUTY_STATUS_OVER,
-    DUTY_STATUS_UNDER,
+    duty_deviation, duty_target_status, position_max_total_h, position_min_total_h,
+    position_monthly_target, position_target_status, round2, DutyTargetRange, EmployeeTarget,
+    DUTY_STATUS_OVER, DUTY_STATUS_UNDER,
 };
 use super::validate::{wish_conflict, PlanStatus, Summary, WishOutcome};
 use chrono::NaiveDate;
@@ -189,6 +190,24 @@ pub struct PositionPlanningInput {
     /// eine eigene Kategorie, unabhängig von Wochentag und Sonntag.
     #[serde(default)]
     pub holidays: Vec<Holiday>,
+    /// Planungseinstellungen (Einstellungsseite). Ohne gespeicherte
+    /// Einstellungen die bisherigen Standardwerte.
+    #[serde(default)]
+    pub settings: PlanningSettings,
+}
+
+impl PositionPlanningInput {
+    /// Gesetzlicher Feiertag (im Ladefenster)?
+    pub fn is_holiday(&self, date: NaiveDate) -> bool {
+        self.holidays.iter().any(|holiday| holiday.date == date)
+    }
+
+    /// Bedarf einer Position an einem Tag nach Katalog und Einstellungen –
+    /// gemeinsame Grundlage von Generator, Validierung und Verteilung.
+    pub fn demand_on(&self, position: &Position, date: NaiveDate) -> u32 {
+        self.settings
+            .demand_on(&self.catalog, position, date, self.is_holiday(date))
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -237,6 +256,12 @@ pub struct PositionEmployeeStats {
     pub per_position: BTreeMap<String, u32>,
     /// Fixierte Arbeitsdienste ohne Position im Monat.
     pub legacy_entries: u32,
+    /// Weiche Mindeststunden (Einstellungen, Standard 173 h); 0 für inaktive.
+    #[serde(default)]
+    pub min_total_h: f64,
+    /// Fehlstunden bis zu den Mindeststunden (Gesamt = gearbeitet + Gutschrift); 0 = erreicht.
+    #[serde(default)]
+    pub min_shortfall_h: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -265,6 +290,81 @@ struct Slot {
 
 fn fmt(date: NaiveDate) -> String {
     date.format("%d.%m.%Y").to_string()
+}
+
+/// Weiche Mindeststunden (Modell 2, Abschnitt 26): je aktiver, planbarer Person
+/// mit Fehlstunden ein Hinweis (Info) mit Ist, Minimum, Fehlstunden und – falls
+/// erkennbar – Ursache; reicht der Positionsbedarf rechnerisch nicht für alle,
+/// zusätzlich ein zusammengefasster Hinweis. Nichts davon ändert Planstatus
+/// oder Freigabe. `short`: (Index, Gesamtstunden, Fehlstunden);
+/// `group`: Gutschrift + Altdienststunden je Person der Vergleichsgruppe.
+fn assess_min_hours(
+    input: &PositionPlanningInput,
+    employees: &[&PlanEmployee],
+    short: &[(usize, f64, f64)],
+    group: &[f64],
+    required_hours: f64,
+) -> Vec<Conflict> {
+    let min_h = input.settings.min_monthly_hours;
+    let mut conflicts = Vec::new();
+    if min_h <= 0.0 || group.is_empty() {
+        return conflicts;
+    }
+    let average = (required_hours + group.iter().sum::<f64>()) / group.len() as f64;
+    if average + 1e-9 < min_h {
+        conflicts.push(Conflict::new(
+            ConflictCode::StructuralHoursGap,
+            Severity::Info,
+            format!(
+                "Der Positionsbedarf ergibt einschließlich Gutschriften Ø {} h je Person ({} Personen); die Mindeststunden von {} h sind rechnerisch nicht für alle erreichbar. Die Fehlstunden werden fair verteilt; es werden keine Dienste über den Bedarf hinaus geplant.",
+                hours_label(average),
+                group.len(),
+                hours_label(min_h)
+            ),
+        ));
+    }
+    for &(e, total, shortfall) in short {
+        let employee = employees[e];
+        let permitted = input.catalog.positions.iter().any(|position| {
+            input.catalog.is_plannable(position)
+                && input.permissions.iter().any(|permission| {
+                    permission.allowed
+                        && permission.employee_id == employee.id
+                        && permission.position_id == position.id
+                })
+        });
+        let reason = if !permitted {
+            " Ursache: keine Einsatzberechtigung für eine aktive Position."
+        } else {
+            ""
+        };
+        conflicts.push(
+            Conflict::new(
+                ConflictCode::MinHoursShortfall,
+                Severity::Info,
+                format!(
+                    "{}: {} h geplant (einschließlich Gutschrift), Mindeststunden {} h – es fehlen {} h (≈ {} Dienste).{reason}",
+                    employee.display_name,
+                    hours_label(total),
+                    hours_label(min_h),
+                    hours_label(shortfall),
+                    hours_label(shortfall / 8.0),
+                ),
+            )
+            .employee(&employee.id),
+        );
+    }
+    conflicts
+}
+
+/// Stunden mit höchstens einer Nachkommastelle und deutschem Komma.
+fn hours_label(value: f64) -> String {
+    let rounded = (value * 10.0).round() / 10.0;
+    if (rounded - rounded.round()).abs() < 1e-9 {
+        format!("{rounded:.0}")
+    } else {
+        format!("{rounded:.1}").replace('.', ",")
+    }
 }
 
 /// Bewertung der Dienstzahl gegen den Zielbereich (Modell 2, Spezifikation 25.4).
@@ -614,6 +714,9 @@ pub fn validate_positions(
     // Besetzung je Tag und Position; Altdienste ohne Position zählen nicht.
     let mut coverage = Vec::new();
     let (mut required_slots, mut filled, mut fixed_filled, mut open) = (0u32, 0u32, 0u32, 0u32);
+    // Stunden des gesamten Positionsbedarfs im Monat (Grundlage des
+    // zusammengefassten Mindeststunden-Hinweises).
+    let mut required_hours = 0.0f64;
     for i in context.month_indices() {
         let date = context.date_at(i);
         let mut assigned: BTreeMap<&str, (u32, u32)> = BTreeMap::new(); // (gesamt, fixiert)
@@ -650,7 +753,7 @@ pub fn validate_positions(
             }
         }
         for position in catalog.ordered_positions() {
-            let required = catalog.demand_on(position, date);
+            let required = input.demand_on(position, date);
             let (have, fixed_have) = assigned
                 .get(position.id.as_str())
                 .copied()
@@ -659,6 +762,10 @@ pub fn validate_positions(
                 continue;
             }
             required_slots += required;
+            required_hours += required as f64
+                * catalog
+                    .shift_of(position)
+                    .map_or(0.0, |shift| shift.duration_min() as f64 / 60.0);
             filled += have.min(required);
             fixed_filled += fixed_have.min(required);
             coverage.push(PositionCoverage {
@@ -706,8 +813,9 @@ pub fn validate_positions(
 
     // Stunden je Mitarbeiter (tatsächliche Dauer aus Katalog bzw. Historie).
     let weekdays = super::calendar::weekdays_in_month(&context);
-    // Dienst-Zielbereich des Monats (Februar 20–21, sonst 25–26; Spezifikation 25).
-    let duty_range = position_duty_target(&context);
+    // Dienst-Zielbereich des Monats (Einstellungen; Standard Februar 20–21,
+    // sonst 25–26; Spezifikation 25).
+    let duty_range = input.settings.duty_target(&context);
     // Strukturelle Unterdeckung: Der Positionsbedarf des Monats reicht rechnerisch nicht,
     // damit jede aktive, planbare Person die untere Grenze erreicht. Das ist keine
     // Unterbesetzung einer Position und wird einmal zusammengefasst ausgewiesen.
@@ -731,6 +839,10 @@ pub fn validate_positions(
         ));
     }
     let mut stats = Vec::new();
+    // Mindeststunden: Gutschrift + Altdienststunden der aktiven, planbaren
+    // Personen und deren Fehlstunden (Index, Gesamtstunden, Fehlstunden).
+    let mut min_group: Vec<f64> = Vec::new();
+    let mut min_short: Vec<(usize, f64, f64)> = Vec::new();
     for (e, employee) in employees.iter().enumerate() {
         let (
             mut absence_days,
@@ -741,6 +853,7 @@ pub fn validate_positions(
             mut legacy,
         ) = (0u32, 0i64, 0u32, 0i64, 0u32, 0u32);
         let mut per_position: BTreeMap<String, u32> = BTreeMap::new();
+        let mut legacy_min = 0i64;
         for i in context.month_indices() {
             let Some(slot) = &timeline[e][i] else {
                 continue;
@@ -764,6 +877,7 @@ pub fn validate_positions(
                         *per_position.entry(code.clone()).or_default() += 1;
                     } else {
                         legacy += 1;
+                        legacy_min += duration_min;
                     }
                 }
                 _ => {}
@@ -778,12 +892,20 @@ pub fn validate_positions(
         let absence_credit_h = absence_days as f64 * rules.absence_credit_h;
         let fixed_work_h = fixed_min as f64 / 60.0;
         let draft_hours = draft_min as f64 / 60.0;
-        let max_total_h = monthly_target_h + rules.over_target_tolerance_h;
+        let max_total_h = position_max_total_h(employee, &input.settings);
         let already = absence_credit_h + fixed_work_h;
         let total = already + draft_hours;
         let plannable = employee.is_plannable();
         let status = position_target_status(employee.active, total, monthly_target_h);
         let duties = fixed_shifts + draft_shifts;
+        let min_total_h = position_min_total_h(employee, &input.settings);
+        let min_shortfall_h = round2((min_total_h - total).max(0.0));
+        if employee.active && plannable {
+            min_group.push(absence_credit_h + legacy_min as f64 / 60.0);
+            if min_shortfall_h > 0.0 {
+                min_short.push((e, total, min_shortfall_h));
+            }
+        }
         let duty_status = duty_target_status(employee.active, duties, duty_range);
         conflicts.extend(assess_duty_target(
             employee,
@@ -842,8 +964,18 @@ pub fn validate_positions(
             duty_status: duty_status.to_string(),
             per_position,
             legacy_entries: legacy,
+            min_total_h: round2(min_total_h),
+            min_shortfall_h,
         });
     }
+
+    conflicts.extend(assess_min_hours(
+        input,
+        &employees,
+        &min_short,
+        &min_group,
+        required_hours,
+    ));
 
     conflicts.push(Conflict::new(
         ConflictCode::HolidaysNotConsidered,

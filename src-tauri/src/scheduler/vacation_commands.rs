@@ -54,25 +54,21 @@ where
 
 #[tauri::command]
 pub async fn get_vacation_overview_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     year: i32,
     today: Option<String>,
 ) -> Result<VacationOverview, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     blocking(move || repo::overview(&open_connection(&app)?, year, parse_today(today)?)).await
 }
 
 #[tauri::command]
 pub async fn set_holiday_settings_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     year: i32,
     today: Option<String>,
     state: Option<String>,
     options: HolidayOptions,
 ) -> Result<VacationOverview, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     change(app, year, today, move |connection| {
         repo::set_holiday_settings(connection, state.as_deref(), options).map(|_| ())
     })
@@ -81,14 +77,12 @@ pub async fn set_holiday_settings_command(
 
 #[tauri::command]
 pub async fn set_employee_work_week_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     year: i32,
     today: Option<String>,
     employee_id: String,
     weekdays: Option<u8>,
 ) -> Result<VacationOverview, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     change(app, year, today, move |connection| {
         repo::set_work_week(connection, &employee_id, weekdays)
     })
@@ -97,7 +91,6 @@ pub async fn set_employee_work_week_command(
 
 #[tauri::command]
 pub async fn set_vacation_entitlement_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     year: i32,
     today: Option<String>,
@@ -105,7 +98,6 @@ pub async fn set_vacation_entitlement_command(
     entitlement: Option<f64>,
     carry_over: Option<f64>,
 ) -> Result<VacationOverview, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     change(app, year, today, move |connection| {
         repo::set_entitlement(connection, &employee_id, year, entitlement, carry_over)
     })
@@ -115,14 +107,12 @@ pub async fn set_vacation_entitlement_command(
 /// Vorschau der berechneten Urlaubstage (schreibt nichts).
 #[tauri::command]
 pub async fn preview_vacation_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     employee_id: String,
     start: NaiveDate,
     end: NaiveDate,
     exclude_id: Option<String>,
 ) -> Result<VacationPreview, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     blocking(move || {
         repo::preview(
             &open_connection(&app)?,
@@ -137,13 +127,11 @@ pub async fn preview_vacation_command(
 
 #[tauri::command]
 pub async fn create_vacation_entry_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     year: i32,
     today: Option<String>,
     entry: EntryInput,
 ) -> Result<VacationOverview, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     change(app, year, today, move |connection| {
         repo::create_entry(connection, entry).map(|_| ())
     })
@@ -152,13 +140,11 @@ pub async fn create_vacation_entry_command(
 
 #[tauri::command]
 pub async fn update_vacation_entry_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     year: i32,
     today: Option<String>,
     entry: EntryInput,
 ) -> Result<VacationOverview, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     change(app, year, today, move |connection| {
         repo::update_entry(connection, entry).map(|_| ())
     })
@@ -167,13 +153,11 @@ pub async fn update_vacation_entry_command(
 
 #[tauri::command]
 pub async fn cancel_vacation_entry_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     year: i32,
     today: Option<String>,
     entry_id: String,
 ) -> Result<VacationOverview, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     change(app, year, today, move |connection| {
         repo::cancel_entry(connection, &entry_id).map(|_| ())
     })
@@ -182,7 +166,6 @@ pub async fn cancel_vacation_entry_command(
 
 #[tauri::command]
 pub async fn add_special_day_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     year: i32,
     today: Option<String>,
@@ -190,7 +173,6 @@ pub async fn add_special_day_command(
     name: String,
     note: String,
 ) -> Result<VacationOverview, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     change(app, year, today, move |connection| {
         repo::add_special_day(connection, date, &name, &note).map(|_| ())
     })
@@ -199,13 +181,11 @@ pub async fn add_special_day_command(
 
 #[tauri::command]
 pub async fn delete_special_day_command(
-    auth: tauri::State<'_, crate::security::auth::AuthState>,
     app: AppHandle,
     year: i32,
     today: Option<String>,
     special_day_id: String,
 ) -> Result<VacationOverview, String> {
-    let _actor = crate::security::guard(&auth, crate::security::access::Capability::Plan)?;
     change(app, year, today, move |connection| {
         repo::delete_special_day(connection, &special_day_id).map(|_| ())
     })

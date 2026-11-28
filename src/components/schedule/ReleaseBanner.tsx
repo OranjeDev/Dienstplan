@@ -45,7 +45,13 @@ function ReleaseBanner({ year, month, refreshKey }: Props) {
   const last = info.history[0]
   return (
     <div className="sched-release sched-release-withdrawn" role="status">
-      <strong>Nicht freigegeben</strong> – Version {last.version} wurde von {actorLabel(last.withdrawnBy ?? "", last.withdrawnByRole, last.identityVerified)} zurückgezogen
+      <strong>Nicht freigegeben</strong> – Version {last.version} wurde von{" "}
+      {actorLabel(
+        last.withdrawnBy ?? "",
+        last.withdrawnByRole,
+        last.identityVerified && last.withdrawnByRole !== null,
+      )}{" "}
+      zurückgezogen
       {last.withdrawnAt ? ` (${formatTimestamp(last.withdrawnAt)})` : ""}. Der Plan ist bearbeitbar und gilt nicht als offiziell.
     </div>
   )

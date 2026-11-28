@@ -72,7 +72,11 @@ export const LEGACY_IDENTITY_NOTE = "Historischer Eintrag – ursprüngliche Ide
 
 /** Person der Freigabe/Rücknahme mit Rolle bzw. Hinweis auf nicht verifizierte Herkunft. */
 export function actorLabel(name: string, role: string | null, verified: boolean): string {
-  if (!verified) return `${name} (${LEGACY_IDENTITY_NOTE})`
+  if (!verified) {
+    return name === "Lokale Planung"
+      ? "Lokale Planung (nicht persönlich identifiziert)"
+      : `${name} (${LEGACY_IDENTITY_NOTE})`
+  }
   const roleText = role === "objektleiter" ? "Objektleiter" : role === "dienstplanverantwortlicher" ? "Dienstplanverantwortlicher" : null
   return roleText ? `${name} (${roleText})` : name
 }

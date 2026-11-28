@@ -581,6 +581,11 @@ pub enum ConflictCode {
     UnfavorableSequence,
     NightImbalance,
     WeekendImbalance,
+    /// Modell 2: Gesamtstunden unter den weichen Mindeststunden (Hinweis je Person).
+    MinHoursShortfall,
+    /// Modell 2: Der Positionsbedarf reicht rechnerisch nicht für die
+    /// Mindeststunden aller Personen (zusammengefasster Hinweis).
+    StructuralHoursGap,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

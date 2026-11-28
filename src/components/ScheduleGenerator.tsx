@@ -466,7 +466,8 @@ function ScheduleGenerator({ initialYear, initialMonth, onBack, onApplied }: Pro
                   <span>
                     <strong>Veraltet – Ausgangsdaten geändert.</strong> Der Dienstplan wurde seit
                     {detail.draft.staleSince ? ` ${formatTimestamp(detail.draft.staleSince)}` : " der Erstellung"}{" "}
-                    geändert. Vor einer Übernahme muss der Entwurf erneut geprüft werden.
+                    geändert (Dienste, Stammdaten, Berechtigungen oder Planungseinstellungen). Vor einer Übernahme muss
+                    der Entwurf erneut geprüft werden.
                   </span>
                 </div>
               )}

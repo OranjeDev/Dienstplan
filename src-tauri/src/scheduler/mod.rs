@@ -15,6 +15,8 @@
 //! - [`commands`]    Tauri-Kommandos (Generator)
 //! - [`catalog_commands`] Tauri-Kommandos (Schicht- und Positionsverwaltung)
 //! - [`permission_commands`] Tauri-Kommandos (Einsatzberechtigungen, Matrix)
+//! - [`planning_settings`] Planungseinstellungen Modell 2 (Zielbereiche, Obergrenze, Besetzung)
+//! - [`settings_repository`] / [`settings_commands`] SQLite und Tauri-Kommandos der Einstellungsseite
 //!
 //! Die Planungsmodule (`model` bis `validate`) enthalten keine Tauri- oder
 //! SQLite-Abhängigkeiten und sind vollständig per `cargo test` prüfbar.
@@ -34,6 +36,7 @@ pub mod generator;
 pub mod holidays;
 pub mod model;
 pub mod permission_commands;
+pub mod planning_settings;
 pub mod position_balance;
 pub mod position_generator;
 pub mod position_validate;
@@ -45,6 +48,8 @@ pub mod rules;
 pub mod schedule_view;
 pub mod scoring;
 pub mod sequence_rules;
+pub mod settings_commands;
+pub mod settings_repository;
 pub mod targets;
 pub mod vacation;
 pub mod vacation_commands;
@@ -85,6 +90,8 @@ mod release_tests;
 mod repository_tests;
 #[cfg(test)]
 mod schedule_view_tests;
+#[cfg(test)]
+mod settings_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

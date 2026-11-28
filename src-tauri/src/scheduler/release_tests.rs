@@ -7,7 +7,6 @@ use super::vacation::VacationStatus;
 use super::vacation_planning_tests::{database, dd, entry, set_nrw};
 use super::vacation_repository as vr;
 use crate::database::{insert_shift, save_shift, Shift};
-use crate::security::test_support::{leader, planner};
 use rusqlite::{params, Connection};
 
 const MON_FRI: u8 = 0b001_1111;
@@ -55,7 +54,7 @@ fn clean(mut check: ReleaseCheck) -> ReleaseCheck {
 }
 
 fn approve(c: &mut Connection, id: &str) -> ReleaseOutcome {
-    approve_draft(c, id, &leader(), true).unwrap()
+    approve_draft(c, id, true).unwrap()
 }
 
 // ---------------------------------------------------------------------------
@@ -89,9 +88,9 @@ fn a_clean_draft_can_be_released_and_locks_the_month() {
         (release.version, release.status.as_str()),
         (1, "freigegeben")
     );
-    assert_eq!(release.approved_by, "Anna Beispiel");
-    assert!(release.identity_verified);
-    assert_eq!(release.approved_by_role.as_deref(), Some("objektleiter"));
+    assert_eq!(release.approved_by, "Lokale Planung");
+    assert!(!release.identity_verified);
+    assert_eq!(release.approved_by_role, None);
     assert!(release.previous_release_id.is_none());
     assert_eq!(
         release.duties as i64,
@@ -426,18 +425,14 @@ fn withdrawing_is_traceable_and_keeps_the_duties() {
     let duties = shift_count(&c);
 
     assert!(
-        withdraw(&mut c, &release.id, &planner(), "x", true).is_err(),
-        "nur der Objektleiter darf zurückziehen"
-    );
-    assert!(
-        withdraw(&mut c, &release.id, &leader(), "x", false).is_err(),
+        withdraw(&mut c, &release.id, "x", false).is_err(),
         "Bestätigung nötig"
     );
-    let months = withdraw(&mut c, &release.id, &leader(), "Fehler in KW 50", true).unwrap();
+    let months = withdraw(&mut c, &release.id, "Fehler in KW 50", true).unwrap();
     assert!(!months.locked && months.active.is_none());
     let old = &months.history[0];
     assert_eq!(old.status, "zurückgezogen");
-    assert_eq!(old.withdrawn_by.as_deref(), Some("Anna Beispiel"));
+    assert_eq!(old.withdrawn_by.as_deref(), Some("Lokale Planung"));
     assert_eq!(old.withdraw_reason.as_deref(), Some("Fehler in KW 50"));
     assert!(old.withdrawn_at.is_some());
     assert_eq!(months.events.len(), 2);
@@ -446,7 +441,7 @@ fn withdrawing_is_traceable_and_keeps_the_duties() {
     // Zurückgezogen gilt nicht mehr als aktuell und nicht als freigegeben.
     assert_eq!(check_draft(&c, &id).unwrap().state, "zurueckgezogen");
     assert!(
-        withdraw(&mut c, &release.id, &leader(), "", true).is_err(),
+        withdraw(&mut c, &release.id, "", true).is_err(),
         "nur einmal"
     );
     // Der Monat ist wieder bearbeitbar.
@@ -467,7 +462,7 @@ fn a_correction_version_references_the_old_one_and_leaves_it_unchanged() {
     let mut c = database("rel-version");
     let id = draft(&mut c, 12, 14);
     let v1 = approve(&mut c, &id).release.unwrap();
-    withdraw(&mut c, &v1.id, &leader(), "Korrektur", true).unwrap();
+    withdraw(&mut c, &v1.id, "Korrektur", true).unwrap();
     let v1_before = load_releases(&c, 2026, 12).unwrap().remove(0);
     let snapshot_before: String = c
         .query_row(
@@ -479,27 +474,72 @@ fn a_correction_version_references_the_old_one_and_leaves_it_unchanged() {
         .unwrap();
 
     // Korrektur im (entsperrten) Dienstplan: ein Dienst wird getauscht.
-    let (sid, date, position): (String, String, String) = c
-        .query_row(
-            "SELECT id, shift_date, position_id FROM shifts ORDER BY shift_date, id LIMIT 1",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    let mut valid_replacement_found = false;
+    let shifts = {
+        let mut statement = c
+            .prepare(
+                "SELECT id, employee_id, shift_date, position_id FROM shifts \
+                 WHERE position_id IS NOT NULL ORDER BY shift_date, id",
+            )
+            .unwrap();
+        statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+    };
+    for (shift_id, original_employee, date, position) in shifts {
+        let candidates = {
+            let mut statement = c
+                .prepare(
+                    "SELECT id FROM employees WHERE id NOT IN \
+                     (SELECT employee_id FROM shifts WHERE shift_date = ?1) ORDER BY id",
+                )
+                .unwrap();
+            statement
+                .query_map(params![date], |row| row.get::<_, String>(0))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap()
+        };
+        c.execute("DELETE FROM shifts WHERE id = ?1", params![shift_id])
+            .unwrap();
+        for employee in candidates {
+            insert_shift(&c, plain_shift("korrektur", &employee, &date, &position)).unwrap();
+            if check_current_plan(&c, 2026, 12)
+                .unwrap()
+                .blocking
+                .is_empty()
+            {
+                valid_replacement_found = true;
+                break;
+            }
+            c.execute("DELETE FROM shifts WHERE id = 'korrektur'", [])
+                .unwrap();
+        }
+        if valid_replacement_found {
+            break;
+        }
+        insert_shift(
+            &c,
+            plain_shift(&shift_id, &original_employee, &date, &position),
         )
         .unwrap();
-    let free: String = c
-        .query_row(
-            "SELECT id FROM employees WHERE id NOT IN (SELECT employee_id FROM shifts WHERE shift_date = ?1) LIMIT 1",
-            params![date],
-            |r| r.get(0),
-        )
-        .unwrap();
-    c.execute("DELETE FROM shifts WHERE id = ?1", params![sid])
-        .unwrap();
-    insert_shift(&c, plain_shift("korrektur", &free, &date, &position)).unwrap();
-
+    }
+    assert!(
+        valid_replacement_found,
+        "eine gültige Tauschkandidatur existiert"
+    );
     let check = check_current_plan(&c, 2026, 12).unwrap();
     assert!(check.blocking.is_empty(), "{:?}", check.blocking);
-    let outcome = approve_current_plan(&mut c, 2026, 12, &leader(), true).unwrap();
+    let outcome = approve_current_plan(&mut c, 2026, 12, true).unwrap();
     let v2 = outcome.release.expect(&outcome.message);
     assert_eq!(v2.version, 2);
     assert_eq!(v2.previous_release_id.as_deref(), Some(v1.id.as_str()));
@@ -507,7 +547,7 @@ fn a_correction_version_references_the_old_one_and_leaves_it_unchanged() {
         v2.content_hash, v1.content_hash,
         "Inhalt unterscheidet sich"
     );
-    assert_eq!(v2.approved_by, "Anna Beispiel");
+    assert_eq!(v2.approved_by, "Lokale Planung");
     assert!(month_releases(&c, 2026, 12).unwrap().locked);
 
     // Alte Version ist unverändert (Datensatz und Stand).
@@ -549,17 +589,16 @@ fn release_history_is_immutable_and_only_one_release_per_month_can_be_active() {
     );
     assert!(duplicate.is_err());
     // Erlaubt ist nur der Übergang freigegeben → zurückgezogen, danach nichts mehr.
-    withdraw(&mut c, &release.id, &leader(), "", true).unwrap();
+    withdraw(&mut c, &release.id, "", true).unwrap();
     forbidden(&c, "UPDATE schedule_releases SET status = 'freigegeben'");
     forbidden(&c, "UPDATE schedule_releases SET withdraw_reason = 'neu'");
 }
 
 #[test]
-fn authorisation_needs_the_leader_role_and_an_explicit_confirmation() {
+fn release_needs_an_explicit_confirmation() {
     let mut c = database("rel-auth");
     let id = draft(&mut c, 12, 16);
-    assert!(approve_draft(&mut c, &id, &planner(), true).is_err());
-    assert!(approve_draft(&mut c, &id, &leader(), false).is_err());
+    assert!(approve_draft(&mut c, &id, false).is_err());
     assert_eq!(shift_count(&c), 0);
     assert_eq!(release_rows(&c), 0);
     assert_eq!(status_of(&c, &id), "Entwurf");
@@ -578,7 +617,7 @@ fn two_connections_cannot_release_the_same_month_twice() {
         ReleaseOutcomeKind::Released
     );
     // Die zweite Verbindung sieht den neuen Stand sofort und wird abgewiesen.
-    let outcome = approve_draft(&mut b, &second, &leader(), true).unwrap();
+    let outcome = approve_draft(&mut b, &second, true).unwrap();
     assert_eq!(outcome.outcome, ReleaseOutcomeKind::Rejected);
     assert_eq!(release_rows(&a), 1);
     // Die Sperre gilt auch für die zweite Verbindung.
@@ -628,7 +667,7 @@ fn legacy_model_1_drafts_still_load_but_cannot_be_released() {
     assert!(check.blocking.iter().any(|f| f.code == "legacyModel"));
     assert!(!check.can_release);
     assert_eq!(
-        approve_draft(&mut c, &id, &leader(), true).unwrap().outcome,
+        approve_draft(&mut c, &id, true).unwrap().outcome,
         ReleaseOutcomeKind::Rejected
     );
     assert_eq!(shift_count(&c), 0);
@@ -664,8 +703,8 @@ fn database_integrity_holds_after_all_release_operations() {
     let mut c = database("rel-integrity");
     let id = draft(&mut c, 12, 22);
     let release = approve(&mut c, &id).release.unwrap();
-    withdraw(&mut c, &release.id, &leader(), "Test", true).unwrap();
-    approve_current_plan(&mut c, 2026, 12, &leader(), true).unwrap();
+    withdraw(&mut c, &release.id, "Test", true).unwrap();
+    approve_current_plan(&mut c, 2026, 12, true).unwrap();
     let integrity: String = c
         .query_row("PRAGMA integrity_check", [], |r| r.get(0))
         .unwrap();
@@ -680,13 +719,13 @@ fn database_integrity_holds_after_all_release_operations() {
 }
 
 #[test]
-fn a_release_records_the_real_identity_and_role() {
+fn a_release_records_the_local_device_without_a_verified_identity() {
     let mut c = database("rel-identity");
     let id = draft(&mut c, 12, 31);
     let release = approve(&mut c, &id).release.unwrap();
-    assert_eq!(release.approved_by, "Anna Beispiel");
-    assert!(release.identity_verified);
-    let (user, username, role, verified): (String, String, String, i64) = c
+    assert_eq!(release.approved_by, "Lokale Planung");
+    assert!(!release.identity_verified);
+    let (user, username, role, verified): (Option<String>, Option<String>, Option<String>, i64) = c
         .query_row(
             "SELECT approved_by_user_id, approved_by_username, approved_by_role, identity_verified FROM schedule_releases WHERE id = ?1",
             params![release.id],
@@ -694,21 +733,17 @@ fn a_release_records_the_real_identity_and_role() {
         )
         .unwrap();
     assert_eq!(
-        (user.as_str(), username.as_str(), role.as_str(), verified),
-        (
-            crate::security::test_support::LEADER_ID,
-            "Anna Beispiel",
-            "objektleiter",
-            1
-        )
+        (user, username.as_deref(), role, verified),
+        (None, Some("Lokale Planung"), None, 0)
     );
-    let months = withdraw(&mut c, &release.id, &leader(), "Korrektur", true).unwrap();
+    let months = withdraw(&mut c, &release.id, "Korrektur", true).unwrap();
     let old = &months.history[0];
-    assert_eq!(old.withdrawn_by_role.as_deref(), Some("objektleiter"));
+    assert_eq!(old.withdrawn_by.as_deref(), Some("Lokale Planung"));
+    assert_eq!(old.withdrawn_by_role, None);
     assert!(months
         .events
         .iter()
-        .all(|e| e.identity_verified && e.actor_role.as_deref() == Some("objektleiter")));
+        .all(|e| !e.identity_verified && e.actor_role.is_none()));
     // Die gespeicherte Identität ist unveränderlich.
     assert!(c
         .execute(
@@ -719,20 +754,11 @@ fn a_release_records_the_real_identity_and_role() {
 }
 
 #[test]
-fn the_planner_and_unknown_identities_cannot_release_or_withdraw() {
-    let mut c = database("rel-planner");
+fn release_works_without_a_registered_user() {
+    let mut c = database("rel-no-user");
     let id = draft(&mut c, 12, 32);
-    for actor in [planner(), unknown_actor()] {
-        assert!(approve_draft(&mut c, &id, &actor, true).is_err());
-        assert!(approve_current_plan(&mut c, 2026, 12, &actor, true).is_err());
-    }
-    assert_eq!(release_rows(&c), 0);
-    assert_eq!(shift_count(&c), 0, "nichts übernommen");
-    assert_eq!(status_of(&c, &id), "Entwurf");
     let release = approve(&mut c, &id).release.unwrap();
-    for actor in [planner(), unknown_actor()] {
-        assert!(withdraw(&mut c, &release.id, &actor, "x", true).is_err());
-    }
+    assert_eq!(release.approved_by, "Lokale Planung");
     assert_eq!(
         c.query_row(
             "SELECT status FROM schedule_releases WHERE id = ?1",
@@ -742,18 +768,7 @@ fn the_planner_and_unknown_identities_cannot_release_or_withdraw() {
         .unwrap(),
         "freigegeben"
     );
-    // Eine Identität, deren Rolle nur behauptet wird (Datenbank sagt etwas anderes), wird abgewiesen.
-    let mut forged = planner();
-    forged.role = crate::security::access::Role::Objektleiter;
-    assert!(withdraw(&mut c, &release.id, &forged, "x", true).is_err());
-}
-
-fn unknown_actor() -> crate::security::access::Actor {
-    crate::security::access::Actor {
-        user_id: "gibt-es-nicht".into(),
-        username: "Niemand".into(),
-        role: crate::security::access::Role::Objektleiter,
-    }
+    withdraw(&mut c, &release.id, "x", true).unwrap();
 }
 
 // ---------------------------------------------------------------------------

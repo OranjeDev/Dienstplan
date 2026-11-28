@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import "./App.css"
-import EmployeeManagement, {
-  type Employee,
-} from "./components/EmployeeManagement"
+import EmployeeManagement, { type Employee } from "./components/EmployeeManagement"
 import FreeRequests, {
   type FreeRequest,
 } from "./components/FreeRequests"
@@ -11,6 +9,7 @@ import ScheduleGenerator from "./components/ScheduleGenerator"
 import ShiftPositionManagement from "./components/ShiftPositionManagement"
 import PermissionMatrixView from "./components/PermissionMatrixView"
 import VacationPlanning from "./components/VacationPlanning"
+import PlanningSettingsView from "./components/PlanningSettingsView"
 import MonthMatrix, { type MatrixEmployee } from "./components/schedule/MonthMatrix"
 import CoverageSummary from "./components/schedule/CoverageSummary"
 import HoursSummary from "./components/schedule/HoursSummary"
@@ -21,9 +20,6 @@ import { sortEmployeesByName } from "./lib/employeeOrder"
 import "./components/schedule/MonthSchedule.css"
 import { getMonthSchedule } from "./api/schedule"
 import ReleaseBanner from "./components/schedule/ReleaseBanner"
-import AuthGate from "./components/auth/AuthGate"
-import CardManagement from "./components/auth/CardManagement"
-import type { SessionView } from "./types/auth"
 import { getCatalogOverview } from "./api/catalog"
 import { getPermissionMatrix } from "./api/permissions"
 import type { MonthView } from "./types/schedule"
@@ -39,16 +35,12 @@ type Shift = {
   positionId?: string | null
 }
 
-type View = "schedule" | "employees" | "requests" | "generator" | "catalog" | "permissions" | "vacation" | "cards"
+type View = "schedule" | "employees" | "requests" | "generator" | "catalog" | "permissions" | "vacation" | "settings"
 
-type PlannerProps = {
-  session: SessionView
-  onLogout: () => void
-  onSessionMayHaveEnded: () => void
-}
-
-function Planner({ session, onLogout, onSessionMayHaveEnded }: PlannerProps) {
+function Planner() {
   const [view, setView] = useState<View>("schedule")
+  // Rücksprung aus der Berechtigungsmatrix (Mitarbeiter oder Einstellungen).
+  const [matrixBack, setMatrixBack] = useState<View>("employees")
   const [currentDate, setCurrentDate] = useState(new Date())
   const [employees, setEmployees] = useState<Employee[]>([])
   const [freeRequests, setFreeRequests] = useState<FreeRequest[]>([])
@@ -166,6 +158,19 @@ function Planner({ session, onLogout, onSessionMayHaveEnded }: PlannerProps) {
 
   useEffect(() => {
     const initializePlanning = async () => {
+      try {
+        const startupError = await invoke<string | null>("database_startup_error_command")
+        if (startupError) {
+          setDatabaseError(startupError)
+          setDatabaseLoading(false)
+          return
+        }
+      } catch (error) {
+        setDatabaseError(String(error))
+        setDatabaseLoading(false)
+        return
+      }
+
       await loadEmployees(true)
 
       const [requests, existingShifts] = await Promise.all([
@@ -406,10 +411,6 @@ function Planner({ session, onLogout, onSessionMayHaveEnded }: PlannerProps) {
     }
   }
 
-  if (view === "cards" && session.permissions.manageUsers) {
-    return <CardManagement onBack={() => setView("schedule")} onSessionMayHaveEnded={onSessionMayHaveEnded} />
-  }
-
   if (view === "employees") {
     return (
       <EmployeeManagement
@@ -418,13 +419,28 @@ function Planner({ session, onLogout, onSessionMayHaveEnded }: PlannerProps) {
         onUpdate={updateEmployee}
         onDelete={deleteEmployee}
         onBack={() => setView("schedule")}
-        onOpenMatrix={() => setView("permissions")}
+        onOpenMatrix={() => {
+          setMatrixBack("employees")
+          setView("permissions")
+        }}
       />
     )
   }
 
   if (view === "permissions") {
-    return <PermissionMatrixView onBack={() => setView("employees")} />
+    return <PermissionMatrixView onBack={() => setView(matrixBack)} />
+  }
+
+  if (view === "settings") {
+    return (
+      <PlanningSettingsView
+        onBack={() => setView("schedule")}
+        onOpenMatrix={() => {
+          setMatrixBack("settings")
+          setView("permissions")
+        }}
+      />
+    )
   }
 
   if (view === "vacation") {
@@ -521,27 +537,24 @@ function Planner({ session, onLogout, onSessionMayHaveEnded }: PlannerProps) {
 
           <button
             className={`nav-button ${isActive("permissions") ? "active" : ""}`}
-            onClick={() => setView("permissions")}
+            onClick={() => {
+              setMatrixBack("employees")
+              setView("permissions")
+            }}
           >
             <span className="nav-icon">▦</span>
             Berechtigungsmatrix
           </button>
 
-          {session.permissions.manageUsers && (
-            <button className={`nav-button ${isActive("cards") ? "active" : ""}`} onClick={() => setView("cards")}>
-              <span className="nav-icon">◍</span>
-              Ausweise
-            </button>
-          )}
-        </nav>
+          <button
+            className={`nav-button ${isActive("settings") ? "active" : ""}`}
+            onClick={() => setView("settings")}
+          >
+            <span className="nav-icon">⚙</span>
+            Einstellungen
+          </button>
 
-        <div className="user-chip">
-          <strong>{session.username}</strong>
-          <span>{session.roleLabel}</span>
-          <div className="user-chip-actions">
-            <button onClick={onLogout}>Abmelden</button>
-          </div>
-        </div>
+        </nav>
 
         <div className="sidebar-footer">
           <span className="footer-icon">▱</span>
@@ -713,13 +726,7 @@ function Planner({ session, onLogout, onSessionMayHaveEnded }: PlannerProps) {
 }
 
 function App() {
-  return (
-    <AuthGate>
-      {(session, actions) => (
-        <Planner session={session} onLogout={actions.logout} onSessionMayHaveEnded={actions.refresh} />
-      )}
-    </AuthGate>
-  )
+  return <Planner />
 }
 
 export default App
