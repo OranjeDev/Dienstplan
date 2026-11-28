@@ -980,7 +980,7 @@ pub fn validate_positions(
     conflicts.push(Conflict::new(
         ConflictCode::HolidaysNotConsidered,
         Severity::Info,
-        "Feiertage werden bei der Sollberechnung nicht berücksichtigt (keine Feiertagsverwaltung).",
+        "Feiertage wirken nur, wenn in der Urlaubsplanung ein Bundesland festgelegt ist: dann bei der Besetzung je Feiertag und bei der Fairness. Dienst-Zielbereich und Mindeststunden gelten unabhängig von Feiertagen.",
     ));
 
     let errors = conflicts

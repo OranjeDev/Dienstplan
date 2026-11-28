@@ -1427,7 +1427,9 @@ Mindeststunden mit Standard 173 h):
 - **Entwürfe:** Weichen die Einstellungen vom Standard ab, ist ihr Hash Teil des
   Modell-2-Fingerprints. Jede Änderung lässt offene Modell-2-Entwürfe veralten;
   „Neu prüfen“ oder neu generieren. Mit Standardwerten bleibt der Fingerprint
-  unverändert, bestehende Entwürfe veralten durch das Update nicht. Jeder
+  unverändert. Ausnahme: Die Einführung der Mindeststunden hat die Regelkennung
+  `POSITION_TARGET_RULE` auf `dienstziel-v2-feb20-21-sonst25-26-min173` erhöht;
+  offene Modell-2-Entwürfe aus der Zeit davor veralten dadurch einmalig. Jeder
   Modell-2-Entwurf speichert einen Einstellungsschnappschuss (Hash, Standard
   ja/nein, Werte) in `schedule_drafts.config_json` unter `planningSettings`;
   „Neu prüfen“ setzt ihn zusammen mit dem Basisstand neu.

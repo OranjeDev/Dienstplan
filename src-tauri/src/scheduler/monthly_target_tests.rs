@@ -752,6 +752,33 @@ mod database {
     }
 
     #[test]
+    fn open_model_2_drafts_from_the_rule_without_minimum_hours_become_stale() {
+        let mut connection = database("rule-min173-stale");
+        let context = MonthContext::new(2026, 12).unwrap();
+        let current =
+            fingerprint_for_model(&connection, &context, PLANNING_MODEL_POSITIONS).unwrap();
+        let previous = fingerprint_with_rule(&connection, &context, PREVIOUS_POSITION_TARGET_RULE);
+        assert_ne!(current, previous, "die Kennung ist Teil des Fingerprints");
+        insert_draft(&connection, "ohne-min", &previous);
+        insert_draft(&connection, "mit-min", &current);
+
+        assert!(
+            get_draft(&connection, "ohne-min").unwrap().draft.is_stale,
+            "offener Entwurf mit der Kennung ohne Mindeststunden ist veraltet"
+        );
+        assert!(!get_draft(&connection, "mit-min").unwrap().draft.is_stale);
+        assert_eq!(
+            apply_draft(&mut connection, "ohne-min", true)
+                .unwrap()
+                .outcome,
+            ApplyOutcome::Stale,
+            "veraltet: keine Übernahme"
+        );
+        revalidate_draft(&mut connection, "ohne-min").unwrap();
+        assert!(!get_draft(&connection, "ohne-min").unwrap().draft.is_stale);
+    }
+
+    #[test]
     fn models_1_and_3_fingerprints_do_not_depend_on_the_duty_target_rule() {
         let connection = database("rule-model3");
         for (year, month) in [(2026, 12), (2027, 2), (2028, 2), (2027, 4)] {

@@ -66,7 +66,15 @@ pub const POSITION_MONTHLY_TARGET_H: f64 = 176.0;
 /// wird erst in den Phasen 2 und 3 umgestellt; bis dahin rechnen
 /// `position_monthly_target` und die bestehende Validierung unverändert.
 /// Jede Änderung der Zielbereiche muss diese Kennung ändern.
-pub const POSITION_TARGET_RULE: &str = "dienstziel-v1-feb20-21-sonst25-26";
+///
+/// Abschnitt 26: `v2` nimmt die weichen Mindeststunden (Standard 173 h) auf und
+/// ersetzt `dienstziel-v1-feb20-21-sonst25-26`. Offene Modell-2-Entwürfe, die
+/// noch ohne Mindeststunden erzeugt wurden, gelten damit als veraltet.
+/// Jede Änderung einer Standardregel muss diese Kennung ändern.
+pub const POSITION_TARGET_RULE: &str = "dienstziel-v2-feb20-21-sonst25-26-min173";
+/// Vorherige Kennung (ohne Mindeststunden), nur für Tests des Veraltens.
+#[cfg(test)]
+pub const PREVIOUS_POSITION_TARGET_RULE: &str = "dienstziel-v1-feb20-21-sonst25-26";
 
 // ---------------------------------------------------------------------------
 // Dienst-Zielbereiche (Phase 7, Spezifikation Abschnitt 25)
@@ -391,7 +399,11 @@ mod tests {
 
     #[test]
     fn the_rule_identifier_names_the_duty_targets_and_replaces_the_hours_rule() {
-        assert_eq!(POSITION_TARGET_RULE, "dienstziel-v1-feb20-21-sonst25-26");
+        assert_eq!(
+            POSITION_TARGET_RULE,
+            "dienstziel-v2-feb20-21-sonst25-26-min173"
+        );
+        assert_ne!(POSITION_TARGET_RULE, PREVIOUS_POSITION_TARGET_RULE);
         assert_ne!(POSITION_TARGET_RULE, "soll-176h-aktiv-v1");
         // Phase 1 ändert die Stundenberechnung nicht.
         assert_eq!(POSITION_MONTHLY_TARGET_H, 176.0);
