@@ -1,6 +1,6 @@
 // Reine Hilfsfunktionen der Freigabe-Oberfläche (testbar ohne Oberfläche).
 
-import type { ReleaseCheck, ReleaseFinding, ReleaseState } from "../types/release"
+import type { ReleaseCheck, ReleaseFinding, ReleaseState, MonthReleases } from "../types/release"
 
 export const STATE_LABEL: Record<ReleaseState, string> = {
   entwurf: "Entwurf",
@@ -43,6 +43,14 @@ export function releaseVerdict(check: ReleaseCheck): string {
 /** Zustände, in denen ein Entwurf nicht mehr zur Freigabe ansteht (nur Statushinweis). */
 export function isArchivedState(state: ReleaseState): boolean {
   return state === "zurueckgezogen" || state === "verworfen" || state === "freigegeben"
+}
+
+/**
+ * Nach einer Zurückziehung wird der Dienstplan selbst korrigiert (der
+ * übernommene Entwurf bleibt schreibgeschützt). Nie bei gesperrtem Monat.
+ */
+export function offersScheduleEdit(months: Pick<MonthReleases, "locked" | "history">): boolean {
+  return !months.locked && months.history.length > 0
 }
 
 /** Gleiche Befunde (Text) zusammenfassen: „Text (×3)“ – für lange Listen. */

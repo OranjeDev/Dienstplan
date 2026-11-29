@@ -37,6 +37,8 @@ type Props = {
   onBack: () => void
   /** Wird nach erfolgreicher Übernahme aufgerufen (Dienstplan neu laden). */
   onApplied: () => Promise<unknown>
+  /** Wechselt in den Dienstplan des angegebenen Monats. */
+  onEditSchedule: (year: number, month: number) => void
 }
 
 type Notice = { kind: "success" | "warning" | "error" | "info"; text: string }
@@ -46,7 +48,7 @@ const MONTHS = Array.from({ length: 12 }, (_, index) =>
   new Date(2000, index, 1).toLocaleDateString("de-DE", { month: "long" }),
 )
 
-function ScheduleGenerator({ initialYear, initialMonth, onBack, onApplied }: Props) {
+function ScheduleGenerator({ initialYear, initialMonth, onBack, onApplied, onEditSchedule }: Props) {
   const [year, setYear] = useState(initialYear)
   const [month, setMonth] = useState(initialMonth)
   const [drafts, setDrafts] = useState<DraftSummary[]>([])
@@ -445,6 +447,7 @@ function ScheduleGenerator({ initialYear, initialMonth, onBack, onApplied }: Pro
               </button>
             </section>
             <ReleasePanel
+              onEditSchedule={() => onEditSchedule(year, month)}
               year={year}
               month={month}
               draftId={null}
@@ -484,6 +487,7 @@ function ScheduleGenerator({ initialYear, initialMonth, onBack, onApplied }: Pro
               )}
 
               <ReleasePanel
+                onEditSchedule={() => onEditSchedule(year, month)}
                 year={year}
                 month={month}
                 draftId={detail.draft.id}

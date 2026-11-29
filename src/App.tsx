@@ -458,6 +458,10 @@ function Planner() {
         initialMonth={currentDate.getMonth() + 1}
         onBack={() => setView("schedule")}
         onApplied={loadShifts}
+        onEditSchedule={(year, month) => {
+          setCurrentDate(new Date(year, month - 1, 1))
+          setView("schedule")
+        }}
       />
     )
   }

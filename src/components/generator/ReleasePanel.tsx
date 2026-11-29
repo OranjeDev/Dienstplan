@@ -8,6 +8,7 @@ import {
   groupFindings,
   percentLabel,
   isArchivedState,
+  offersScheduleEdit,
   releaseVerdict,
   stateTone,
 } from "../../lib/releaseView"
@@ -24,6 +25,8 @@ type Props = {
   busy: boolean
   /** Nach Freigabe/Zurückziehen: Entwurf, Liste und Dienstplan neu laden */
   onChanged: (message: string) => Promise<void>
+  /** Öffnet den Dienstplan genau dieses Monats zur Korrektur. */
+  onEditSchedule: () => void
 }
 
 type Mode = "draft" | "plan"
@@ -58,7 +61,7 @@ function FindingList({ title, tone, findings }: { title: string; tone: string; f
  * aus. Die Prüfung selbst läuft vollständig im Backend (bestehende Validierung
  * und Qualitätsanalyse); die Oberfläche zeigt nur deren Ergebnis.
  */
-function ReleasePanel({ year, month, draftId, draftOpen, busy, onChanged }: Props) {
+function ReleasePanel({ year, month, draftId, draftOpen, busy, onChanged, onEditSchedule }: Props) {
   const [months, setMonths] = useState<MonthReleases | null>(null)
   const [check, setCheck] = useState<ReleaseCheck | null>(null)
   const [mode, setMode] = useState<Mode>("draft")
@@ -145,6 +148,11 @@ function ReleasePanel({ year, month, draftId, draftOpen, busy, onChanged }: Prop
   const showCheck = check && !active
   const tone = check ? stateTone(check.state) : "info"
   const canStart = Boolean(showCheck && check.canRelease && (mode === "plan" || draftOpen))
+  const editButton = offersScheduleEdit(months) && (
+    <button className="primary-button" disabled={busy || working} onClick={onEditSchedule}>
+      Dienstplan {month}/{year} bearbeiten
+    </button>
+  )
 
   return (
     <section className="gen-card rel-panel" aria-label="Freigabe">
@@ -201,13 +209,14 @@ function ReleasePanel({ year, month, draftId, draftOpen, busy, onChanged }: Prop
         <>
           <p className="rel-verdict rel-verdict-neutral">
             {check.state === "zurueckgezogen"
-              ? "Die Freigabe dieses Entwurfs wurde zurückgezogen. Der Monat ist bearbeitbar und gilt nicht mehr als offiziell. Für eine neue Version den aktuellen Dienstplan als Korrekturversion prüfen."
+              ? "Die Freigabe dieses Entwurfs wurde zurückgezogen. Der Monat ist bearbeitbar und gilt nicht mehr als offiziell. Der übernommene Entwurf bleibt schreibgeschützt; Änderungen erfolgen im Dienstplan. Für eine neue Version den aktuellen Dienstplan als Korrekturversion prüfen."
               : check.state === "verworfen"
                 ? "Dieser Entwurf wurde verworfen und kann nicht freigegeben werden."
                 : "Dieser Entwurf ist bereits freigegeben."}
           </p>
           {hasHistory && (
             <div className="gen-actions">
+              {editButton}
               <button className="secondary-button" disabled={working} onClick={() => setMode("plan")}>
                 Aktuellen Dienstplan als Korrekturversion prüfen
               </button>
@@ -262,6 +271,7 @@ function ReleasePanel({ year, month, draftId, draftOpen, busy, onChanged }: Prop
                 Aktuellen Dienstplan als Korrekturversion prüfen
               </button>
             )}
+            {mode === "plan" && editButton}
             {mode === "plan" && draftId && (
               <button className="secondary-button" disabled={working} onClick={() => setMode("draft")}>
                 Zurück zum Entwurf
@@ -276,6 +286,7 @@ function ReleasePanel({ year, month, draftId, draftOpen, busy, onChanged }: Prop
           </p>
           {hasHistory && (
             <div className="gen-actions">
+              {editButton}
               <button className="secondary-button" onClick={() => setMode("plan")} disabled={working}>
                 Aktuellen Dienstplan als Korrekturversion prüfen
               </button>

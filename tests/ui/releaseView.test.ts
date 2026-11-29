@@ -1,7 +1,7 @@
 // Hilfsfunktionen der Freigabe-Oberfläche (Phase 7 / Schritt 5). Ausführen: npm run test:ui
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { groupFindings, isArchivedState, percentLabel, releaseVerdict, stateTone, STATE_LABEL } from "../../src/lib/releaseView.ts"
+import { groupFindings, isArchivedState, offersScheduleEdit, percentLabel, releaseVerdict, stateTone, STATE_LABEL } from "../../src/lib/releaseView.ts"
 import type { ReleaseCheck, ReleaseFinding } from "../../src/types/release.ts"
 
 const finding = (code: string, message: string): ReleaseFinding => ({
@@ -62,4 +62,11 @@ test("Archivierte Zustände zeigen nur einen Statushinweis", () => {
   assert.equal(isArchivedState("verworfen"), true)
   assert.equal(isArchivedState("pruefbereit"), false)
   assert.match(releaseVerdict(check(1, 0)), /1 blockierender Fehler muss/)
+})
+
+test("Bearbeiten im Dienstplan: nach Zurückziehen ja, bei Freigabe nie", () => {
+  const history = [{}] as Parameters<typeof offersScheduleEdit>[0]["history"]
+  assert.equal(offersScheduleEdit({ locked: false, history }), true)
+  assert.equal(offersScheduleEdit({ locked: true, history }), false)
+  assert.equal(offersScheduleEdit({ locked: false, history: [] }), false)
 })

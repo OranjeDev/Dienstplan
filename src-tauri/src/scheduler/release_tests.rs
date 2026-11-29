@@ -458,6 +458,58 @@ fn withdrawing_is_traceable_and_keeps_the_duties() {
 }
 
 #[test]
+fn withdrawing_unlocks_only_that_month_for_editing_and_correction() {
+    let mut c = database("rel-unlock-one");
+    let november = draft(&mut c, 11, 3);
+    approve(&mut c, &november).release.unwrap();
+    let december = draft(&mut c, 12, 13);
+    let release = approve(&mut c, &december).release.unwrap();
+    let first_of = |c: &Connection, month: &str| -> Shift {
+        c.query_row(
+            "SELECT id, employee_id, shift_date, shift_type, note, position_id FROM shifts \
+             WHERE substr(shift_date, 1, 7) = ?1 ORDER BY shift_date, id LIMIT 1",
+            params![month],
+            |r| {
+                Ok(Shift {
+                    id: r.get(0)?,
+                    employee_id: r.get(1)?,
+                    date: r.get(2)?,
+                    shift_type: r.get(3)?,
+                    note: r.get(4)?,
+                    position_id: r.get(5)?,
+                })
+            },
+        )
+        .unwrap()
+    };
+
+    // Offiziell freigegeben: gesperrt.
+    let own = first_of(&c, "2026-12");
+    assert!(save_shift(&c, own.clone())
+        .unwrap_err()
+        .contains("freigegeben"));
+
+    withdraw(&mut c, &release.id, "Korrektur", true).unwrap();
+
+    // Zurückgezogen: bearbeitbar, ohne Rest-Sperre.
+    assert!(!month_releases(&c, 2026, 12).unwrap().locked);
+    save_shift(&c, own).unwrap();
+    ensure_generation_allowed(&c, 2026, 12).unwrap();
+
+    // Der Dienstplan ist als Korrekturversion prüfbar; der alte Entwurf bleibt Nachweis.
+    let correction = check_current_plan(&c, 2026, 12).unwrap();
+    assert!(correction.can_release, "{:?}", correction.blocking);
+    assert_eq!(check_draft(&c, &december).unwrap().state, "zurueckgezogen");
+    assert_eq!(status_of(&c, &december), STATUS_APPLIED);
+
+    // Der andere freigegebene Monat bleibt gesperrt und unverändert.
+    assert!(month_releases(&c, 2026, 11).unwrap().locked);
+    assert!(save_shift(&c, first_of(&c, "2026-11"))
+        .unwrap_err()
+        .contains("freigegeben"));
+}
+
+#[test]
 fn a_correction_version_references_the_old_one_and_leaves_it_unchanged() {
     let mut c = database("rel-version");
     let id = draft(&mut c, 12, 14);
