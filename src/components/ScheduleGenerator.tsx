@@ -347,7 +347,7 @@ function ScheduleGenerator({ initialYear, initialMonth, onBack, onApplied, onEdi
           <span className="eyebrow">AUTOMATISCHE PLANUNG</span>
           <h1>Dienstplan-Generator</h1>
           <p>
-            Erstellt einen Planungsentwurf aus Mitarbeitern, Profilen, Freiwünschen und bestehenden Diensten. Der
+            Erstellt einen Planungsentwurf aus Mitarbeitern, Positionsfreigaben, Freiwünschen und bestehenden Diensten. Der
             produktive Dienstplan wird erst nach ausdrücklicher Übernahme verändert.
           </p>
         </div>

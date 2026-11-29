@@ -3,7 +3,7 @@
 
 use super::catalog::{PlanningCatalog, Position, PositionPermission, ShiftDefinition, Workdays};
 use super::distribution::{build_distribution, DistributionReport};
-use super::model::{allowed_shifts, IndividualPermissions, PlanEmployee, Wish, WishPriority};
+use super::model::{PlanEmployee, ShiftKind, ShiftSet, Wish, WishPriority};
 use super::position_generator::PositionGeneratedPlan;
 use super::position_validate::*;
 use super::validate::PlanStatus;
@@ -49,10 +49,8 @@ pub fn employee(id: &str) -> PlanEmployee {
         id: id.into(),
         display_name: format!("Test {id}"),
         active: true,
-        weekly_hours: 40.0,
         contract_type: "Vollzeit".into(),
-        shift_profile: "Alle Dienste".into(),
-        allowed: allowed_shifts("Alle Dienste", IndividualPermissions::default()),
+        allowed: ShiftSet::of(&ShiftKind::ALL),
         excluded: false,
         exclusion_note: String::new(),
     }
@@ -102,6 +100,7 @@ fn permit(input: &mut PositionPlanningInput, employee: &str, positions: &[&str])
 
 fn empty_input(catalog: PlanningCatalog, employees: Vec<PlanEmployee>) -> PositionPlanningInput {
     PositionPlanningInput {
+        bank_holidays: Vec::new(),
         year: 2026,
         month: 12,
         employees,

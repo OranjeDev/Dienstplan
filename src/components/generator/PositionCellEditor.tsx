@@ -130,7 +130,7 @@ function PositionCellEditor({ target, detail, context, busy, error, onApply, onC
             <div className="gen-pos-options">
               {positions.map((position) => {
                 const permitted = isPermitted(context, target.employeeId, position.id)
-                const runs = shiftRunsOn(shift, date)
+                const runs = shiftRunsOn(shift, date, detail.bankHolidays?.some((day) => day.date === date))
                 const isCurrent = current?.positionId === position.id
                 const reason = !permitted ? "keine Berechtigung" : !runs ? "an diesem Tag nicht vorgesehen" : ""
                 return (

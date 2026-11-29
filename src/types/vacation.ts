@@ -82,7 +82,6 @@ export type EmployeeVacation = {
   name: string
   active: boolean
   contractType: string
-  weeklyHours: number
   /** Bitmaske der Arbeitstage (Bit 0 = Montag); 0 = nicht festgelegt */
   workWeek: number
   workWeekLabel: string

@@ -137,6 +137,7 @@ pub struct PoolSpec<'a> {
     pub position_hours: &'a [f64],
     /// `demand[p][Monatstag]`
     pub demand: &'a [Vec<u32>],
+    /// Monatstage nach ihren Wochentagsregeln (Bankfeiertag = Sonntag).
     pub dates: &'a [NaiveDate],
     /// `unavailable[e][Monatstag]`: fixierter Frei-/Urlaubs-/Krank-Eintrag
     /// oder Fest-Freiwunsch.

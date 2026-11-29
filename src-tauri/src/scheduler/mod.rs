@@ -1,7 +1,7 @@
 //! Automatischer Dienstplan-Generator.
 //!
 //! Aufbau (siehe `docs/generator-spezifikation.md`):
-//! - [`model`]       Datentypen, Schichtdefinitionen, Profile
+//! - [`model`]       Datentypen, Schichtdefinitionen
 //! - [`catalog`]     Schichten, Positionen, Berechtigungen (Phase 6, datenbankgestützt)
 //! - [`calendar`]    Monats- und Ladefenster, Werktage, ISO-Wochen, Minutenachse
 //! - [`targets`]     Monatssoll, Gutschrift, Restsoll, Obergrenze
@@ -21,6 +21,7 @@
 //! Die Planungsmodule (`model` bis `validate`) enthalten keine Tauri- oder
 //! SQLite-Abhängigkeiten und sind vollständig per `cargo test` prüfbar.
 
+pub mod bank_holidays;
 pub mod calendar;
 // Phase 6: Teile des Katalogs (Bedarf je Tag, Berechtigungen) werden erst ab
 // Schritt 4–6 (Berechtigungen, Validierung, Generator) verwendet.
@@ -50,11 +51,24 @@ pub mod scoring;
 pub mod sequence_rules;
 pub mod settings_commands;
 pub mod settings_repository;
+pub mod sickness;
 pub mod targets;
 pub mod vacation;
 pub mod vacation_commands;
 pub mod vacation_repository;
 pub mod validate;
+
+/// Testhilfe: alle vorhandenen Mitarbeiter für alle Positionen freigeben.
+#[cfg(test)]
+pub(crate) fn grant_all_positions(connection: &rusqlite::Connection) {
+    connection
+        .execute(
+            "INSERT OR REPLACE INTO employee_position_permissions (employee_id, position_id, allowed) \
+             SELECT e.id, p.id, 1 FROM employees e CROSS JOIN positions p",
+            [],
+        )
+        .unwrap();
+}
 
 #[cfg(test)]
 mod balance_fixtures;
@@ -62,6 +76,8 @@ mod balance_fixtures;
 mod balance_repository_tests;
 #[cfg(test)]
 mod balance_tests;
+#[cfg(test)]
+mod bank_holiday_tests;
 #[cfg(test)]
 mod catalog_repository_tests;
 #[cfg(test)]
@@ -92,6 +108,8 @@ mod repository_tests;
 mod schedule_view_tests;
 #[cfg(test)]
 mod settings_tests;
+#[cfg(test)]
+mod sickness_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

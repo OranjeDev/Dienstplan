@@ -28,11 +28,11 @@ function PermissionMatrixView({ onBack }: Props) {
       <div className="employee-page-header">
         <div>
           <span className="eyebrow">PERSONALVERWALTUNG</span>
-          <h1>Berechtigungsmatrix</h1>
+          <h1>Positionsfreigaben</h1>
           <p>
-            Einsatzberechtigungen je Mitarbeiter und Position. Ausschließlich diese Freigaben entscheiden über die
-            positionsbasierte Planung; die alten Dienstprofile werden nur zur Information angezeigt. Nicht gesetzte
-            Berechtigungen gelten als „Nein“.
+            Freigaben je Mitarbeiter und Position. Ausschließlich sie entscheiden, wer eingeplant werden darf. Im
+            Übergangsmodell gilt eine Freigabe für den Schichttyp, dessen Name die Schicht der Position trägt (Früh,
+            Tag bzw. IK3, Spät, Nacht). Nicht gesetzte Freigaben gelten als „Nein“.
           </p>
         </div>
         <div className="employee-page-actions">
@@ -132,9 +132,7 @@ function PermissionMatrixView({ onBack }: Props) {
                           <th className="perm-sticky perm-employee" scope="row">
                             <strong>{employee.name}</strong>
                             <small>
-                              {employee.shiftProfile}
-                              {!employee.active && " · inaktiv"}
-                              {employee.excluded && " · nicht auto-geplant"}
+                              {[!employee.active && "inaktiv", employee.excluded && "nicht auto-geplant"].filter(Boolean).join(" · ")}
                             </small>
                           </th>
                           {groups.flatMap((group) =>

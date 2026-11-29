@@ -30,6 +30,9 @@ function ScheduleLegend({ view }: { view: MonthView }) {
         <span className="sched-legend-swatch sched-swatch-holiday">F</span> Feiertag
       </span>
       <span className="sched-legend-item">
+        <span className="sched-legend-swatch sched-swatch-bank">B/V</span> Bank-/Versicherungsfeiertag
+      </span>
+      <span className="sched-legend-item">
         <span className="sched-legend-swatch sched-cell-sick">Krk</span> Krank
       </span>
       <span className="sched-legend-item">

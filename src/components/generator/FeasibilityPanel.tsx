@@ -28,7 +28,6 @@ function FeasibilityPanel({ report, title = "Machbarkeitsprüfung" }: Props) {
           <small>
             {report.activeEmployees} aktiv · {report.excluded.length} ausgeschlossen ·{" "}
             {report.inactiveEmployees} inaktiv
-            {report.zeroHourEmployees > 0 ? ` · ${report.zeroHourEmployees} mit 0 h` : ""}
           </small>
         </div>
         <div>

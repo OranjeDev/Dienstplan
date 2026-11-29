@@ -25,7 +25,6 @@ export type Assignment = {
 
 export type EmployeeTarget = {
   employeeId: string
-  weeklyHours: number
   weekdays: number
   monthlyTargetH: number
   absenceDays: number
@@ -36,7 +35,6 @@ export type EmployeeTarget = {
   capH: number
   maxTotalH: number
   fixedOverCap: boolean
-  orientationDeltaH: number
 }
 
 export type EmployeeStats = {
@@ -132,7 +130,6 @@ export type FeasibilityReport = {
   activeEmployees: number
   inactiveEmployees: number
   excluded: { employeeId: string; name: string; note: string }[]
-  zeroHourEmployees: number
   plannableEmployees: number
   shifts: ShiftFigures[]
   requiredSlots: number
@@ -235,6 +232,8 @@ export type DraftDetail = {
   wishes: { id: string; employeeId: string; date: string; priority: WishPriority }[]
   /** Einstellungsschnappschuss (nur Modell 2; fehlt bei älteren Entwürfen). */
   settingsSnapshot?: SettingsSnapshot | null
+  /** Bank-/Versicherungsfeiertage rund um den Monat. */
+  bankHolidays?: { date: string; name: string }[]
 }
 
 export type ApplyOutcome =

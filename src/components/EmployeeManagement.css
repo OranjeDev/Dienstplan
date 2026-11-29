@@ -129,9 +129,7 @@
   grid-template-columns:
     minmax(190px, 1.4fr)
     minmax(90px, 0.65fr)
-    minmax(120px, 0.95fr)
     80px
-    65px
     70px
     145px;
   align-items: center;
@@ -390,57 +388,6 @@
 }
 
 /* =========================================================
-   INDIVIDUAL SHIFT PROFILE
-   ========================================================= */
-
-.individual-shifts {
-  margin: 2px 0 14px;
-  padding: 11px;
-  border: 1px solid #e0d9cf;
-  border-radius: 7px;
-  background: #f4f1ea;
-}
-
-.field-title {
-  margin-bottom: 7px;
-  color: #625b52;
-  font-size: 9px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.check-row {
-  min-height: 31px;
-  display: flex !important;
-  flex-direction: row !important;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 0 !important;
-  padding: 4px 0;
-  border-bottom: 1px solid #e5dfd5;
-}
-
-.check-row:last-child {
-  border-bottom: 0;
-}
-
-.check-row span {
-  color: #5d564e;
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.check-row input {
-  width: 16px !important;
-  height: 16px;
-  margin: 0;
-  padding: 0 !important;
-  accent-color: #d89b27;
-}
-
-/* =========================================================
    ACTIVE TOGGLE
    ========================================================= */
 
@@ -514,9 +461,7 @@
     grid-template-columns:
       minmax(180px, 1.3fr)
       85px
-      110px
       72px
-      55px
       65px
       130px;
   }

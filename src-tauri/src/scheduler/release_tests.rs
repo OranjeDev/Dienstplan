@@ -728,6 +728,7 @@ fn legacy_model_1_drafts_still_load_but_cannot_be_released() {
 #[test]
 fn transitional_model_3_drafts_can_be_checked_and_released() {
     let mut c = database("rel-model3");
+    super::grant_all_positions(&c);
     let id = generate_draft(&mut c, 2026, 12, 21, &mut |_| {})
         .unwrap()
         .draft

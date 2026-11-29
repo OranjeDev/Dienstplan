@@ -6,8 +6,10 @@
 
 use super::calendar::MonthContext;
 use super::catalog::PLANNING_MODEL_POSITIONS;
+use super::model::PlannerConfig;
 use super::planning_settings::{PlanningSettings, PositionStaffing};
 use super::release::{approve_draft, month_releases, ReleaseOutcomeKind};
+use super::repository::load_planning_input;
 use super::repository::*;
 use super::settings_repository::*;
 use super::targets::DutyTargetRange;
@@ -173,19 +175,22 @@ fn changing_settings_makes_open_model_2_drafts_stale_and_revalidation_restores_t
 }
 
 #[test]
-fn model_3_fingerprints_ignore_the_settings() {
+fn model_3_fingerprints_follow_only_the_maximum_hours() {
     let c = database("set-model3");
-    let before = fingerprint_for_model(&c, &december(), MODEL_TRANSITIONAL).unwrap();
-    let positional = fingerprint_for_model(&c, &december(), PLANNING_MODEL_POSITIONS).unwrap();
-    save_planning_settings(&c, &custom()).unwrap();
-    assert_eq!(
-        fingerprint_for_model(&c, &december(), MODEL_TRANSITIONAL).unwrap(),
-        before
-    );
-    assert_ne!(
-        fingerprint_for_model(&c, &december(), PLANNING_MODEL_POSITIONS).unwrap(),
-        positional
-    );
+    let model3 = || fingerprint_for_model(&c, &december(), MODEL_TRANSITIONAL).unwrap();
+    let before = model3();
+
+    // Andere Einstellungen betreffen das Übergangsmodell nicht.
+    let mut settings = PlanningSettings::default();
+    settings.min_monthly_hours = 100.0;
+    save_planning_settings(&c, &settings).unwrap();
+    assert_eq!(model3(), before);
+
+    settings.max_monthly_hours = 192.0;
+    save_planning_settings(&c, &settings).unwrap();
+    assert_ne!(model3(), before);
+    let input = load_planning_input(&c, 2026, 12, PlannerConfig::default()).unwrap();
+    assert_eq!(input.config.over_target_tolerance_h, 16.0);
 }
 
 #[test]

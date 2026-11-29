@@ -130,8 +130,6 @@ export type MatrixEmployee = {
   name: string
   active: boolean
   excluded: boolean
-  /** Altes Schichtprofil – nur Anzeige, ohne Einfluss auf Positionsberechtigungen */
-  shiftProfile: string
 }
 
 export type MatrixPosition = {

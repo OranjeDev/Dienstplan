@@ -761,3 +761,43 @@
 .sched-release-impact {
   font-weight: 700;
 }
+
+/* Krankheitszeitraum im Zelldialog */
+.sched-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.sched-range label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.sched-range-conflicts {
+  max-height: 40vh;
+  overflow-y: auto;
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+/* Bank-/Versicherungsfeiertag: eigene Kennzeichnung, nicht die Feiertagsfarbe */
+.sched-day-head.sched-day-bank {
+  border-bottom: 3px dashed #3f6f9f;
+}
+
+.sched-bank-mark {
+  display: block;
+  font-size: 9px;
+  font-weight: 800;
+  color: #3f6f9f;
+}
+
+.sched-swatch-bank {
+  border: 1px dashed #3f6f9f;
+  color: #3f6f9f;
+  font-weight: 700;
+}

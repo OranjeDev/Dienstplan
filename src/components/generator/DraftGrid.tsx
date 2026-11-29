@@ -107,7 +107,7 @@ function DraftGrid({ detail, editable, focus, onCellClick }: Props) {
                   ) : !employee.active ? (
                     <small>inaktiv</small>
                   ) : !employee.plannable ? (
-                    <small>0 Wochenstunden</small>
+                    <small>nicht planbar</small>
                   ) : null}
                 </span>
               </div>

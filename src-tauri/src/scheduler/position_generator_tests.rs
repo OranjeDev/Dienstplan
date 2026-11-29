@@ -2,7 +2,7 @@
 //! Jeder erzeugte Plan wird durch die unabhängige Validierung bestätigt.
 
 use super::catalog::{PlanningCatalog, Position, PositionPermission, ShiftDefinition, Workdays};
-use super::model::{allowed_shifts, IndividualPermissions, PlanEmployee, Wish, WishPriority};
+use super::model::{PlanEmployee, ShiftKind, ShiftSet, Wish, WishPriority};
 use super::position_generator::*;
 use super::position_validate::*;
 use super::validate::PlanStatus;
@@ -73,10 +73,8 @@ fn employee(id: &str) -> PlanEmployee {
         id: id.into(),
         display_name: format!("Test {id}"),
         active: true,
-        weekly_hours: 40.0,
         contract_type: "Vollzeit".into(),
-        shift_profile: "Alle Dienste".into(),
-        allowed: allowed_shifts("Alle Dienste", IndividualPermissions::default()),
+        allowed: ShiftSet::of(&ShiftKind::ALL),
         excluded: false,
         exclusion_note: String::new(),
     }
@@ -96,6 +94,7 @@ fn input_with(catalog: PlanningCatalog, count: usize) -> PositionPlanningInput {
         })
         .collect();
     PositionPlanningInput {
+        bank_holidays: Vec::new(),
         year: 2026,
         month: 12,
         employees,
@@ -229,7 +228,7 @@ fn inactive_positions_shifts_and_employees_are_not_planned() {
     let mut input = input_with(catalog, 16);
     input.employees[0].active = false;
     input.employees[1].excluded = true;
-    input.employees[2].weekly_hours = 0.0;
+    input.employees[2].excluded = true;
     let (plan, report) = run(&input, 4);
     assert_no_errors(&report);
     assert!(plan

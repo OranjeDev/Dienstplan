@@ -215,12 +215,8 @@ fn stale_logic_still_reacts_to_changes() {
 #[test]
 fn transitional_model_is_unchanged() {
     let mut connection = database("model3");
-    let context = MonthContext::new(2026, 12).unwrap();
-    // Modell 3: Fingerprint ohne Positionsanteile, Bericht ohne Verteilung.
-    assert_eq!(
-        fingerprint_for_model(&connection, &context, PLANNING_MODEL_TRANSITIONAL).unwrap(),
-        fingerprint(&connection, &context).unwrap()
-    );
+    // Modell 3: Bericht ohne Verteilung.
+    super::grant_all_positions(&connection);
     let detail = generate_draft(&mut connection, 2026, 12, 4, &mut progress()).unwrap();
     assert_eq!(detail.draft.planning_model, PLANNING_MODEL_TRANSITIONAL);
     assert!(detail.report.distribution.is_none());

@@ -29,7 +29,7 @@ function HoursTable({ stats, onFocusEmployee }: Props) {
     <section className="gen-card">
       <div className="gen-card-head">
         <h2>Arbeitsstunden je Mitarbeiter</h2>
-        <span className="gen-muted">Soll = Wochenstunden / 5 × Werktage · Urlaub/Krank je 8 h</span>
+        <span className="gen-muted">Monatsziel 176 h · Urlaub/Krank je 8 h</span>
       </div>
       <div className="gen-table-scroll">
         <table className="gen-table">
@@ -42,8 +42,7 @@ function HoursTable({ stats, onFocusEmployee }: Props) {
               <th title="Dienste aus dem Entwurf">Entwurf</th>
               <th>Gesamt</th>
               <th>Abweichung</th>
-              <th title="Abweichung des Monatssolls vom Orientierungswert 176 h">Soll vs. 176 h</th>
-              <th title="Obergrenze Soll + 8 h">Max.</th>
+              <th title="Eingestellte Höchststunden">Max.</th>
               <th>F</th>
               <th>T</th>
               <th>S</th>
@@ -73,7 +72,6 @@ function HoursTable({ stats, onFocusEmployee }: Props) {
                   <strong>{formatHours(row.totalHours)}</strong>
                 </td>
                 <td className={`dev-${statusClass(row.targetStatus)}`}>{formatSignedHours(row.deviationHours)}</td>
-                <td className="gen-muted">{formatSignedHours(row.target.orientationDeltaH)}</td>
                 <td className="gen-muted">{formatHours(row.target.maxTotalH)}</td>
                 <td>{row.perShift[0]}</td>
                 <td>{row.perShift[1]}</td>

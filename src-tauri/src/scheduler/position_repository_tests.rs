@@ -158,10 +158,19 @@ fn catalog_permission_and_employee_changes_make_position_drafts_stale() {
     assert!(!rechecked.draft.is_stale);
     assert!(rechecked.report.position.is_some());
 
-    // Mitarbeiteränderung (Wochenstunden).
+    // Gespeicherte Wochenstunden ändern nichts mehr.
     connection
         .execute(
             "UPDATE employees SET weekly_hours = 30 WHERE id = 'e03'",
+            [],
+        )
+        .unwrap();
+    assert!(!get_draft(&connection, "p").unwrap().draft.is_stale);
+
+    // Mitarbeiteränderung (Ausschluss von der automatischen Planung).
+    connection
+        .execute(
+            "UPDATE employees SET exclude_from_auto_planning = 1 WHERE id = 'e03'",
             [],
         )
         .unwrap();
@@ -180,22 +189,30 @@ fn catalog_permission_and_employee_changes_make_position_drafts_stale() {
 }
 
 #[test]
-fn transitional_draft_fingerprint_is_unchanged_by_permissions() {
+fn transitional_draft_follows_effective_shift_permissions() {
     let mut connection = database("model3");
+    super::grant_all_positions(&connection);
     let transitional = generate_draft(&mut connection, 2026, 12, 9, &mut |_| {}).unwrap();
     assert_eq!(
         transitional.draft.planning_model,
         PLANNING_MODEL_TRANSITIONAL
     );
     let context = MonthContext::new(2026, 12).unwrap();
-    assert_eq!(
+    assert_ne!(
         fingerprint_for_model(&connection, &context, PLANNING_MODEL_TRANSITIONAL).unwrap(),
         fingerprint(&connection, &context).unwrap(),
-        "Modell 3: Fingerprint wie bisher"
+        "Modell 3: Fingerprint enthält die Schichttyp-Freigaben"
     );
 
-    // Berechtigungen und Wochenstunden ändern → Modell-3-Entwurf bleibt aktuell.
-    permit(&connection, "e01", "LF");
+    // Wochenstunden und unwirksame Freigabeänderungen (weitere Früh-Position
+    // bleibt erlaubt) → Modell-3-Entwurf bleibt aktuell.
+    connection
+        .execute(
+            "UPDATE employee_position_permissions SET allowed = 0 WHERE employee_id = 'e01' \
+             AND position_id = (SELECT id FROM positions WHERE code = 'LF')",
+            [],
+        )
+        .unwrap();
     connection
         .execute(
             "UPDATE employees SET weekly_hours = 39 WHERE id = 'e02'",
@@ -211,6 +228,21 @@ fn transitional_draft_fingerprint_is_unchanged_by_permissions() {
     let result = apply_draft(&mut connection, &transitional.draft.id, false).unwrap();
     assert_eq!(result.outcome, ApplyOutcome::Applied, "{}", result.message);
     assert_eq!(result.inserted, 271);
+
+    // Wirksame Änderung (keine Früh-Freigabe mehr) → offene Entwürfe veralten.
+    let open = generate_draft(&mut connection, 2027, 3, 9, &mut |_| {}).unwrap();
+    connection
+        .execute(
+            "UPDATE employee_position_permissions SET allowed = 0 WHERE employee_id = 'e01'",
+            [],
+        )
+        .unwrap();
+    assert!(
+        get_draft(&connection, &open.draft.id)
+            .unwrap()
+            .draft
+            .is_stale
+    );
 }
 
 #[test]

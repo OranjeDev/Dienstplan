@@ -48,12 +48,16 @@ const ScheduleCell = memo(function ScheduleCell({ employeeId, employeeName, day,
     : planned
       ? "Urlaub vorgemerkt (noch nicht genehmigt, ohne Wirkung auf die Planung)"
       : "kein Dienst"
-  const holidayText = day.holiday ? ` · Feiertag: ${day.holiday}` : ""
+  const holidayText = day.holiday
+    ? ` · Feiertag: ${day.holiday}`
+    : day.bankHoliday
+      ? ` · Bank-/Versicherungsfeiertag: ${day.bankHoliday}`
+      : ""
   const wishText = wish ? ` · Wunschfrei (${wish.priority})` : ""
   const conflictText = conflict ? " · KONFLIKT mit Wunschfrei" : ""
 
   return (
-    <td className={`sched-td sched-day-${day.kind}${day.holiday ? " sched-day-holiday" : ""}`}>
+    <td className={`sched-td sched-day-${day.kind}${day.holiday ? " sched-day-holiday" : ""}${day.bankHoliday ? " sched-day-bank" : ""}`}>
       <button
         type="button"
         className={[
@@ -108,11 +112,18 @@ function MonthMatrix({ view, employees, onCellClick }: Props) {
               Mitarbeiter
             </th>
             {view.days.map((day) => (
-              <th key={day.date} scope="col" className={`sched-day-head sched-day-${day.kind}${day.holiday ? " sched-day-holiday" : ""}`}
-                title={day.holiday ? `${day.date} · Feiertag: ${day.holiday}` : day.date}
+              <th key={day.date} scope="col" className={`sched-day-head sched-day-${day.kind}${day.holiday ? " sched-day-holiday" : ""}${day.bankHoliday ? " sched-day-bank" : ""}`}
+                title={
+                  day.holiday
+                    ? `${day.date} · Feiertag: ${day.holiday}`
+                    : day.bankHoliday
+                      ? `${day.date} · Bank-/Versicherungsfeiertag: ${day.bankHoliday}`
+                      : day.date
+                }
               >
                 <span className="sched-weekday">{day.weekday}</span>
                 <span className="sched-date">{formatShortDate(day.date)}</span>
+                {day.bankHoliday && <span className="sched-bank-mark">B/V</span>}
               </th>
             ))}
           </tr>

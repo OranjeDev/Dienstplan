@@ -16,8 +16,9 @@ export function shiftById(context: PositionContext, id: string): ShiftOverview |
 }
 
 /** Findet die Schicht am ISO-Datum statt (Arbeitstage-Bitmaske, Bit 0 = Montag)? */
-export function shiftRunsOn(shift: ShiftOverview, isoDate: string) {
-  const jsDay = new Date(`${isoDate}T12:00:00`).getDay()
+export function shiftRunsOn(shift: ShiftOverview, isoDate: string, isBankHoliday = false) {
+  // Bank-/Versicherungsfeiertage gelten wie ein Sonntag (JS-Wochentag 0).
+  const jsDay = isBankHoliday ? 0 : new Date(`${isoDate}T12:00:00`).getDay()
   const bit = 1 << ((jsDay + 6) % 7)
   return shift.active && (shift.workdays & bit) !== 0
 }

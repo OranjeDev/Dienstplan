@@ -14,8 +14,8 @@ use super::feasibility::{check_feasibility, FeasibilityReport};
 use super::generator::{diagnose_assignments, generate, SlotDiagnosis};
 use super::model::Severity;
 use super::model::{
-    allowed_shifts, Assignment, EntryKind, FixedEntry, IndividualPermissions, PlanEmployee,
-    PlannerConfig, PlanningInput, Progress, ShiftKind, Source, Wish, WishPriority,
+    shift_kind_for_name, Assignment, EntryKind, FixedEntry, PlanEmployee, PlannerConfig,
+    PlanningInput, Progress, ShiftKind, ShiftSet, Source, Wish, WishPriority,
 };
 use super::planning_settings::{PlanningSettings, SettingsSnapshot};
 use super::position_generator::{
@@ -156,6 +156,10 @@ pub struct DraftDetail {
     /// anderen Planungsmodellen.
     #[serde(default)]
     pub settings_snapshot: Option<SettingsSnapshot>,
+    /// Bank-/Versicherungsfeiertage rund um den Monat (aktueller Stand), für
+    /// die Vorprüfung im Entwurfseditor.
+    #[serde(default)]
+    pub bank_holidays: Vec<super::bank_holidays::BankHoliday>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -193,13 +197,43 @@ fn parse_date(value: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()
 }
 
-pub fn load_employees(connection: &Connection) -> Result<Vec<PlanEmployee>, String> {
+/// Erlaubte Schichttypen je Mitarbeiter: mindestens eine Positionsfreigabe auf
+/// einer aktiven Position einer aktiven Katalogschicht gleichen Namens.
+fn load_allowed_shifts(connection: &Connection) -> Result<BTreeMap<String, ShiftSet>, String> {
+    let error = |error| format!("Positionsfreigaben konnten nicht geladen werden: {error}");
     let mut statement = connection
         .prepare(
             r#"
-            SELECT id, first_name, last_name, active, shift_profile,
-                   individual_early, individual_day, individual_late, individual_night,
-                   weekly_hours, contract_type, exclude_from_auto_planning, auto_planning_note
+            SELECT p.employee_id, s.name
+            FROM employee_position_permissions p
+            JOIN positions o ON o.id = p.position_id
+            JOIN shift_definitions s ON s.id = o.shift_id
+            WHERE p.allowed = 1 AND o.active = 1 AND s.active = 1
+            "#,
+        )
+        .map_err(error)?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(error)?;
+    let mut allowed: BTreeMap<String, ShiftSet> = BTreeMap::new();
+    for row in rows {
+        let (employee_id, shift_name) = row.map_err(error)?;
+        if let Some(kind) = shift_kind_for_name(&shift_name) {
+            allowed.entry(employee_id).or_default().insert(kind);
+        }
+    }
+    Ok(allowed)
+}
+
+pub fn load_employees(connection: &Connection) -> Result<Vec<PlanEmployee>, String> {
+    let allowed = load_allowed_shifts(connection)?;
+    let mut statement = connection
+        .prepare(
+            r#"
+            SELECT id, first_name, last_name, active,
+                   contract_type, exclude_from_auto_planning, auto_planning_note
             FROM employees
             ORDER BY id
             "#,
@@ -208,25 +242,17 @@ pub fn load_employees(connection: &Connection) -> Result<Vec<PlanEmployee>, Stri
 
     let rows = statement
         .query_map([], |row| {
-            let profile: String = row.get(4)?;
-            let individual = IndividualPermissions {
-                early: row.get(5)?,
-                day: row.get(6)?,
-                late: row.get(7)?,
-                night: row.get(8)?,
-            };
+            let id: String = row.get(0)?;
             let first: String = row.get(1)?;
             let last: String = row.get(2)?;
             Ok(PlanEmployee {
-                id: row.get(0)?,
+                allowed: allowed.get(&id).copied().unwrap_or_default(),
+                id,
                 display_name: format!("{first} {last}").trim().to_string(),
                 active: row.get(3)?,
-                allowed: allowed_shifts(&profile, individual),
-                shift_profile: profile,
-                weekly_hours: row.get(9)?,
-                contract_type: row.get(10)?,
-                excluded: row.get(11)?,
-                exclusion_note: row.get(12)?,
+                contract_type: row.get(4)?,
+                excluded: row.get(5)?,
+                exclusion_note: row.get(6)?,
             })
         })
         .map_err(|error| format!("Mitarbeiter konnten nicht geladen werden: {error}"))?;
@@ -364,9 +390,17 @@ pub fn load_planning_input(
     connection: &Connection,
     year: i32,
     month: u32,
-    config: PlannerConfig,
+    mut config: PlannerConfig,
 ) -> Result<PlanningInput, String> {
     let context = MonthContext::new(year, month)?;
+    // Immer der aktuelle Stand, auch bei gespeicherten Entwurfskonfigurationen.
+    // Obergrenze = eingestellte Höchststunden (Toleranz über dem Monatsziel).
+    config.over_target_tolerance_h = load_planning_settings(connection)?.over_target_tolerance_h();
+    config.bank_holidays =
+        super::bank_holidays::between(connection, context.window_start, context.window_end)?
+            .into_iter()
+            .map(|day| day.date)
+            .collect();
     let mut fixed = load_fixed_entries(connection, &context)?;
     add_approved_vacation_transitional(connection, &context, &mut fixed)?;
     Ok(PlanningInput {
@@ -439,6 +473,16 @@ pub fn fingerprint(connection: &Connection, context: &MonthContext) -> Result<St
         hasher.update(b"V");
         for day in vacation {
             hasher.update(format!("{}|{}|{}", day.employee_id, day.date, day.counted).as_bytes());
+            hasher.update([0x1e]);
+        }
+    }
+    // Bank-/Versicherungsfeiertage ändern den Bedarf; ohne sie unverändert.
+    let bank_holidays =
+        super::bank_holidays::between(connection, context.window_start, context.window_end)?;
+    if !bank_holidays.is_empty() {
+        hasher.update(b"K");
+        for day in bank_holidays {
+            hasher.update(day.date.to_string().as_bytes());
             hasher.update([0x1e]);
         }
     }
@@ -689,6 +733,11 @@ pub fn get_draft(connection: &Connection, draft_id: &str) -> Result<DraftDetail,
         report,
         settings_snapshot: row.settings_snapshot,
         draft: row.summary,
+        bank_holidays: super::bank_holidays::between(
+            connection,
+            context.window_start,
+            context.window_end,
+        )?,
     })
 }
 
@@ -841,7 +890,7 @@ pub fn generate_draft(
         message: "Daten aus SQLite laden".into(),
     });
     let input = load_planning_input(connection, year, month, config.clone())?;
-    let base_fingerprint = fingerprint(connection, &context)?;
+    let base_fingerprint = fingerprint_for_model(connection, &context, GENERATED_PLANNING_MODEL)?;
 
     progress(Progress {
         phase: "machbarkeit".into(),
@@ -1477,6 +1526,11 @@ pub fn load_position_planning_input(
         .between(context.window_start, context.window_end);
     Ok(PositionPlanningInput {
         holidays,
+        bank_holidays: super::bank_holidays::between(
+            connection,
+            context.window_start,
+            context.window_end,
+        )?,
         year,
         month,
         employees: load_employees(connection)?,
@@ -1744,6 +1798,24 @@ pub fn fingerprint_for_model(
     model: i64,
 ) -> Result<String, String> {
     let base = fingerprint(connection, context)?;
+    if model == PLANNING_MODEL_TRANSITIONAL {
+        // Wirksame Schichttyp-Freigaben: Änderungen lassen Entwürfe veralten.
+        let mut hasher = Sha256::new();
+        hasher.update(base.as_bytes());
+        let max_hours = load_planning_settings(connection)?.max_monthly_hours;
+        hasher.update(format!("176h|{max_hours}").as_bytes());
+        hasher.update([0x1e]);
+        for (employee_id, set) in load_allowed_shifts(connection)? {
+            let kinds: Vec<&str> = set.kinds().iter().map(|kind| kind.label()).collect();
+            hasher.update(format!("{employee_id}|{}", kinds.join(",")).as_bytes());
+            hasher.update([0x1e]);
+        }
+        return Ok(hasher
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect());
+    }
     if model != PLANNING_MODEL_POSITIONS {
         return Ok(base);
     }
@@ -1766,7 +1838,7 @@ pub fn fingerprint_for_model(
             r#"
             SELECT 'B', employee_id || '|' || position_id || '|' || allowed FROM employee_position_permissions
             UNION ALL
-            SELECT 'M', id || '|' || active || '|' || weekly_hours || '|' || exclude_from_auto_planning FROM employees
+            SELECT 'M', id || '|' || active || '|' || exclude_from_auto_planning FROM employees
             ORDER BY 1, 2
             "#,
         )

@@ -440,7 +440,6 @@ function EmployeeRow({ employee, year, busy, selected, onSelect, onNew, run }: R
       </th>
       <td>
         {employee.contractType}
-        <small> · {formatDays(employee.weeklyHours)} h</small>
       </td>
       <td>
         <div className="vac-weekdays" role="group" aria-label={`Arbeitstage ${employee.name}`}>

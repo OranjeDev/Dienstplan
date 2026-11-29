@@ -4,6 +4,7 @@ import "./PlanningSettingsView.css"
 import * as api from "../api/settings"
 import type { PlanningSettings, PlanningSettingsOverview } from "../types/settings"
 import ConfirmDialog from "./generator/ConfirmDialog"
+import HolidaySettingsSection from "./HolidaySettingsSection"
 import {
   DAY_KEYS,
   DAY_LABEL,
@@ -130,7 +131,7 @@ function PlanningSettingsView({ onBack, onOpenMatrix }: Props) {
           <span className="eyebrow">PLANUNGSGRUNDLAGEN</span>
           <h1>Einstellungen</h1>
           <p>
-            Planungsregeln für die positionsbasierte Planung (Modell 2). Das Übergangsmodell (Modell 3) bleibt unverändert.
+            Planungsregeln für die positionsbasierte Planung (Modell 2); Höchststunden und Feiertage gelten auch für das Übergangsmodell.
             Ohne gespeicherte Änderungen gelten die bisherigen Standardwerte.
           </p>
         </div>
@@ -158,12 +159,13 @@ function PlanningSettingsView({ onBack, onOpenMatrix }: Props) {
         <>
           <div className="gen-callout info">
             <span>
-              <strong>Auswirkungen:</strong> Eine Änderung lässt offene Modell-2-Entwürfe veralten; sie müssen danach erneut
+              <strong>Auswirkungen:</strong> Eine Änderung lässt offene Modell-2-Entwürfe veralten (Höchststunden auch Übergangsentwürfe); sie müssen danach erneut
               geprüft oder neu generiert werden. Freigegebene Dienstpläne und bereits eingetragene Dienste bleiben unverändert.
               {overview.isDefault ? " Derzeit gelten die Standardwerte." : " Derzeit gelten angepasste Einstellungen."}
             </span>
           </div>
 
+          <div className="set-tiles">
           <section className="cat-shift-card set-card">
             <header className="set-card-head">
               <h2>Dienst-Zielbereich je Person</h2>
@@ -208,41 +210,40 @@ function PlanningSettingsView({ onBack, onOpenMatrix }: Props) {
             </div>
           </section>
 
+          <HolidaySettingsSection
+            onStateChange={(configured) =>
+              setOverview((previous) => (previous ? { ...previous, holidaysConfigured: configured } : previous))
+            }
+          />
+
           <section className="cat-shift-card set-card">
             <header className="set-card-head">
-              <h2>Stundenobergrenze je Monat</h2>
+              <h2>Monatsstunden</h2>
               <p className="gen-muted">
-                Harte Grenze: Der Generator vergibt keinen Dienst, durch den ein aktiver Mitarbeiter (gearbeitete Stunden plus
-                Gutschrift für Urlaub/Krankheit) über diese Grenze käme. Standard {formatHours(defaults.maxMonthlyHours)}.
+                Gearbeitete Stunden plus Gutschrift für Urlaub/Krankheit je aktivem Mitarbeiter und Monat.
               </p>
             </header>
             <div className="cat-form set-grid">
               <label className="set-hours">
                 Höchstens (Stunden)
                 <input inputMode="decimal" value={form.maxHours} onChange={(event) => update({ maxHours: event.target.value })} />
+                <small className="gen-muted">
+                  Harte Grenze: Der Generator vergibt keinen Dienst darüber. Standard {formatHours(defaults.maxMonthlyHours)}.
+                </small>
               </label>
-            </div>
-          </section>
-
-          <section className="cat-shift-card set-card">
-            <header className="set-card-head">
-              <h2>Mindeststunden je Monat</h2>
-              <p className="gen-muted">
-                Weiche Untergrenze für jeden aktiven Mitarbeiter (gearbeitete Stunden plus Gutschrift). Der Generator versucht
-                sie zu erreichen, plant aber keine Dienste über den Bedarf hinaus. Reicht der Bedarf nicht für alle, werden die
-                Fehlstunden fair verteilt und im Prüfbericht als Hinweis gezeigt; nichts blockiert Plan oder Freigabe. 0 schaltet
-                die Vorgabe ab. Standard {formatHours(defaults.minMonthlyHours)}.
-              </p>
-            </header>
-            <div className="cat-form set-grid">
               <label className="set-hours">
                 Mindestens (Stunden)
                 <input inputMode="decimal" value={form.minHours} onChange={(event) => update({ minHours: event.target.value })} />
+                <small className="gen-muted">
+                  Weiche Untergrenze: Nie mehr Dienste als Bedarf; Fehlstunden werden fair verteilt und blockieren nichts. 0
+                  schaltet sie ab. Standard {formatHours(defaults.minMonthlyHours)}.
+                </small>
               </label>
             </div>
           </section>
+          </div>
 
-          <section className="cat-shift-card set-card">
+          <section className="cat-shift-card set-card set-wide">
             <header className="set-card-head">
               <h2>Besetzung je Position</h2>
               <p className="gen-muted">
@@ -252,7 +253,7 @@ function PlanningSettingsView({ onBack, onOpenMatrix }: Props) {
               </p>
               {!overview.holidaysConfigured && (
                 <p className="set-note">
-                  Kein Bundesland festgelegt: Feiertagswerte wirken erst, wenn in der Urlaubsplanung ein Bundesland gewählt ist.
+                  Kein Bundesland festgelegt: Feiertagswerte wirken erst, wenn oben ein Bundesland gewählt ist.
                 </p>
               )}
             </header>
@@ -326,7 +327,7 @@ function PlanningSettingsView({ onBack, onOpenMatrix }: Props) {
                               <p className="set-hint" role="note">
                                 {hint}{" "}
                                 <button type="button" className="set-link" onClick={onOpenMatrix}>
-                                  Berechtigungsmatrix öffnen
+                                  „Positionsfreigaben“ öffnen
                                 </button>
                               </p>
                             )}

@@ -8,8 +8,7 @@ use super::catalog::{
     PLANNING_MODEL_POSITIONS,
 };
 use super::model::{
-    allowed_shifts, ConflictCode, IndividualPermissions, PlanEmployee, PlannerConfig, Severity,
-    Wish, WishPriority,
+    ConflictCode, PlanEmployee, PlannerConfig, Severity, ShiftKind, ShiftSet, Wish, WishPriority,
 };
 use super::position_generator::*;
 use super::position_validate::*;
@@ -88,15 +87,13 @@ fn single_catalog() -> PlanningCatalog {
     }
 }
 
-fn employee(id: &str, weekly_hours: f64) -> PlanEmployee {
+fn employee(id: &str) -> PlanEmployee {
     PlanEmployee {
         id: id.into(),
         display_name: format!("Test {id}"),
         active: true,
-        weekly_hours,
         contract_type: "Vollzeit".into(),
-        shift_profile: "Alle Dienste".into(),
-        allowed: allowed_shifts("Alle Dienste", IndividualPermissions::default()),
+        allowed: ShiftSet::of(&ShiftKind::ALL),
         excluded: false,
         exclusion_note: String::new(),
     }
@@ -108,9 +105,7 @@ fn input_for(
     catalog: PlanningCatalog,
     count: usize,
 ) -> PositionPlanningInput {
-    let employees: Vec<PlanEmployee> = (1..=count)
-        .map(|n| employee(&format!("e{n:02}"), 40.0))
-        .collect();
+    let employees: Vec<PlanEmployee> = (1..=count).map(|n| employee(&format!("e{n:02}"))).collect();
     let permissions = employees
         .iter()
         .flat_map(|e| {
@@ -122,6 +117,7 @@ fn input_for(
         })
         .collect();
     PositionPlanningInput {
+        bank_holidays: Vec::new(),
         year,
         month,
         employees,
@@ -190,17 +186,9 @@ fn errors(report: &PositionPlanReport) -> Vec<String> {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn active_employee_gets_176_hours_independent_of_weekly_hours() {
-    let mut part_time = employee("x", 20.0);
-    assert_eq!(position_monthly_target(&part_time), 176.0);
-    part_time.weekly_hours = 0.0;
-    assert_eq!(position_monthly_target(&part_time), 176.0);
-    part_time.weekly_hours = 48.0;
-    assert_eq!(position_monthly_target(&part_time), 176.0);
-
-    let mut input = input_for(2026, 12, single_catalog(), 2);
-    input.employees[0].weekly_hours = 20.0;
-    let report = validate_positions(&input, &[]).unwrap();
+fn every_active_employee_gets_176_hours() {
+    assert_eq!(position_monthly_target(&employee("x")), 176.0);
+    let report = validate_positions(&input_for(2026, 12, single_catalog(), 2), &[]).unwrap();
     assert_eq!(stats(&report, "e01").target.monthly_target_h, 176.0);
     assert_eq!(stats(&report, "e02").target.monthly_target_h, 176.0);
 }
@@ -217,7 +205,7 @@ fn target_is_176_for_every_month_length() {
 
 #[test]
 fn inactive_employees_get_no_planning_target() {
-    let mut inactive = employee("x", 40.0);
+    let mut inactive = employee("x");
     inactive.active = false;
     assert_eq!(position_monthly_target(&inactive), 0.0);
 
@@ -576,7 +564,7 @@ mod database {
             .prepare(
                 "SELECT 'B', employee_id || '|' || position_id || '|' || allowed FROM employee_position_permissions \
                  UNION ALL \
-                 SELECT 'M', id || '|' || active || '|' || weekly_hours || '|' || exclude_from_auto_planning FROM employees \
+                 SELECT 'M', id || '|' || active || '|' || exclude_from_auto_planning FROM employees \
                  ORDER BY 1, 2",
             )
             .unwrap();
@@ -612,7 +600,7 @@ mod database {
             .prepare(
                 "SELECT 'B', employee_id || '|' || position_id || '|' || allowed FROM employee_position_permissions \
                  UNION ALL \
-                 SELECT 'M', id || '|' || active || '|' || weekly_hours || '|' || exclude_from_auto_planning FROM employees \
+                 SELECT 'M', id || '|' || active || '|' || exclude_from_auto_planning FROM employees \
                  ORDER BY 1, 2",
             )
             .unwrap();
@@ -685,22 +673,22 @@ mod database {
     }
 
     #[test]
-    fn transitional_model_keeps_weekly_hours_target_and_fingerprint() {
+    fn transitional_model_uses_the_monthly_target() {
         let connection = database("model3");
         let context = MonthContext::new(2026, 12).unwrap();
-        // Modell 3 (und 1): Fingerprint unverändert ohne Sollregel.
+        // Modell 1: Fingerprint unverändert ohne Sollregel.
         assert_eq!(
-            fingerprint_for_model(&connection, &context, PLANNING_MODEL_TRANSITIONAL).unwrap(),
+            fingerprint_for_model(&connection, &context, PLANNING_MODEL_LEGACY).unwrap(),
             fingerprint(&connection, &context).unwrap()
         );
-        // Modell 3: Soll weiterhin Wochenstunden / 5 × Werktage (20 h → 92 h).
+        // Modell 3: ebenfalls 176 h – gespeicherte Wochenstunden zählen nicht.
         let employee = load_employees(&connection)
             .unwrap()
             .into_iter()
             .find(|e| e.id == "e1")
             .unwrap();
         let target = compute_target(&employee, &context, &[], &PlannerConfig::default());
-        assert_eq!(target.monthly_target_h, 92.0);
+        assert_eq!(target.monthly_target_h, 176.0);
     }
 
     #[test]
@@ -779,18 +767,16 @@ mod database {
     }
 
     #[test]
-    fn models_1_and_3_fingerprints_do_not_depend_on_the_duty_target_rule() {
+    fn model_1_fingerprint_does_not_depend_on_the_duty_target_rule() {
         let connection = database("rule-model3");
         for (year, month) in [(2026, 12), (2027, 2), (2028, 2), (2027, 4)] {
             let context = MonthContext::new(year, month).unwrap();
             let plain = fingerprint(&connection, &context).unwrap();
-            for model in [PLANNING_MODEL_LEGACY, PLANNING_MODEL_TRANSITIONAL] {
-                assert_eq!(
-                    fingerprint_for_model(&connection, &context, model).unwrap(),
-                    plain,
-                    "Modell {model}, {year}-{month}"
-                );
-            }
+            assert_eq!(
+                fingerprint_for_model(&connection, &context, PLANNING_MODEL_LEGACY).unwrap(),
+                plain,
+                "{year}-{month}"
+            );
             assert_ne!(
                 fingerprint_for_model(&connection, &context, PLANNING_MODEL_POSITIONS).unwrap(),
                 plain,

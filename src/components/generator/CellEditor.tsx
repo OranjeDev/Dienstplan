@@ -48,10 +48,10 @@ function CellEditor({ employee, date, current, conflicts, busy, error, onSelect,
                 style={{ background: SHIFT_COLORS[shift] }}
                 disabled={busy || current?.shift === shift}
                 onClick={() => onSelect(shift)}
-                title={allowed ? SHIFT_TIMES[shift] : "Nicht im Dienstprofil – der Entwurf wird dadurch ungültig"}
+                title={allowed ? SHIFT_TIMES[shift] : "Keine Positionsfreigabe – der Entwurf wird dadurch ungültig"}
               >
                 <strong>{shift}</strong>
-                <small>{allowed ? SHIFT_TIMES[shift] : "nicht im Profil"}</small>
+                <small>{allowed ? SHIFT_TIMES[shift] : "keine Freigabe"}</small>
               </button>
             )
           })}

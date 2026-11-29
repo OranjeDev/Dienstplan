@@ -4,6 +4,7 @@ import type { FreeRequest } from "../FreeRequests"
 import type { ViewCell } from "../../types/schedule"
 import { isPermitted, shiftRunsOn, shiftTimeLabel } from "../generator/positionHelpers"
 import { CELL_KIND_LABEL, cellTimeLabel, formatLongDate, readableTextColor } from "./scheduleHelpers"
+import SicknessRange from "./SicknessRange"
 
 type Props = {
   employeeName: string
@@ -11,6 +12,7 @@ type Props = {
   /** Inaktive Mitarbeiter können keine Position übernehmen. */
   employeeActive: boolean
   date: string
+  bankHoliday?: string | null
   cell: ViewCell | undefined
   wish: FreeRequest | undefined
   catalog: CatalogOverview | null
@@ -21,6 +23,8 @@ type Props = {
   onSelectAbsence: (type: (typeof ABSENCE_TYPES)[number]) => void
   onRemove: () => void
   onClose: () => void
+  onBusyChange: (busy: boolean) => void
+  onSicknessSaved: () => Promise<void>
 }
 
 const ABSENCE_KIND: Record<(typeof ABSENCE_TYPES)[number], ViewCell["kind"]> = {
@@ -50,6 +54,7 @@ function ShiftCellDialog({
   employeeId,
   employeeActive,
   date,
+  bankHoliday,
   cell,
   wish,
   catalog,
@@ -60,6 +65,8 @@ function ShiftCellDialog({
   onSelectAbsence,
   onRemove,
   onClose,
+  onBusyChange,
+  onSicknessSaved,
 }: Props) {
   const conflict = Boolean(wish && wish.priority !== "Normal" && cell && cell.kind !== "free")
   const current = cell
@@ -91,7 +98,10 @@ function ShiftCellDialog({
 
         <dl className="sched-facts">
           <dt>Tag</dt>
-          <dd>{formatLongDate(date)}</dd>
+          <dd>
+            {formatLongDate(date)}
+            {bankHoliday && ` · Bank-/Versicherungsfeiertag: ${bankHoliday} (Besetzung wie Sonntag)`}
+          </dd>
           <dt>Aktuell</dt>
           <dd>{current}</dd>
         </dl>
@@ -114,7 +124,7 @@ function ShiftCellDialog({
           <p className="sched-muted">Katalog und Berechtigungen werden geladen …</p>
         ) : (
           positionGroups(catalog).map(({ shift, positions }) => {
-            const runs = shiftRunsOn(shift, date)
+            const runs = shiftRunsOn(shift, date, Boolean(bankHoliday))
             return (
               <div key={shift.id} className="sched-pos-group">
                 <div className="sched-pos-group-head">
@@ -188,6 +198,15 @@ function ShiftCellDialog({
             )
           })}
         </div>
+
+        <SicknessRange
+          employeeId={employeeId}
+          employeeName={employeeName}
+          date={date}
+          busy={busy}
+          onBusyChange={onBusyChange}
+          onSaved={onSicknessSaved}
+        />
 
         {error && <div className="sched-error">{error}</div>}
 

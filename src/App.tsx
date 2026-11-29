@@ -547,7 +547,7 @@ function Planner() {
             }}
           >
             <span className="nav-icon">▦</span>
-            Berechtigungsmatrix
+            Positionsfreigaben
           </button>
 
           <button
@@ -713,6 +713,7 @@ function Planner() {
             selectedShift.employeeId
           }
           date={selectedShift.date}
+          bankHoliday={monthView?.days.find((day) => day.date === selectedShift.date)?.bankHoliday}
           cell={monthIndex?.cells.get(cellKey(selectedShift.employeeId, selectedShift.date))}
           wish={getFreeRequest(selectedShift.employeeId, selectedShift.date)}
           catalog={catalog}
@@ -723,6 +724,11 @@ function Planner() {
           onSelectAbsence={(type) => void saveShift(type, null)}
           onRemove={() => void deleteShift()}
           onClose={closeShiftEditor}
+          onBusyChange={setCellBusy}
+          onSicknessSaved={async () => {
+            await loadShifts()
+            setSelectedShift(null)
+          }}
         />
       )}
     </div>

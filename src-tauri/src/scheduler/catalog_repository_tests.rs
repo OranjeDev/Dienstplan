@@ -76,6 +76,7 @@ fn new_shift(name: &str) -> ShiftDefinition {
 
 /// Offener Entwurf im Übergangsmodell (planning_model = 3).
 fn open_draft(connection: &mut Connection) -> DraftDetail {
+    super::grant_all_positions(connection);
     generate_draft(connection, 2026, 12, 3, &mut |_| {}).unwrap()
 }
 
@@ -278,6 +279,10 @@ fn positions_with_dependent_data_cannot_be_deleted() {
 
     // Entwurfsdienst verweist auf LS.
     let draft = open_draft(&mut connection);
+    // Nur für die Generierung nötig; die Abhängigkeitszählung bleibt unberührt.
+    connection
+        .execute("DELETE FROM employee_position_permissions", [])
+        .unwrap();
     connection
         .execute(
             "UPDATE schedule_draft_assignments SET position_id = ?1 WHERE id = \
@@ -489,6 +494,7 @@ fn permissions_are_individual_persistent_and_respect_inactive_positions() {
 fn legacy_model_drafts_are_locked_but_viewable() {
     let mut connection = database("legacy");
     // Entwurf aus der Zeit vor Schema v2 nachbilden (planning_model = 1).
+    super::grant_all_positions(&connection);
     let generated = generate_draft(&mut connection, 2026, 12, 5, &mut |_| {}).unwrap();
     connection
         .execute(

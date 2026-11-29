@@ -1,18 +1,7 @@
 import { useEffect, useState } from "react";
 import "./EmployeeManagement.css";
 import "./PermissionMatrixView.css";
-import EmployeePermissions from "./permissions/EmployeePermissions";
 import { usePermissionMatrix } from "./permissions/usePermissionMatrix";
-
-export type ShiftProfile =
-  | "Alle Dienste"
-  | "Nur Früh"
-  | "Nur Spät"
-  | "Nur Nacht"
-  | "Früh + Spät"
-  | "Früh + Nacht"
-  | "Spät + Nacht"
-  | "Individuell";
 
 export type ContractType =
   | "Vollzeit"
@@ -27,15 +16,6 @@ export type Employee = {
   lastName: string;
   personnelNumber: string;
   active: boolean;
-  shiftProfile: ShiftProfile;
-  individualShifts: {
-    early: boolean;
-    /** Tagdienst 08:00–16:00, nur für das Profil „Individuell“ relevant. */
-    day: boolean;
-    late: boolean;
-    night: boolean;
-  };
-  weeklyHours: number;
   contractType: ContractType;
   note: string;
   /** Wird vom automatischen Dienstplan-Generator nie eingeplant. */
@@ -50,20 +30,9 @@ type Props = {
   onUpdate: (employee: Employee) => void;
   onDelete: (id: string) => void;
   onBack: () => void;
-  /** Öffnet die zentrale Berechtigungsmatrix. */
+  /** Öffnet die Seite „Positionen“ (Berechtigungsmatrix). */
   onOpenMatrix?: () => void;
 };
-
-const profiles: ShiftProfile[] = [
-  "Alle Dienste",
-  "Nur Früh",
-  "Nur Spät",
-  "Nur Nacht",
-  "Früh + Spät",
-  "Früh + Nacht",
-  "Spät + Nacht",
-  "Individuell",
-];
 
 const contractTypes: ContractType[] = [
   "Vollzeit",
@@ -78,14 +47,6 @@ const emptyForm = {
   lastName: "",
   personnelNumber: "",
   active: true,
-  shiftProfile: "Alle Dienste" as ShiftProfile,
-  individualShifts: {
-    early: true,
-    day: false,
-    late: true,
-    night: true,
-  },
-  weeklyHours: 40,
   contractType: "Vollzeit" as ContractType,
   note: "",
   excludeFromAutoPlanning: false,
@@ -121,10 +82,7 @@ function EmployeeManagement({
 
   function openNew() {
     setEditing(null);
-    setForm({
-      ...emptyForm,
-      individualShifts: { ...emptyForm.individualShifts },
-    });
+    setForm({ ...emptyForm });
   }
 
   function openEdit(employee: Employee) {
@@ -134,12 +92,6 @@ function EmployeeManagement({
       lastName: employee.lastName,
       personnelNumber: employee.personnelNumber,
       active: employee.active,
-      shiftProfile: employee.shiftProfile,
-      individualShifts: {
-        ...employee.individualShifts,
-        day: employee.individualShifts.day ?? false,
-      },
-      weeklyHours: employee.weeklyHours,
       contractType: employee.contractType,
       note: employee.note,
       excludeFromAutoPlanning: employee.excludeFromAutoPlanning ?? false,
@@ -161,10 +113,6 @@ function EmployeeManagement({
       autoPlanningNote: form.excludeFromAutoPlanning
         ? form.autoPlanningNote.trim()
         : "",
-      weeklyHours: Number.isFinite(form.weeklyHours)
-        ? Math.max(0, form.weeklyHours)
-        : 0,
-      individualShifts: { ...form.individualShifts },
     };
 
     if (editing) {
@@ -180,10 +128,7 @@ function EmployeeManagement({
     }
 
     setEditing(null);
-    setForm({
-      ...emptyForm,
-      individualShifts: { ...emptyForm.individualShifts },
-    });
+    setForm({ ...emptyForm });
   }
 
   return (
@@ -193,7 +138,7 @@ function EmployeeManagement({
           <span className="eyebrow">PERSONALVERWALTUNG</span>
           <h1>Mitarbeiter</h1>
           <p>
-            Stammdaten, Dienstprofile und Beschäftigungsdaten verwalten.
+            Stammdaten und Beschäftigungsdaten verwalten.
           </p>
         </div>
 
@@ -203,7 +148,7 @@ function EmployeeManagement({
           </button>
           {onOpenMatrix && (
             <button className="secondary-button" onClick={onOpenMatrix}>
-              Berechtigungsmatrix
+              Positionsfreigaben
             </button>
           )}
           <button className="primary-button" onClick={openNew}>
@@ -250,9 +195,7 @@ function EmployeeManagement({
               <div className="employee-table-head">
                 <span>Name</span>
                 <span>Personal-Nr.</span>
-                <span>Dienstprofil</span>
                 <span title="Anzahl der Einsatzberechtigungen auf aktiven Positionen">Positionen</span>
-                <span>Stunden</span>
                 <span>Status</span>
                 <span />
               </div>
@@ -273,7 +216,6 @@ function EmployeeManagement({
                   </div>
 
                   <span>{employee.personnelNumber || "—"}</span>
-                  <span>{employee.shiftProfile}</span>
                   <span>
                     {(() => {
                       const summary = permissionSummary(employee.id);
@@ -292,7 +234,6 @@ function EmployeeManagement({
                       );
                     })()}
                   </span>
-                  <span>{employee.weeklyHours} h</span>
                   <span>
                     <span
                       className={`active-badge ${
@@ -386,156 +327,24 @@ function EmployeeManagement({
             />
           </label>
 
-          <div className="form-grid">
-            <label>
-              Wochenstunden
-              <input
-                type="number"
-                min="0"
-                max="60"
-                step="0.5"
-                value={form.weeklyHours}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    weeklyHours: Number(event.target.value),
-                  }))
-                }
-              />
-            </label>
-
-            <label>
-              Vertragsart
-              <select
-                value={form.contractType}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    contractType: event.target.value as ContractType,
-                  }))
-                }
-              >
-                {contractTypes.map((type) => (
-                  <option key={type} value={type}>
-                    {type}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
           <label>
-            Dienstprofil
+            Vertragsart
             <select
-              value={form.shiftProfile}
+              value={form.contractType}
               onChange={(event) =>
                 setForm((current) => ({
                   ...current,
-                  shiftProfile: event.target.value as ShiftProfile,
+                  contractType: event.target.value as ContractType,
                 }))
               }
             >
-              {profiles.map((profile) => (
-                <option key={profile} value={profile}>
-                  {profile}
+              {contractTypes.map((type) => (
+                <option key={type} value={type}>
+                  {type}
                 </option>
               ))}
             </select>
           </label>
-
-          {form.shiftProfile === "Individuell" && (
-            <div className="individual-shifts">
-              <div className="field-title">Erlaubte Dienste</div>
-
-              <label className="check-row">
-                <span>Frühdienst</span>
-                <input
-                  type="checkbox"
-                  checked={form.individualShifts.early}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      individualShifts: {
-                        ...current.individualShifts,
-                        early: event.target.checked,
-                      },
-                    }))
-                  }
-                />
-              </label>
-
-              <label className="check-row">
-                <span>Tagdienst (08:00–16:00)</span>
-                <input
-                  type="checkbox"
-                  checked={form.individualShifts.day}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      individualShifts: {
-                        ...current.individualShifts,
-                        day: event.target.checked,
-                      },
-                    }))
-                  }
-                />
-              </label>
-
-              <label className="check-row">
-                <span>Spätdienst</span>
-                <input
-                  type="checkbox"
-                  checked={form.individualShifts.late}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      individualShifts: {
-                        ...current.individualShifts,
-                        late: event.target.checked,
-                      },
-                    }))
-                  }
-                />
-              </label>
-
-              <label className="check-row">
-                <span>Nachtdienst</span>
-                <input
-                  type="checkbox"
-                  checked={form.individualShifts.night}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      individualShifts: {
-                        ...current.individualShifts,
-                        night: event.target.checked,
-                      },
-                    }))
-                  }
-                />
-              </label>
-            </div>
-          )}
-
-          {editing ? (
-            <EmployeePermissions
-              employeeId={editing.id}
-              matrix={permissions.matrix}
-              loadError={permissions.loadError}
-              saveState={permissions.saveState}
-              isPending={permissions.isPending}
-              onToggle={(employeeId, positionId, allowed) =>
-                void permissions.toggle(employeeId, positionId, allowed)
-              }
-            />
-          ) : (
-            <div className="perm-section">
-              <div className="field-title">Einsatzberechtigungen</div>
-              <small className="perm-hint">
-                Nach dem Anlegen festlegbar. Neue Mitarbeiter haben zunächst keine Berechtigung (alle Positionen „Nein“).
-              </small>
-            </div>
-          )}
 
           <label>
             Bemerkung

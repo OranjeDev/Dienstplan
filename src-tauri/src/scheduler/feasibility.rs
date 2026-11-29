@@ -1,8 +1,6 @@
 //! Machbarkeitsprüfung vor der Generierung (nur lesend, keine Planung).
 
-use super::model::{
-    Conflict, ConflictCode, EntryKind, PlanningInput, Severity, ShiftKind, KNOWN_PROFILES,
-};
+use super::model::{Conflict, ConflictCode, EntryKind, PlanningInput, Severity, ShiftKind};
 use super::rules::{Cell, PlanState};
 use super::targets::round2;
 use chrono::NaiveDate;
@@ -46,7 +44,6 @@ pub struct FeasibilityReport {
     pub active_employees: u32,
     pub inactive_employees: u32,
     pub excluded: Vec<ExcludedEmployee>,
-    pub zero_hour_employees: u32,
     pub plannable_employees: u32,
     pub shifts: Vec<ShiftFigures>,
     pub required_slots: u32,
@@ -87,11 +84,6 @@ pub fn check_feasibility(input: &PlanningInput) -> Result<FeasibilityReport, Str
             note: e.exclusion_note.clone(),
         })
         .collect();
-    let zero_hours = state
-        .employees
-        .iter()
-        .filter(|e| e.active && !e.excluded && e.weekly_hours <= 0.0)
-        .count() as u32;
     let plannable: Vec<usize> = (0..state.employees.len())
         .filter(|&e| state.employees[e].is_plannable())
         .collect();
@@ -116,15 +108,14 @@ pub fn check_feasibility(input: &PlanningInput) -> Result<FeasibilityReport, Str
     }
     for &e in &plannable {
         let employee = &state.employees[e];
-        if !KNOWN_PROFILES.contains(&employee.shift_profile.as_str()) || employee.allowed.is_empty()
-        {
+        if employee.allowed.is_empty() {
             conflicts.push(
                 Conflict::new(
-                    ConflictCode::UnknownProfile,
+                    ConflictCode::NoShiftPermission,
                     Severity::Warning,
                     format!(
-                        "{}: Dienstprofil „{}“ erlaubt keine Schicht – wird nicht eingeplant.",
-                        employee.display_name, employee.shift_profile
+                        "{}: keine Positionsfreigabe in einer Schicht Früh, Tag (IK3), Spät oder Nacht – wird nicht eingeplant.",
+                        employee.display_name
                     ),
                 )
                 .employee(&employee.id),
@@ -402,7 +393,6 @@ pub fn check_feasibility(input: &PlanningInput) -> Result<FeasibilityReport, Str
         active_employees: active,
         inactive_employees: inactive,
         excluded,
-        zero_hour_employees: zero_hours,
         plannable_employees: plannable.len() as u32,
         required_slots,
         fixed_slots: required_slots - open_slots,

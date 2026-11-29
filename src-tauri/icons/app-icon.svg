@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Dienstplan</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7b53d"/>
+      <stop offset="1" stop-color="#e08c0c"/>
+    </linearGradient>
+    <clipPath id="sheet">
+      <rect x="200" y="262" width="624" height="552" rx="72"/>
+    </clipPath>
+  </defs>
+
+  <!-- Kachel -->
+  <rect x="56" y="56" width="912" height="912" rx="208" fill="url(#tile)"/>
+  <rect x="56" y="56" width="912" height="912" rx="208" fill="none" stroke="#b66f09" stroke-opacity="0.35" stroke-width="6"/>
+
+  <!-- Schatten des Kalenderblatts -->
+  <rect x="200" y="286" width="624" height="552" rx="72" fill="#8a4f00" fill-opacity="0.22"/>
+
+  <!-- Kalenderblatt -->
+  <g clip-path="url(#sheet)">
+    <rect x="200" y="262" width="624" height="552" fill="#fffaf0"/>
+    <rect x="200" y="262" width="624" height="136" fill="#2a2622"/>
+  </g>
+
+  <!-- Ringe -->
+  <rect x="338" y="206" width="52" height="128" rx="26" fill="#fffaf0"/>
+  <rect x="634" y="206" width="52" height="128" rx="26" fill="#fffaf0"/>
+
+  <!-- Schichtbalken: früh, mittel, spät -->
+  <rect x="268" y="452" width="300" height="76" rx="38" fill="#f2a21b"/>
+  <rect x="404" y="574" width="352" height="76" rx="38" fill="#2a2622"/>
+  <rect x="268" y="696" width="200" height="76" rx="38" fill="#f2a21b"/>
+  <rect x="540" y="696" width="216" height="76" rx="38" fill="#c97a08"/>
+</svg>

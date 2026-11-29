@@ -10,7 +10,7 @@ export type SaveState =
 
 /**
  * Lädt die Berechtigungsmatrix und speichert einzelne Ja/Nein-Änderungen
- * sofort in SQLite. Gemeinsam genutzt von Mitarbeiterprofil und Matrix.
+ * sofort in SQLite. Genutzt von Mitarbeiterliste und Positionsfreigaben.
  */
 export function usePermissionMatrix() {
   const [matrix, setMatrix] = useState<PermissionMatrix | null>(null)

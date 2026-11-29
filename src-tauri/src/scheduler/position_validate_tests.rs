@@ -4,8 +4,7 @@
 
 use super::catalog::{PlanningCatalog, Position, PositionPermission, ShiftDefinition, Workdays};
 use super::model::{
-    allowed_shifts, ConflictCode, IndividualPermissions, PlanEmployee, Severity, Source, Wish,
-    WishPriority,
+    ConflictCode, PlanEmployee, Severity, ShiftKind, ShiftSet, Source, Wish, WishPriority,
 };
 use super::position_validate::*;
 use super::validate::PlanStatus;
@@ -51,11 +50,9 @@ fn employee(id: &str) -> PlanEmployee {
         id: id.into(),
         display_name: format!("Test {id}"),
         active: true,
-        weekly_hours: 40.0,
         contract_type: "Vollzeit".into(),
         // Altes Profil erlaubt alles – darf die Positionsberechtigung NICHT ersetzen.
-        shift_profile: "Alle Dienste".into(),
-        allowed: allowed_shifts("Alle Dienste", IndividualPermissions::default()),
+        allowed: ShiftSet::of(&ShiftKind::ALL),
         excluded: false,
         exclusion_note: String::new(),
     }
@@ -96,6 +93,7 @@ fn input_with(catalog: PlanningCatalog) -> PositionPlanningInput {
         })
         .collect();
     PositionPlanningInput {
+        bank_holidays: Vec::new(),
         year: 2026,
         month: 12,
         employees,
@@ -500,8 +498,7 @@ fn more_than_three_nights_and_two_free_days_after_block() {
 #[test]
 fn monthly_hours_stay_visible_but_the_old_cap_is_no_longer_a_hard_rule() {
     let mut input = input();
-    // Wochenstunden bestimmen das Ziel nicht mehr (Schritt 8): 176 h, Obergrenze 184 h.
-    input.employees[0].weekly_hours = 5.0;
+    // Monatsziel 176 h, Obergrenze 184 h.
     // 21 Urlaubstage = 168 h Gutschrift; zwei Dienste → 184 h (zulässig).
     for day in 1..=21 {
         input

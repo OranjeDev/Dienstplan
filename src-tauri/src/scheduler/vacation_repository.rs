@@ -24,7 +24,7 @@ fn parse_date(value: &str) -> Result<NaiveDate, String> {
     NaiveDate::parse_from_str(value, "%Y-%m-%d").map_err(|_| format!("Ungültiges Datum: {value}"))
 }
 
-fn new_id(prefix: &str) -> String {
+pub(crate) fn new_id(prefix: &str) -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -635,7 +635,6 @@ pub struct EmployeeVacation {
     pub name: String,
     pub active: bool,
     pub contract_type: String,
-    pub weekly_hours: f64,
     pub work_week: u8,
     pub work_week_label: String,
     pub work_week_set: bool,
@@ -679,18 +678,17 @@ pub fn overview(
 
     let mut statement = connection
         .prepare(
-            "SELECT id, TRIM(first_name || ' ' || last_name), active, contract_type, weekly_hours FROM employees \
+            "SELECT id, TRIM(first_name || ' ' || last_name), active, contract_type FROM employees \
              ORDER BY active DESC, last_name COLLATE NOCASE, first_name COLLATE NOCASE",
         )
         .map_err(db_error("Mitarbeiter konnten nicht geladen werden"))?;
-    let staff: Vec<(String, String, bool, String, f64)> = statement
+    let staff: Vec<(String, String, bool, String)> = statement
         .query_map([], |row| {
             Ok((
                 row.get(0)?,
                 row.get(1)?,
                 row.get::<_, i64>(2)? != 0,
                 row.get(3)?,
-                row.get(4)?,
             ))
         })
         .map_err(db_error("Mitarbeiter konnten nicht geladen werden"))?
@@ -699,7 +697,7 @@ pub fn overview(
 
     let mut employees = Vec::new();
     let mut issues = Vec::new();
-    for (id, name, active, contract_type, weekly_hours) in staff {
+    for (id, name, active, contract_type) in staff {
         let week = weeks.get(&id).copied().unwrap_or(WorkWeek::UNSET);
         let mut views = Vec::new();
         let mut calculated: Vec<(VacationEntry, VacationCalculation)> = Vec::new();
@@ -753,7 +751,6 @@ pub fn overview(
             name,
             active,
             contract_type,
-            weekly_hours,
             work_week: week.0,
             work_week_label: week.label(),
             work_week_set: week.is_set(),

@@ -147,8 +147,8 @@ export function eligibilityHint(eligibleActive: number, eligiblePlannable: numbe
   if (demand === 0) return null
   if (eligiblePlannable === 0) {
     return eligibleActive === 0
-      ? "Kein aktiver Mitarbeiter ist für diese Position berechtigt. Die Plätze bleiben offen, bis in der Berechtigungsmatrix Berechtigungen vergeben werden."
-      : "Kein berechtigter Mitarbeiter ist automatisch planbar (ausgeschlossen oder 0 Wochenstunden). Der Generator kann diese Plätze nicht besetzen."
+      ? "Kein aktiver Mitarbeiter ist für diese Position berechtigt. Die Plätze bleiben offen, bis unter „Positionsfreigaben“ Berechtigungen vergeben werden."
+      : "Kein berechtigter Mitarbeiter ist automatisch planbar (ausgeschlossen). Der Generator kann diese Plätze nicht besetzen."
   }
   if (eligiblePlannable < demand) {
     return `Nur ${eligiblePlannable} berechtigte planbare Mitarbeiter bei einem Tagesbedarf von ${demand}. Diese Besetzung ist nicht erreichbar; Plätze bleiben offen. Die Einstellung umgeht keine fehlenden Berechtigungen.`

@@ -3,7 +3,7 @@
 //! Diese Prüfung verwendet bewusst **nicht** die inkrementellen Regeln des
 //! Generators (`rules.rs`), sondern prüft den vollständigen Plan je
 //! Mitarbeiter mit einer eigenen Implementierung (Sequenz-Scan).
-//! Gemeinsam genutzt werden nur Datendefinitionen (Schichtzeiten, Profile,
+//! Gemeinsam genutzt werden nur Datendefinitionen (Schichtzeiten, Freigaben,
 //! Kalender, Sollformel).
 //!
 //! Einstufung:
@@ -208,22 +208,18 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
                     fmt(date)
                 ),
             ));
-        } else if !employee.active || employee.weekly_hours <= 0.0 {
+        } else if !employee.active {
             conflicts.push(error(
                 ConflictCode::NotPlannableAssigned,
-                format!(
-                    "{who} ist inaktiv oder hat 0 Wochenstunden, hat aber {label} am {}.",
-                    fmt(date)
-                ),
+                format!("{who} ist inaktiv, hat aber {label} am {}.", fmt(date)),
             ));
         }
         if !employee.allowed.contains(assignment.shift) {
             conflicts.push(error(
-                ConflictCode::ProfileViolation,
+                ConflictCode::ShiftNotPermitted,
                 format!(
-                    "{who}: {label} am {} ist im Profil „{}“ nicht erlaubt.",
-                    fmt(date),
-                    employee.shift_profile
+                    "{who}: keine Positionsfreigabe für {label} am {}.",
+                    fmt(date)
                 ),
             ));
         }
@@ -623,20 +619,6 @@ pub fn validate(input: &PlanningInput, assignments: &[Assignment]) -> Result<Pla
                 "Strukturelle Unterdeckung: {:.0} h Restsoll, aber nur {:.0} h durch den Bedarf verteilbar.",
                 remaining_target_sum,
                 open_by_fixed as f64 * shift_hours
-            ),
-        ));
-    }
-    let off_orientation = stats
-        .iter()
-        .filter(|s| s.plannable && s.target.orientation_delta_h.abs() > 1e-9)
-        .count();
-    if off_orientation > 0 {
-        conflicts.push(Conflict::new(
-            ConflictCode::ContractVsOrientation,
-            Severity::Info,
-            format!(
-                "{off_orientation} planbare(r) Mitarbeiter mit Monatssoll ≠ {:.0} h (Orientierungswert).",
-                config.orientation_target_h
             ),
         ));
     }

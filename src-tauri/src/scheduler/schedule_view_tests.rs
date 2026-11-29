@@ -4,7 +4,7 @@
 
 use super::calendar::MonthContext;
 use super::catalog::{PlanningCatalog, Position, PositionPermission, ShiftDefinition, Workdays};
-use super::model::{allowed_shifts, IndividualPermissions, PlanEmployee, Wish, WishPriority};
+use super::model::{PlanEmployee, ShiftKind, ShiftSet, Wish, WishPriority};
 use super::position_validate::*;
 use super::schedule_view::*;
 use crate::database::{create_schema, insert_shift, save_shift, Shift};
@@ -52,15 +52,13 @@ fn position(id: &str, code: &str, shift_id: &str, color: Option<&str>, demand: u
     }
 }
 
-fn employee(id: &str, weekly_hours: f64) -> PlanEmployee {
+fn employee(id: &str) -> PlanEmployee {
     PlanEmployee {
         id: id.into(),
         display_name: format!("Test {id}"),
         active: true,
-        weekly_hours,
         contract_type: "Vollzeit".into(),
-        shift_profile: "Alle Dienste".into(),
-        allowed: allowed_shifts("Alle Dienste", IndividualPermissions::default()),
+        allowed: ShiftSet::of(&ShiftKind::ALL),
         excluded: false,
         exclusion_note: String::new(),
     }
@@ -84,7 +82,7 @@ fn catalog() -> PlanningCatalog {
 }
 
 fn input_for(year: i32, month: u32, catalog: PlanningCatalog) -> PositionPlanningInput {
-    let employees = vec![employee("e1", 40.0), employee("e2", 20.0)];
+    let employees = vec![employee("e1"), employee("e2")];
     let permissions = employees
         .iter()
         .flat_map(|e| {
@@ -96,6 +94,7 @@ fn input_for(year: i32, month: u32, catalog: PlanningCatalog) -> PositionPlannin
         })
         .collect();
     PositionPlanningInput {
+        bank_holidays: Vec::new(),
         year,
         month,
         employees,

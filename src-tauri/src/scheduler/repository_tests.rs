@@ -50,6 +50,7 @@ fn database(name: &str) -> Connection {
     }
     insert_employee(&connection, "boss", "Alle Dienste", true, true);
     insert_employee(&connection, "late", "Nur Spät", false, false);
+    super::grant_all_positions(&connection);
     connection
 }
 
@@ -431,8 +432,8 @@ fn planning_input_reads_flags_and_auto_free_entries() {
     let connection = database("input");
     connection
         .execute(
-            "UPDATE employees SET shift_profile = 'Individuell', individual_early = 0, individual_day = 1, \
-             individual_late = 0, individual_night = 0 WHERE id = 'e15'",
+            "DELETE FROM employee_position_permissions WHERE employee_id = 'e15' \
+             AND position_id NOT IN (SELECT id FROM positions WHERE code = 'IK3')",
             [],
         )
         .unwrap();

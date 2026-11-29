@@ -1067,7 +1067,7 @@ fn migration_to_v3_keeps_existing_data_untouched() {
     let dump = |c: &Connection| -> Vec<String> {
         let mut rows = Vec::new();
         for sql in [
-            "SELECT id || first_name || last_name || weekly_hours || contract_type FROM employees",
+            "SELECT id || first_name || last_name || contract_type FROM employees",
             "SELECT id || employee_id || shift_date || shift_type FROM shifts",
             "SELECT employee_id || position_id || allowed FROM employee_position_permissions ORDER BY 1",
             "SELECT id || code FROM positions ORDER BY 1",

@@ -14,9 +14,6 @@ pub struct Employee {
     pub last_name: String,
     pub personnel_number: String,
     pub active: bool,
-    pub shift_profile: String,
-    pub individual_shifts: IndividualShifts,
-    pub weekly_hours: f64,
     pub contract_type: String,
     pub note: String,
     /// Mitarbeiter wird vom automatischen Generator nie eingeplant.
@@ -28,16 +25,6 @@ pub struct Employee {
     pub auto_planning_note: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct IndividualShifts {
-    pub early: bool,
-    /// Tagdienst (08:00–16:00); nur für das Profil „Individuell“ relevant.
-    #[serde(default)]
-    pub day: bool,
-    pub late: bool,
-    pub night: bool,
-}
-
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SeedEmployee {
@@ -46,9 +33,6 @@ struct SeedEmployee {
     last_name: String,
     personnel_number: String,
     active: bool,
-    shift_profile: String,
-    individual_shifts: IndividualShifts,
-    weekly_hours: f64,
     contract_type: String,
     note: String,
 }
@@ -226,15 +210,10 @@ fn seed_employees_if_empty(connection: &Connection) -> Result<()> {
                 last_name,
                 personnel_number,
                 active,
-                shift_profile,
-                individual_early,
-                individual_late,
-                individual_night,
-                weekly_hours,
                 contract_type,
                 note
             )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
             "#,
             params![
                 employee.id,
@@ -242,11 +221,6 @@ fn seed_employees_if_empty(connection: &Connection) -> Result<()> {
                 employee.last_name,
                 employee.personnel_number,
                 employee.active,
-                employee.shift_profile,
-                employee.individual_shifts.early,
-                employee.individual_shifts.late,
-                employee.individual_shifts.night,
-                employee.weekly_hours,
                 employee.contract_type,
                 employee.note,
             ],
@@ -270,14 +244,8 @@ pub fn get_employees(app: &AppHandle) -> Result<Vec<Employee>, String> {
                 last_name,
                 personnel_number,
                 active,
-                shift_profile,
-                individual_early,
-                individual_late,
-                individual_night,
-                weekly_hours,
                 contract_type,
                 note,
-                individual_day,
                 exclude_from_auto_planning,
                 auto_planning_note
             FROM employees
@@ -294,18 +262,10 @@ pub fn get_employees(app: &AppHandle) -> Result<Vec<Employee>, String> {
                 last_name: row.get(2)?,
                 personnel_number: row.get(3)?,
                 active: row.get(4)?,
-                shift_profile: row.get(5)?,
-                individual_shifts: IndividualShifts {
-                    early: row.get(6)?,
-                    day: row.get(12)?,
-                    late: row.get(7)?,
-                    night: row.get(8)?,
-                },
-                weekly_hours: row.get(9)?,
-                contract_type: row.get(10)?,
-                note: row.get(11)?,
-                exclude_from_auto_planning: row.get(13)?,
-                auto_planning_note: row.get(14)?,
+                contract_type: row.get(5)?,
+                note: row.get(6)?,
+                exclude_from_auto_planning: row.get(7)?,
+                auto_planning_note: row.get(8)?,
             })
         })
         .map_err(|error| format!("Mitarbeiter konnten nicht geladen werden: {error}"))?;
@@ -333,19 +293,17 @@ pub fn get_employees_command(app: AppHandle) -> Result<Vec<Employee>, String> {
     get_employees(&app)
 }
 
-#[tauri::command]
-pub fn create_employee_command(app: AppHandle, employee: Employee) -> Result<Employee, String> {
-    let connection = open_connection(&app)?;
+/// Legt einen Mitarbeiter an – ohne Positionsfreigaben.
+pub(crate) fn insert_employee(connection: &Connection, employee: &Employee) -> Result<(), String> {
     connection
         .execute(
             r#"
             INSERT INTO employees (
                 id, first_name, last_name, personnel_number, active,
-                shift_profile, individual_early, individual_late, individual_night,
-                weekly_hours, contract_type, note,
-                individual_day, exclude_from_auto_planning, auto_planning_note
+                contract_type, note,
+                exclude_from_auto_planning, auto_planning_note
             )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
             "#,
             params![
                 employee.id,
@@ -353,25 +311,18 @@ pub fn create_employee_command(app: AppHandle, employee: Employee) -> Result<Emp
                 employee.last_name,
                 employee.personnel_number,
                 employee.active,
-                employee.shift_profile,
-                employee.individual_shifts.early,
-                employee.individual_shifts.late,
-                employee.individual_shifts.night,
-                employee.weekly_hours,
                 employee.contract_type,
                 employee.note,
-                employee.individual_shifts.day,
                 employee.exclude_from_auto_planning,
                 employee.auto_planning_note,
             ],
         )
         .map_err(|error| format!("Mitarbeiter konnte nicht angelegt werden: {error}"))?;
-    Ok(employee)
+    Ok(())
 }
 
-#[tauri::command]
-pub fn update_employee_command(app: AppHandle, employee: Employee) -> Result<Employee, String> {
-    let connection = open_connection(&app)?;
+/// Ändert die Stammdaten; Positionsfreigaben bleiben unberührt.
+pub(crate) fn save_employee(connection: &Connection, employee: &Employee) -> Result<(), String> {
     let affected = connection
         .execute(
             r#"
@@ -380,35 +331,23 @@ pub fn update_employee_command(app: AppHandle, employee: Employee) -> Result<Emp
                 last_name = ?2,
                 personnel_number = ?3,
                 active = ?4,
-                shift_profile = ?5,
-                individual_early = ?6,
-                individual_late = ?7,
-                individual_night = ?8,
-                weekly_hours = ?9,
-                contract_type = ?10,
-                note = ?11,
-                individual_day = ?13,
-                exclude_from_auto_planning = ?14,
-                auto_planning_note = ?15,
+                contract_type = ?5,
+                note = ?6,
+                exclude_from_auto_planning = ?7,
+                auto_planning_note = ?8,
                 updated_at = CURRENT_TIMESTAMP
-            WHERE id = ?12
+            WHERE id = ?9
             "#,
             params![
                 employee.first_name,
                 employee.last_name,
                 employee.personnel_number,
                 employee.active,
-                employee.shift_profile,
-                employee.individual_shifts.early,
-                employee.individual_shifts.late,
-                employee.individual_shifts.night,
-                employee.weekly_hours,
                 employee.contract_type,
                 employee.note,
-                employee.id,
-                employee.individual_shifts.day,
                 employee.exclude_from_auto_planning,
                 employee.auto_planning_note,
+                employee.id,
             ],
         )
         .map_err(|error| format!("Mitarbeiter konnte nicht gespeichert werden: {error}"))?;
@@ -419,7 +358,18 @@ pub fn update_employee_command(app: AppHandle, employee: Employee) -> Result<Emp
             employee.id
         ));
     }
+    Ok(())
+}
 
+#[tauri::command]
+pub fn create_employee_command(app: AppHandle, employee: Employee) -> Result<Employee, String> {
+    insert_employee(&open_connection(&app)?, &employee)?;
+    Ok(employee)
+}
+
+#[tauri::command]
+pub fn update_employee_command(app: AppHandle, employee: Employee) -> Result<Employee, String> {
+    save_employee(&open_connection(&app)?, &employee)?;
     Ok(employee)
 }
 

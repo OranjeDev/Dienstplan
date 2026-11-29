@@ -19,8 +19,8 @@ fn is_weekend(date: NaiveDate) -> bool {
 }
 
 /// Nachbildung der realen Ausgangslage mit erfundenen Daten: 16 aktive
-/// Mitarbeiter (u. a. „Nur Nacht“ und „Individuell“ Früh+Spät), keine
-/// Ausschlüsse, eine gesetzte Positionsberechtigung, ein historischer
+/// Mitarbeiter („night“ nur Nachtpositionen, „indiv“ nur Früh+Spät), keine
+/// Ausschlüsse, gesetzte Positionsberechtigungen, ein historischer
 /// Positionsdienst im Vormonat und ein alter Entwurf (Modell 1) im November.
 fn database(name: &str) -> Connection {
     let nanos = SystemTime::now()
@@ -39,26 +39,28 @@ fn database(name: &str) -> Connection {
     create_schema(&connection).unwrap();
     run_migrations(&mut connection, &dir.join("backups")).unwrap();
 
-    let insert = |id: &str, profile: &str| {
+    let insert = |id: &str| {
         connection
             .execute(
-                "INSERT INTO employees (id, first_name, last_name, active, shift_profile, weekly_hours) \
-                 VALUES (?1, 'Test', ?1, 1, ?2, 40)",
-                params![id, profile],
+                "INSERT INTO employees (id, first_name, last_name, active, weekly_hours) \
+                 VALUES (?1, 'Test', ?1, 1, 40)",
+                params![id],
             )
             .unwrap();
     };
     for n in 1..=14 {
-        insert(&format!("e{n:02}"), "Alle Dienste");
+        insert(&format!("e{n:02}"));
     }
-    insert("night", "Nur Nacht");
-    insert("indiv", "Individuell");
+    insert("night");
+    insert("indiv");
 
     let setup = r#"
-            UPDATE employees SET individual_early = 1, individual_day = 0, individual_late = 1,
-                individual_night = 0 WHERE id = 'indiv';
             INSERT INTO employee_position_permissions (employee_id, position_id, allowed)
-                SELECT 'e01', id, 1 FROM positions WHERE code = 'LF';
+                SELECT e.id, p.id, 1 FROM employees e CROSS JOIN positions p
+                JOIN shift_definitions s ON s.id = p.shift_id
+                WHERE e.id LIKE 'e%'
+                   OR (e.id = 'night' AND s.name = 'Nacht')
+                   OR (e.id = 'indiv' AND s.name IN ('Früh', 'Spät'));
             INSERT INTO shifts (id, employee_id, shift_date, shift_type, note, position_id,
                 snapshot_code, snapshot_start_min, snapshot_duration_min, snapshot_night_rules)
                 SELECT 'hist', 'e02', '2026-11-20', 'LF', 'historisch', id, 'LF', 360, 480, 0
@@ -177,7 +179,7 @@ fn transitional_model_generate_edit_validate_apply_on_schema_v2() {
         "keine Positionszuordnung – IK3 wird nicht eingeplant"
     );
 
-    // Individuelle Berechtigungen der Schichtprofile werden berücksichtigt.
+    // Positionsfreigaben werden berücksichtigt.
     assert!(detail
         .assignments
         .iter()

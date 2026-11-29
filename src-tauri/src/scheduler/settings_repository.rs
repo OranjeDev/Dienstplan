@@ -129,7 +129,7 @@ pub struct PositionSettingsRow {
     pub catalog_demand: u32,
     /// Aktive Mitarbeiter mit Einsatzberechtigung.
     pub eligible_active: u32,
-    /// Davon automatisch planbar (nicht ausgeschlossen, Wochenstunden > 0).
+    /// Davon automatisch planbar (nicht ausgeschlossen).
     pub eligible_plannable: u32,
     /// Höchster Tagesbedarf nach Einstellungen (an Arbeitstagen der Schicht).
     pub max_daily_demand: u32,
@@ -161,9 +161,9 @@ pub fn eligibility_hint(
     }
     if eligible_plannable == 0 {
         return Some(if eligible_active == 0 {
-            "Kein aktiver Mitarbeiter ist für diese Position berechtigt. Die Plätze bleiben offen, bis in der Berechtigungsmatrix Berechtigungen vergeben werden.".into()
+            "Kein aktiver Mitarbeiter ist für diese Position berechtigt. Die Plätze bleiben offen, bis unter „Positionsfreigaben“ Berechtigungen vergeben werden.".into()
         } else {
-            "Kein berechtigter Mitarbeiter ist automatisch planbar (ausgeschlossen oder 0 Wochenstunden). Der Generator kann diese Plätze nicht besetzen.".into()
+            "Kein berechtigter Mitarbeiter ist automatisch planbar (ausgeschlossen). Der Generator kann diese Plätze nicht besetzen.".into()
         });
     }
     if eligible_plannable < demand {

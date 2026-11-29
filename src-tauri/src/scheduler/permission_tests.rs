@@ -3,9 +3,9 @@
 
 use super::catalog::{Position, PositionPermission};
 use super::catalog_repository::*;
-use super::repository::{generate_draft, PLANNING_MODEL_TRANSITIONAL};
-use super::validate::PlanStatus;
-use crate::database::create_schema;
+use super::model::ShiftKind;
+use super::repository::{generate_draft, load_employees, PLANNING_MODEL_TRANSITIONAL};
+use crate::database::{create_schema, insert_employee, save_employee, Employee};
 use crate::migrations::run_migrations;
 use rusqlite::{params, Connection};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -138,16 +138,6 @@ fn matrix_loads_all_employees_positions_and_defaults_to_no() {
         matrix.employees.iter().all(|e| !e.excluded),
         "keine Ausschlüsse"
     );
-    let profiles: Vec<&str> = matrix
-        .employees
-        .iter()
-        .map(|e| e.shift_profile.as_str())
-        .collect();
-    assert!(
-        profiles.contains(&"Nur Nacht") && profiles.contains(&"Individuell"),
-        "alte Profile sichtbar"
-    );
-
     let codes: Vec<&str> = matrix.positions.iter().map(|p| p.code.as_str()).collect();
     assert_eq!(
         codes,
@@ -347,8 +337,8 @@ fn new_positions_appear_dynamically_with_no() {
 }
 
 #[test]
-fn permissions_do_not_change_employee_profiles_or_people() {
-    let mut connection = database("profiles");
+fn permissions_do_not_change_employee_data_or_people() {
+    let mut connection = database("people");
     let employees = employees_snapshot(&connection);
     let positions: Vec<String> = ["LF", "IK1F", "LN", "IK3"]
         .iter()
@@ -364,7 +354,7 @@ fn permissions_do_not_change_employee_profiles_or_people() {
     assert_eq!(
         employees_snapshot(&connection),
         employees,
-        "Profile, Aktiv-Status und Ausschluss unverändert"
+        "Stammdaten, Aktiv-Status und Ausschluss unverändert"
     );
     let matrix = permission_matrix(&connection).unwrap();
     assert_eq!(
@@ -372,45 +362,132 @@ fn permissions_do_not_change_employee_profiles_or_people() {
         4,
         "Marcel Ludwig bleibt verfügbar"
     );
-    // „Nur Nacht“-Profil verhindert keine Positionsberechtigung für LF (E6).
     assert_eq!(summary(&matrix, "3").codes, vec!["LF"]);
 }
 
 #[test]
-fn transitional_generator_ignores_position_permissions() {
+fn transitional_generator_uses_position_permissions_by_shift_name() {
     let mut connection = database("transitional");
-    // Nur Mitarbeiter 1 erhält Positionsberechtigungen – der Übergangsgenerator
-    // plant trotzdem nach den alten Profilen alle aktiven Mitarbeiter ein.
+    // 1–14: alle Positionen; 15: nur LF (Schicht „Früh“); 16: keine Freigabe.
+    let positions: Vec<String> = connection
+        .prepare("SELECT id FROM positions")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    for n in 1..=14 {
+        for position in &positions {
+            set_permission(&connection, &permission(&n.to_string(), position, true)).unwrap();
+        }
+    }
     let lf = id_of(&connection, "LF");
-    set_permission(&connection, &permission("1", &lf, true)).unwrap();
+    set_permission(&connection, &permission("15", &lf, true)).unwrap();
 
     let detail = generate_draft(&mut connection, 2026, 12, 31, &mut |_| {}).unwrap();
     assert_eq!(detail.draft.planning_model, PLANNING_MODEL_TRANSITIONAL);
+    let kinds = |id: &str| -> Vec<ShiftKind> {
+        detail
+            .assignments
+            .iter()
+            .filter(|a| a.employee_id == id)
+            .map(|a| a.shift)
+            .collect()
+    };
+    assert!(!kinds("15").is_empty());
+    assert!(kinds("15").iter().all(|kind| *kind == ShiftKind::Early));
+    assert!(kinds("16").is_empty(), "ohne Freigabe nie eingeplant");
+
+    // Manuelle Änderung ohne Freigabe macht den Entwurf ungültig.
+    let employee = |id: &str| {
+        detail
+            .employees
+            .iter()
+            .find(|e| e.id == id)
+            .unwrap()
+            .allowed
+            .clone()
+    };
+    assert_eq!(employee("15"), vec![ShiftKind::Early]);
+    assert!(employee("16").is_empty());
+}
+
+#[test]
+fn shift_types_need_active_position_in_a_shift_of_the_same_name() {
+    let connection = database("names");
+    let lf = id_of(&connection, "LF");
+    set_permission(&connection, &permission("1", &lf, true)).unwrap();
+    let allowed = || {
+        load_employees(&connection)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.id == "1")
+            .unwrap()
+            .allowed
+            .kinds()
+    };
+    assert_eq!(allowed(), vec![ShiftKind::Early]);
+    let rename = |sql: &str| {
+        connection.execute(sql, params![lf]).unwrap();
+    };
+    rename("UPDATE shift_definitions SET name = 'Frühschicht' WHERE id = (SELECT shift_id FROM positions WHERE id = ?1)");
+    assert!(allowed().is_empty(), "umbenannte Schicht zählt nicht");
+    rename("UPDATE shift_definitions SET name = 'Früh' WHERE id = (SELECT shift_id FROM positions WHERE id = ?1)");
+    rename("UPDATE positions SET active = 0 WHERE id = ?1");
+    assert!(allowed().is_empty(), "inaktive Position zählt nicht");
+}
+
+#[test]
+fn new_employees_have_no_permissions_and_saving_keeps_them() {
+    let connection = database("employees");
+    let mut employee = Employee {
+        id: "neu".into(),
+        first_name: "Neu".into(),
+        last_name: "Person".into(),
+        personnel_number: String::new(),
+        active: true,
+        contract_type: "Vollzeit".into(),
+        note: String::new(),
+        exclude_from_auto_planning: false,
+        auto_planning_note: String::new(),
+    };
+    insert_employee(&connection, &employee).unwrap();
+    let planned = |id: &str| {
+        load_employees(&connection)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.id == id)
+            .unwrap()
+    };
+    assert!(planned("neu").allowed.is_empty());
     assert_eq!(
-        detail.report.plan.status,
-        PlanStatus::Complete,
-        "{:?}",
-        detail.report.plan.open_slots
+        summary(&permission_matrix(&connection).unwrap(), "neu").count,
+        0
     );
-    assert_eq!(detail.report.plan.summary.plannable_employees, 16);
-    for id in (1..=16).map(|n| n.to_string()) {
-        assert!(
-            detail.assignments.iter().any(|a| a.employee_id == id),
-            "{id} wird eingeplant"
-        );
-    }
-    assert!(
-        !detail.assignments.iter().any(|a| a.employee_id == "99"),
-        "inaktiv bleibt ungeplant"
+
+    let ln = id_of(&connection, "LN");
+    set_permission(&connection, &permission("neu", &ln, true)).unwrap();
+    employee.last_name = "Geändert".into();
+    save_employee(&connection, &employee).unwrap();
+    assert_eq!(
+        summary(&permission_matrix(&connection).unwrap(), "neu").codes,
+        vec!["LN"]
     );
-    let positioned: i64 = connection
+    assert_eq!(planned("neu").allowed.kinds(), vec![ShiftKind::Night]);
+
+    // Alte Spalten bestehender Mitarbeiter bleiben beim Speichern unberührt.
+    let before = employees_snapshot(&connection);
+    employee.id = "3".into();
+    save_employee(&connection, &employee).unwrap();
+    let old: String = connection
         .query_row(
-            "SELECT COUNT(*) FROM schedule_draft_assignments WHERE position_id IS NOT NULL",
+            "SELECT shift_profile FROM employees WHERE id = '3'",
             [],
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(positioned, 0);
+    assert_eq!(old, "Nur Nacht");
+    assert_eq!(before.len(), employees_snapshot(&connection).len());
 }
 
 #[test]
@@ -419,7 +496,8 @@ fn matrix_json_contract_matches_frontend_types() {
     let lf = id_of(&connection, "LF");
     set_permission(&connection, &permission("1", &lf, true)).unwrap();
     let json = serde_json::to_value(permission_matrix(&connection).unwrap()).unwrap();
-    for key in ["id", "name", "active", "excluded", "shiftProfile"] {
+    assert!(json["employees"][0].get("shiftProfile").is_none());
+    for key in ["id", "name", "active", "excluded"] {
         assert!(
             json["employees"][0].get(key).is_some(),
             "Mitarbeiterfeld {key} fehlt"

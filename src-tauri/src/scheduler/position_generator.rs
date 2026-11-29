@@ -205,6 +205,8 @@ struct State {
     dates: Vec<NaiveDate>,
     /// Gesetzlicher Feiertag je Fensterindex (eigene Fairnesskategorie).
     is_holiday: Vec<bool>,
+    /// Wochentag je Fenstertag für die Fairnesszählung (Bankfeiertag = So).
+    rule_weekdays: Vec<Weekday>,
 }
 
 impl State {
@@ -380,7 +382,10 @@ impl State {
                 })
                 .collect::<Vec<bool>>(),
             demand: &demand,
-            dates: &month_dates,
+            dates: &month_dates
+                .iter()
+                .map(|date| input.rule_date(*date))
+                .collect::<Vec<_>>(),
             unavailable: &unavailable,
         });
         let dates: Vec<NaiveDate> = (0..window).map(|i| context.date_at(i)).collect();
@@ -405,6 +410,9 @@ impl State {
             shift_ids,
             dates,
             is_holiday,
+            rule_weekdays: (0..window)
+                .map(|i| input.rule_date(context.date_at(i)).weekday())
+                .collect(),
             limits: SequenceLimits {
                 min_rest_min: rules.min_rest_min,
                 max_consecutive_days: rules.max_consecutive_days,
@@ -660,7 +668,7 @@ fn aggregate(state: &State, e: usize) -> Aggregate {
             if night {
                 nights += 1;
             }
-            match state.dates[i].weekday() {
+            match state.rule_weekdays[i] {
                 Weekday::Sat => saturdays += 1,
                 Weekday::Sun => sundays += 1,
                 _ => {}
@@ -1532,8 +1540,8 @@ fn fairness_move(
         let relevant = match dimension {
             0 => true,
             1 => state.positions[q].night,
-            2 => state.dates[i].weekday() == Weekday::Sat,
-            3 => state.dates[i].weekday() == Weekday::Sun,
+            2 => state.rule_weekdays[i] == Weekday::Sat,
+            3 => state.rule_weekdays[i] == Weekday::Sun,
             5 => state.is_holiday[i],
             _ => Some(q) == focus_position,
         };

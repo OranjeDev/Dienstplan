@@ -4,7 +4,16 @@
    gen-*-Klassen aus ScheduleGenerator.css auf.
    ========================================================= */
 
+/* Kurze Einstellungen als Kacheln nebeneinander; die Spaltenzahl folgt der
+   Fensterbreite. Die Besetzungstabelle bleibt in voller Breite darunter. */
+.set-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 14px;
+}
+
 .set-card {
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -61,7 +70,11 @@
 }
 
 .set-hours {
-  width: 180px;
+  flex: 1 1 130px;
+}
+
+.set-hours small {
+  font-weight: 400;
 }
 
 .set-table-wrap {
@@ -133,4 +146,17 @@
 
 .set-spacer {
   flex: 1 1 auto;
+}
+
+.set-range.set-bank label {
+  width: 100%;
+  font-weight: 400;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.cat-form .set-range.set-bank input {
+  width: 16px;
+  height: 16px;
 }

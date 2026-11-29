@@ -621,8 +621,7 @@ pub fn set_permissions(
 // Berechtigungsmatrix und Übersicht (Phase 6, Schritt 4)
 // ---------------------------------------------------------------------------
 
-/// Mitarbeiter in der Berechtigungsmatrix. Das alte Schichtprofil wird nur
-/// angezeigt; es hat keinen Einfluss auf die Positionsberechtigung (E6).
+/// Mitarbeiter in der Berechtigungsmatrix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MatrixEmployee {
@@ -630,7 +629,6 @@ pub struct MatrixEmployee {
     pub name: String,
     pub active: bool,
     pub excluded: bool,
-    pub shift_profile: String,
 }
 
 /// Spalte der Matrix (alle Positionen; die Oberfläche blendet inaktive
@@ -697,7 +695,7 @@ pub fn permission_matrix(connection: &Connection) -> Result<PermissionMatrix, St
     let mut statement = connection
         .prepare(
             r#"
-            SELECT id, TRIM(first_name || ' ' || last_name), active, exclude_from_auto_planning, shift_profile
+            SELECT id, TRIM(first_name || ' ' || last_name), active, exclude_from_auto_planning
             FROM employees
             ORDER BY active DESC, last_name COLLATE NOCASE, first_name COLLATE NOCASE
             "#,
@@ -710,7 +708,6 @@ pub fn permission_matrix(connection: &Connection) -> Result<PermissionMatrix, St
                 name: row.get(1)?,
                 active: row.get(2)?,
                 excluded: row.get(3)?,
-                shift_profile: row.get(4)?,
             })
         })
         .map_err(db_error("Mitarbeiter konnten nicht geladen werden"))?
@@ -814,9 +811,17 @@ pub fn resolve_position_for_date(
             position.code
         ));
     }
-    if !shift.workdays.applies_to(date) {
+    let bank_holiday = super::bank_holidays::between(connection, date, date)?.pop();
+    let rule_date = super::bank_holidays::rule_date(date, bank_holiday.is_some());
+    if !shift.workdays.applies_to(rule_date) {
+        let reason = bank_holiday.map_or(String::new(), |day| {
+            format!(
+                " {} ist Bank-/Versicherungsfeiertag und gilt wie ein Sonntag.",
+                day.name
+            )
+        });
         return Err(format!(
-            "Die Position „{}“ findet an diesem Tag nicht statt (Schicht „{}“: {}).",
+            "Die Position „{}“ findet an diesem Tag nicht statt (Schicht „{}“: {}).{reason}",
             position.code,
             shift.name,
             shift.workdays.label()

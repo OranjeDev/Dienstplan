@@ -16,7 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Höchste von dieser Programmversion unterstützte Schemaversion.
-pub const LATEST_VERSION: i64 = 6;
+pub const LATEST_VERSION: i64 = 7;
 
 pub fn user_version(connection: &Connection) -> Result<i64, String> {
     connection
@@ -143,6 +143,7 @@ fn apply_migration(transaction: &Transaction, version: i64) -> rusqlite::Result<
         4 => migration_v4(transaction),
         5 => migration_v5(transaction),
         6 => migration_v6(transaction),
+        7 => migration_v7(transaction),
         _ => Err(rusqlite::Error::InvalidParameterName(format!(
             "Unbekannte Migration {version}"
         ))),
@@ -413,6 +414,21 @@ fn migration_v4(transaction: &Transaction) -> rusqlite::Result<()> {
         CREATE TRIGGER IF NOT EXISTS trg_release_events_immutable_delete
         BEFORE DELETE ON schedule_release_events
         BEGIN SELECT RAISE(ABORT, 'Freigabehistorie ist unveränderlich'); END;
+        "#,
+    )
+}
+
+/// Version 7: Wochenstunden entfallen. Bisher bedeuteten 0 Wochenstunden „nie
+/// automatisch einplanen“; dies wird einmalig auf den Ausschluss übertragen.
+/// Die Spalte `weekly_hours` bleibt erhalten, wird aber nicht mehr verwendet.
+fn migration_v7(transaction: &Transaction) -> rusqlite::Result<()> {
+    transaction.execute_batch(
+        r#"
+        UPDATE employees
+        SET exclude_from_auto_planning = 1,
+            auto_planning_note = CASE WHEN TRIM(auto_planning_note) = ''
+                THEN 'Bisher 0 Wochenstunden' ELSE auto_planning_note END
+        WHERE weekly_hours <= 0 AND exclude_from_auto_planning = 0;
         "#,
     )
 }
@@ -833,6 +849,37 @@ mod tests {
         ));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn v7_turns_zero_weekly_hours_into_an_exclusion() {
+        let dir = temp_dir("v7");
+        let mut connection = v0_database(&dir);
+        run_migrations(&mut connection, &dir.join("backups")).unwrap();
+        connection.pragma_update(None, "user_version", 6).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO employees (id, first_name, last_name, weekly_hours) VALUES ('a', 'A', 'A', 0), ('b', 'B', 'B', 20);
+                 INSERT INTO employees (id, first_name, last_name, weekly_hours, exclude_from_auto_planning, auto_planning_note)
+                 VALUES ('c', 'C', 'C', 0, 1, 'Objektleitung');",
+            )
+            .unwrap();
+        run_migrations(&mut connection, &dir.join("backups")).unwrap();
+        let rows: Vec<(String, bool, String, f64)> = connection
+            .prepare("SELECT id, exclude_from_auto_planning, auto_planning_note, weekly_hours FROM employees ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            [
+                ("a".into(), true, "Bisher 0 Wochenstunden".into(), 0.0),
+                ("b".into(), false, String::new(), 20.0),
+                ("c".into(), true, "Objektleitung".into(), 0.0),
+            ]
+        );
     }
 
     fn v0_database(dir: &Path) -> Connection {
@@ -1381,7 +1428,7 @@ mod tests {
         let before = dump(&connection);
         let backup = run_migrations(&mut connection, &dir.join("backups")).unwrap();
         assert!(backup.is_some(), "Sicherung vor der Migration");
-        assert_eq!(user_version(&connection).unwrap(), 6);
+        assert_eq!(user_version(&connection).unwrap(), LATEST_VERSION);
         assert_eq!(dump(&connection), before);
         let cards: i64 = connection
             .query_row("SELECT COUNT(*) FROM card_credentials", [], |r| r.get(0))

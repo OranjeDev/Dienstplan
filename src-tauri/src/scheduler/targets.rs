@@ -1,14 +1,14 @@
 //! Monatssoll, Gutschrift für Urlaub/Krankheit, Restsoll und Obergrenze.
 //!
-//! Positionsbasiertes Modell (2): einheitlich 176 h je aktivem Mitarbeiter
-//! (`position_monthly_target`). Übergangsmodell (3) unverändert:
+//! Beide Planungsmodelle: einheitlich 176 h je aktivem Mitarbeiter
+//! (`position_monthly_target`); keine Wochenstunden. Übergangsmodell (3):
 //!
 //! ```text
-//! Monatssoll  = weekly_hours / 5 × Werktage (Mo–Fr)
+//! Monatssoll  = 176 h
 //! Gutschrift  = 8 h × (Urlaubstage + Krankheitstage)
 //! Fixiert     = Stunden bestehender Arbeitsdienste im Monat
 //! Restsoll    = max(0, Monatssoll − Gutschrift − Fixiert)
-//! Obergrenze  = Monatssoll + 8 h − Gutschrift − Fixiert   (für neue Dienste)
+//! Obergrenze  = eingestellte Höchststunden − Gutschrift − Fixiert (für neue Dienste)
 //! ```
 
 use super::calendar::{weekdays_in_month, MonthContext};
@@ -20,7 +20,6 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub struct EmployeeTarget {
     pub employee_id: String,
-    pub weekly_hours: f64,
     pub weekdays: u32,
     pub monthly_target_h: f64,
     pub absence_days: u32,
@@ -34,8 +33,6 @@ pub struct EmployeeTarget {
     pub max_total_h: f64,
     /// Fixierte Einträge liegen bereits über der Obergrenze.
     pub fixed_over_cap: bool,
-    /// Monatssoll − Orientierungswert (176 h).
-    pub orientation_delta_h: f64,
 }
 
 impl EmployeeTarget {
@@ -198,12 +195,8 @@ pub fn duty_deviation(duties: u32, range: DutyTargetRange) -> i32 {
 }
 
 // ---------------------------------------------------------------------------
-// Übergangsmodell (3) und Altmodell: Soll aus Wochenstunden (unverändert)
+// Übergangsmodell (3) und Altmodell
 // ---------------------------------------------------------------------------
-
-pub fn monthly_target_hours(weekly_hours: f64, context: &MonthContext) -> f64 {
-    round2(weekly_hours.max(0.0) / 5.0 * weekdays_in_month(context) as f64)
-}
 
 pub fn compute_target(
     employee: &PlanEmployee,
@@ -212,7 +205,7 @@ pub fn compute_target(
     config: &PlannerConfig,
 ) -> EmployeeTarget {
     let weekdays = weekdays_in_month(context);
-    let monthly_target_h = monthly_target_hours(employee.weekly_hours, context);
+    let monthly_target_h = position_monthly_target(employee);
 
     let mut absence_days = 0u32;
     let mut fixed_work_h = 0.0;
@@ -238,7 +231,6 @@ pub fn compute_target(
 
     EmployeeTarget {
         employee_id: employee.id.clone(),
-        weekly_hours: employee.weekly_hours,
         weekdays,
         monthly_target_h,
         absence_days,
@@ -249,7 +241,6 @@ pub fn compute_target(
         cap_h: round2((max_total_h - already).max(0.0)),
         max_total_h: round2(max_total_h),
         fixed_over_cap: already > max_total_h + 1e-9,
-        orientation_delta_h: round2(monthly_target_h - config.orientation_target_h),
     }
 }
 

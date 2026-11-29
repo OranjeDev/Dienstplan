@@ -62,7 +62,7 @@ function HoursSummary({ view, employees }: Props) {
         </table>
       </div>
       <p className="sched-muted">
-        Monatsziel einheitlich 176 h je aktivem Mitarbeiter (unabhängig von Monatslänge und Wochenstunden). Urlaub und
+        Monatsziel einheitlich 176 h je aktivem Mitarbeiter (unabhängig von der Monatslänge). Urlaub und
         Krank werden mit je 8 h gutgeschrieben. Gesamt = Gearbeitet + Gutschrift; Differenz = Gesamt − 176 h.
         Unterdeckung ist kein Regelverstoß.
       </p>

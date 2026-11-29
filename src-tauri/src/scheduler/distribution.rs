@@ -163,6 +163,8 @@ pub(crate) struct Model {
     pub demand: Vec<Vec<u32>>,
     /// Gesetzlicher Feiertag je Monatstag.
     pub holiday: Vec<bool>,
+    /// Monatstage nach ihren Wochentagsregeln (Bankfeiertag = Sonntag).
+    pub rule_dates: Vec<NaiveDate>,
     pub permitted: Vec<Vec<bool>>,
     pub unavailable: Vec<Vec<bool>>,
     pub shift_ids: Vec<String>,
@@ -220,6 +222,7 @@ impl Model {
                 .iter()
                 .map(|date| input.holidays.iter().any(|h| h.date == *date))
                 .collect(),
+            rule_dates: dates.iter().map(|date| input.rule_date(*date)).collect(),
             permitted: Vec::new(),
             unavailable: vec![vec![false; dates.len()]; employees.len()],
             shift_ids,
@@ -314,7 +317,7 @@ impl Model {
             static_hours: &self.static_hours,
             holiday: &self.holiday,
             demand: &self.demand,
-            dates: &self.context.month_dates(),
+            dates: &self.rule_dates,
             unavailable: &self.unavailable,
         })
     }
@@ -381,7 +384,7 @@ pub(crate) fn analyze_distribution(
         if night {
             counts[e].nights += 1;
         }
-        match date.weekday() {
+        match model.rule_dates[(date - context.first).num_days() as usize].weekday() {
             Weekday::Sat => counts[e].saturdays += 1,
             Weekday::Sun => counts[e].sundays += 1,
             _ => {}

@@ -14,6 +14,8 @@ export type ViewDay = {
   kind: DayKind
   /** Name des gesetzlichen Feiertags (auch an Samstag/Sonntag); sonst null */
   holiday?: string | null
+  /** Bank-/Versicherungsfeiertag: Besetzung wie am Sonntag. */
+  bankHoliday?: string | null
 }
 
 export type CellKind = "position" | "legacy" | "free" | "vacation" | "vacationUncredited" | "sick" | "other"
@@ -67,8 +69,6 @@ export type DayTotal = {
 
 export type EmployeeHours = {
   employeeId: string
-  /** Wochenstunden laut Profil – nur Information, kein Planungsziel */
-  weeklyHours: number
   monthlyTargetH: number
   absenceCreditH: number
   workedH: number

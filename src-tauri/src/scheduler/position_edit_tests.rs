@@ -504,6 +504,7 @@ fn catalog_change_makes_generated_position_draft_stale() {
 #[test]
 fn transitional_model_is_unaffected_by_position_generation() {
     let mut connection = database("model3", true);
+    super::grant_all_positions(&connection);
     let positional = generate(&mut connection, 8);
     let transitional = generate_draft(&mut connection, 2026, 12, 8, &mut |_| {}).unwrap();
     assert_eq!(

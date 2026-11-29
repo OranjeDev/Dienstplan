@@ -11,6 +11,7 @@
 //! Freiwünschen (`validate::wish_conflict`). Das Monatsziel ist einheitlich
 //! 176 h je aktivem Mitarbeiter (`targets::position_monthly_target`).
 
+use super::bank_holidays::{rule_date, BankHoliday};
 use super::calendar::MonthContext;
 use super::catalog::{PlanningCatalog, Position, PositionPermission};
 use super::holidays::Holiday;
@@ -154,7 +155,6 @@ pub struct PositionRules {
     pub free_days_after_night_block: u32,
     pub over_target_tolerance_h: f64,
     pub absence_credit_h: f64,
-    pub orientation_target_h: f64,
 }
 
 impl Default for PositionRules {
@@ -168,7 +168,6 @@ impl Default for PositionRules {
             free_days_after_night_block: config.free_days_after_night_block,
             over_target_tolerance_h: config.over_target_tolerance_h,
             absence_credit_h: config.absence_credit_h,
-            orientation_target_h: config.orientation_target_h,
         }
     }
 }
@@ -190,6 +189,10 @@ pub struct PositionPlanningInput {
     /// eine eigene Kategorie, unabhängig von Wochentag und Sonntag.
     #[serde(default)]
     pub holidays: Vec<Holiday>,
+    /// Bank-/Versicherungsfeiertage im Ladefenster (nie gleichzeitig
+    /// gesetzlicher Feiertag); für Besetzung und Fairness wie Sonntage.
+    #[serde(default)]
+    pub bank_holidays: Vec<BankHoliday>,
     /// Planungseinstellungen (Einstellungsseite). Ohne gespeicherte
     /// Einstellungen die bisherigen Standardwerte.
     #[serde(default)]
@@ -205,8 +208,17 @@ impl PositionPlanningInput {
     /// Bedarf einer Position an einem Tag nach Katalog und Einstellungen –
     /// gemeinsame Grundlage von Generator, Validierung und Verteilung.
     pub fn demand_on(&self, position: &Position, date: NaiveDate) -> u32 {
-        self.settings
-            .demand_on(&self.catalog, position, date, self.is_holiday(date))
+        self.settings.demand_on(
+            &self.catalog,
+            position,
+            self.rule_date(date),
+            self.is_holiday(date),
+        )
+    }
+
+    /// Datum, dessen Wochentagsregeln für `date` gelten (Sonntagsbehandlung).
+    pub fn rule_date(&self, date: NaiveDate) -> NaiveDate {
+        rule_date(date, self.bank_holidays.iter().any(|day| day.date == date))
     }
 }
 
@@ -505,13 +517,10 @@ pub fn validate_positions(
                 ConflictCode::ExcludedEmployeeAssigned,
                 format!("{who} ist von der automatischen Planung ausgeschlossen, hat aber {code} am {}.", fmt(date)),
             ));
-        } else if !employee.active || employee.weekly_hours <= 0.0 {
+        } else if !employee.active {
             conflicts.push(error(
                 ConflictCode::NotPlannableAssigned,
-                format!(
-                    "{who} ist inaktiv oder hat 0 Wochenstunden, hat aber {code} am {}.",
-                    fmt(date)
-                ),
+                format!("{who} ist inaktiv, hat aber {code} am {}.", fmt(date)),
             ));
         }
 
@@ -557,7 +566,7 @@ pub fn validate_positions(
                 ),
             ));
         }
-        if !shift.workdays.applies_to(date) {
+        if !shift.workdays.applies_to(input.rule_date(date)) {
             conflicts.push(error(
                 ConflictCode::PositionNotOnWorkday,
                 format!(
@@ -936,7 +945,6 @@ pub fn validate_positions(
             exclusion_note: employee.exclusion_note.clone(),
             target: EmployeeTarget {
                 employee_id: employee.id.clone(),
-                weekly_hours: employee.weekly_hours,
                 weekdays,
                 monthly_target_h,
                 absence_days,
@@ -947,7 +955,6 @@ pub fn validate_positions(
                 cap_h: round2((max_total_h - already).max(0.0)),
                 max_total_h: round2(max_total_h),
                 fixed_over_cap: already > max_total_h + 1e-9,
-                orientation_delta_h: round2(monthly_target_h - rules.orientation_target_h),
             },
             draft_shifts,
             draft_hours: round2(draft_hours),

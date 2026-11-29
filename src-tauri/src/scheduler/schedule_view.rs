@@ -39,6 +39,9 @@ pub struct ViewDay {
     /// Name des gesetzlichen Feiertags – unabhängig von Wochentag und Dienst.
     /// Ein Feiertag am Samstag oder Sonntag bleibt als Feiertag erkennbar.
     pub holiday: Option<String>,
+    /// Bank-/Versicherungsfeiertag (Name); `kind` bleibt der echte Wochentag.
+    #[serde(default)]
+    pub bank_holiday: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,7 +126,6 @@ pub struct DayTotal {
 #[serde(rename_all = "camelCase")]
 pub struct EmployeeHours {
     pub employee_id: String,
-    pub weekly_hours: f64,
     pub monthly_target_h: f64,
     pub absence_credit_h: f64,
     /// Stunden aus Arbeitsdiensten im Monat (tatsächliche Dauer).
@@ -182,6 +184,7 @@ pub fn month_days(context: &MonthContext) -> Vec<ViewDay> {
                 _ => DayKind::Weekday,
             },
             holiday: None,
+            bank_holiday: None,
         })
         .collect()
 }
@@ -336,7 +339,6 @@ pub fn month_view(input: &PositionPlanningInput) -> Result<MonthView, String> {
         .iter()
         .map(|stats| EmployeeHours {
             employee_id: stats.employee_id.clone(),
-            weekly_hours: stats.target.weekly_hours,
             monthly_target_h: stats.target.monthly_target_h,
             absence_credit_h: stats.target.absence_credit_h,
             worked_h: stats.target.fixed_work_h,
@@ -373,6 +375,11 @@ pub fn month_view(input: &PositionPlanningInput) -> Result<MonthView, String> {
                     .iter()
                     .find(|holiday| holiday.date == day.date)
                     .map(|holiday| holiday.name.clone());
+                day.bank_holiday = input
+                    .bank_holidays
+                    .iter()
+                    .find(|bank| bank.date == day.date)
+                    .map(|bank| bank.name.clone());
             }
             days
         },

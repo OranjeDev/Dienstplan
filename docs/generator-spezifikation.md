@@ -1437,3 +1437,38 @@ Mindeststunden mit Standard 173 h):
   und Sperre bleiben unberührt.
 - **Zurückgestellt:** Mindestzahl freier Tage, Mindestzahl freier Wochenenden,
   Mindest-/Höchstbesetzung und Stundenkonto für Über-/Minusstunden.
+
+## Bank-/Versicherungsfeiertage
+
+Eigene Kategorie, getrennt von den gesetzlichen Feiertagen (`bank_holidays.rs`).
+Gespeichert als JSON-Wert `bank_holidays` in `app_settings`, keine Migration.
+Standard: alles aus. Wählbar sind 24.12., 31.12. (jährlich) und einzelne
+betriebliche Sondertage. Das Bundesland bleibt eine betriebsweite Einstellung.
+
+| Bereich | Regel an einem aktiven Tag |
+| --- | --- |
+| Sollbesetzung | wie Sonntag: nur sonntags laufende Schichten, Sonntagsbedarf |
+| Manuelle Eintragung, Validierung | Schichten ohne Sonntag sind nicht zulässig |
+| Fairness, Qualitätsbericht | zählt als Sonntagsdienst, nicht als Samstag oder gesetzlicher Feiertag |
+| Wochenendpaarung Sa/So | unverändert nach Kalender |
+| Urlaubszählung, Stundengutschrift, Monatsziel | unverändert |
+| Gleichzeitig gesetzlicher Feiertag | der gesetzliche Feiertag gilt (vorläufig, offen) |
+
+Das Datum selbst wird nicht verändert. Entwürfe veralten nur, wenn sich die
+wirksamen Tage im Ladefenster ändern.
+
+## Dienstprofile und Wochenstunden entfallen
+
+Dieser Abschnitt hat Vorrang vor allen früheren Aussagen zu Schichtprofilen,
+individuellen Berechtigungen, `weekly_hours` und „Wochenstunden / 5 × Werktage“.
+
+- **Berechtigung:** ausschließlich Positionsfreigaben. Im Übergangsmodell darf
+  einen Schichttyp übernehmen, wer eine Freigabe für eine aktive Position einer
+  aktiven Katalogschicht gleichen Namens hat (Früh, Tag, Spät, Nacht); die
+  Schicht „IK3“ zählt als „Tag“.
+- **Planbar:** aktiv und nicht von der automatischen Planung ausgeschlossen.
+- **Monatsziel (beide Modelle):** 176 h je aktivem Mitarbeiter.
+- **Obergrenze (beide Modelle):** eingestellte Höchststunden (Standard 184 h).
+  Mindeststunden und Dienst-Zielbereiche gelten weiter nur für Modell 2.
+- **Daten:** Migration v7 setzt Mitarbeiter mit bisher 0 Wochenstunden einmalig
+  auf „ausgeschlossen“. Die alten Spalten bleiben erhalten, ohne Verwendung.

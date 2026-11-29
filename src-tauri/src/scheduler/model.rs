@@ -140,10 +140,12 @@ pub fn default_shift_defs() -> Vec<ShiftDef> {
 pub struct ShiftSet(u8);
 
 impl ShiftSet {
+    #[cfg(test)]
     pub fn empty() -> Self {
         ShiftSet(0)
     }
 
+    #[cfg(test)]
     pub fn of(kinds: &[ShiftKind]) -> Self {
         let mut set = ShiftSet::empty();
         for kind in kinds {
@@ -173,59 +175,18 @@ impl ShiftSet {
     }
 }
 
-/// Individuelle Berechtigungen (Spalten `individual_*`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct IndividualPermissions {
-    pub early: bool,
-    pub day: bool,
-    pub late: bool,
-    pub night: bool,
-}
-
-/// Abbildung Schichtprofil → erlaubte Schichten (Spezifikation Abschnitt 3).
-///
-/// Unbekannte Profile erlauben keine Schicht (sichere Voreinstellung); die
-/// Machbarkeitsprüfung weist sie aus.
-pub fn allowed_shifts(profile: &str, individual: IndividualPermissions) -> ShiftSet {
-    use ShiftKind::*;
-    match profile {
-        "Alle Dienste" => ShiftSet::of(&[Early, Day, Late, Night]),
-        "Nur Früh" => ShiftSet::of(&[Early, Day]),
-        "Nur Spät" => ShiftSet::of(&[Late]),
-        "Nur Nacht" => ShiftSet::of(&[Night]),
-        "Früh + Spät" => ShiftSet::of(&[Early, Day, Late]),
-        "Früh + Nacht" => ShiftSet::of(&[Early, Day, Night]),
-        "Spät + Nacht" => ShiftSet::of(&[Late, Night]),
-        "Individuell" => {
-            let mut set = ShiftSet::empty();
-            if individual.early {
-                set.insert(Early);
-            }
-            if individual.day {
-                set.insert(Day);
-            }
-            if individual.late {
-                set.insert(Late);
-            }
-            if individual.night {
-                set.insert(Night);
-            }
-            set
-        }
-        _ => ShiftSet::empty(),
+/// Schichttyp, den eine Katalogschicht dieses Namens vertritt (Übergangsmodell):
+/// „Früh“, „Tag“, „Spät“ oder „Nacht“, ohne Rücksicht auf Groß-/Kleinschreibung.
+/// Die Standardschicht „IK3“ (08:00–16:00) zählt ebenfalls als „Tag“.
+pub fn shift_kind_for_name(name: &str) -> Option<ShiftKind> {
+    let name = name.trim().to_lowercase();
+    if name == "ik3" {
+        return Some(ShiftKind::Day);
     }
+    ShiftKind::ALL
+        .into_iter()
+        .find(|kind| kind.label().to_lowercase() == name)
 }
-
-pub const KNOWN_PROFILES: [&str; 8] = [
-    "Alle Dienste",
-    "Nur Früh",
-    "Nur Spät",
-    "Nur Nacht",
-    "Früh + Spät",
-    "Früh + Nacht",
-    "Spät + Nacht",
-    "Individuell",
-];
 
 // ---------------------------------------------------------------------------
 // Bestehende Einträge, Wünsche, Mitarbeiter
@@ -318,9 +279,8 @@ pub struct PlanEmployee {
     pub id: String,
     pub display_name: String,
     pub active: bool,
-    pub weekly_hours: f64,
     pub contract_type: String,
-    pub shift_profile: String,
+    /// Schichttypen laut Positionsfreigaben (nur Übergangsmodell).
     pub allowed: ShiftSet,
     pub excluded: bool,
     pub exclusion_note: String,
@@ -328,9 +288,9 @@ pub struct PlanEmployee {
 
 impl PlanEmployee {
     /// Darf der Generator diesen Mitarbeiter einplanen?
-    /// Zentrale Stelle für Ausschluss, Inaktivität und 0 Wochenstunden.
+    /// Zentrale Stelle für Ausschluss und Inaktivität.
     pub fn is_plannable(&self) -> bool {
-        self.active && !self.excluded && self.weekly_hours > 0.0
+        self.active && !self.excluded
     }
 }
 
@@ -399,13 +359,14 @@ pub struct PlannerConfig {
     pub over_target_tolerance_h: f64,
     /// Anrechnung je Urlaubs-/Krankheitstag.
     pub absence_credit_h: f64,
-    /// Orientierungswert (nur Anzeige).
-    pub orientation_target_h: f64,
     pub weights: Weights,
     pub max_iterations: u32,
     /// Sicherheitslimit; im Normalfall endet die Suche über `max_iterations`.
     pub time_budget_ms: u64,
     pub seed: u64,
+    /// Bank-/Versicherungsfeiertage: Bedarf wie am Sonntag.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bank_holidays: Vec<chrono::NaiveDate>,
 }
 
 impl Default for PlannerConfig {
@@ -419,11 +380,11 @@ impl Default for PlannerConfig {
             free_days_after_night_block: 2,
             over_target_tolerance_h: 8.0,
             absence_credit_h: 8.0,
-            orientation_target_h: 176.0,
             weights: Weights::default(),
             max_iterations: 30_000,
             time_budget_ms: 10_000,
             seed: 1,
+            bank_holidays: Vec::new(),
         }
     }
 }
@@ -443,7 +404,9 @@ impl PlannerConfig {
 
     /// Bedarf einer Schicht an einem bestimmten Kalendertag.
     pub fn demand_on(&self, kind: ShiftKind, date: chrono::NaiveDate) -> u32 {
-        self.shift_def(kind).demand_on(date)
+        let bank_holiday = self.bank_holidays.contains(&date);
+        self.shift_def(kind)
+            .demand_on(super::bank_holidays::rule_date(date, bank_holiday))
     }
 
     /// Tagesbedarf an einem bestimmten Kalendertag.
@@ -520,7 +483,8 @@ pub enum ConflictCode {
     ExcludedEmployeeAssigned,
     NotPlannableAssigned,
     UnknownEmployee,
-    ProfileViolation,
+    #[serde(alias = "PROFILE_VIOLATION")]
+    ShiftNotPermitted,
     /// Entwurfsdienst an einem Tag ohne Bedarf dieser Schicht (z. B. Tag am Wochenende).
     ShiftNotOnWorkday,
     AbsenceOverlap,
@@ -571,10 +535,13 @@ pub enum ConflictCode {
     OverstaffedFixed,
     Overstaffed,
     NoEligibleEmployees,
-    UnknownProfile,
+    #[serde(alias = "UNKNOWN_PROFILE")]
+    NoShiftPermission,
     UnknownEntryType,
     // Hinweise
     WishNormalViolated,
+    /// Wird nicht mehr erzeugt; nur zum Lesen gespeicherter Altberichte.
+    #[allow(dead_code)]
     ContractVsOrientation,
     HolidaysNotConsidered,
     ExcludedInfo,
