@@ -1,5 +1,6 @@
 mod database;
 mod database_startup;
+mod export;
 mod migrations;
 mod scheduler;
 
@@ -7,6 +8,7 @@ mod scheduler;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let error = database::initialize_database(app.handle()).err();
             tauri::Manager::manage(app, database_startup::DatabaseStartupState::new(error));
@@ -39,6 +41,8 @@ pub fn run() {
             scheduler::commands::delete_schedule_draft_command,
             scheduler::commands::update_position_draft_command,
             scheduler::commands::get_month_schedule_command,
+            export::save_schedule_xlsx_command,
+            export::save_schedule_pdf_command,
             scheduler::sickness::record_sickness_command,
             scheduler::bank_holidays::get_bank_holiday_settings_command,
             scheduler::bank_holidays::set_bank_holiday_settings_command,

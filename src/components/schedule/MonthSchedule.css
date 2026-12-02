@@ -802,6 +802,94 @@
   font-weight: 700;
 }
 
+/* Exportdialog */
+.sched-export-open {
+  margin-left: auto;
+}
+
+.sched-export-open:disabled,
+.sched-export-run:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sched-export-group {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+
+.sched-export-group legend,
+.sched-export-employee {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.sched-export-group legend {
+  margin-bottom: 5px;
+  padding: 0;
+}
+
+.sched-export-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--sched-border);
+  border-radius: 8px;
+  background: var(--sched-surface);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.sched-export-option.active {
+  border-color: #d58e12;
+  background: var(--sched-warning-bg);
+}
+
+.sched-export-option small {
+  display: block;
+  color: var(--sched-muted);
+}
+
+.sched-export-employee {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.sched-export-employee select {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid #d2cbc0;
+  border-radius: 7px;
+  background: var(--sched-surface);
+  color: var(--sched-text);
+  font: inherit;
+  font-weight: 400;
+}
+
+.sched-export-saved {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--sched-ok-bg);
+  color: var(--sched-ok-fg);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.sched-export-saved button {
+  flex-shrink: 0;
+}
+
 /* ---------- Hinweise und Spaltengruppen (Mindeststunden, Sonntage/Feiertage) ---------- */
 
 .sched-notes {

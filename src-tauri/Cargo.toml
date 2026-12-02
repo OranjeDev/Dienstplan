@@ -22,6 +22,8 @@ chrono = { version = "0.4", default-features = false, features = ["std", "serde"
 rand = { version = "0.9", default-features = false, features = ["std", "os_rng"] }
 rand_chacha = "0.9"
 sha2 = "0.10"
+tauri-plugin-dialog = "2"
+rust_xlsxwriter = "0.105"
 
 [profile.release]
 codegen-units = 1
@@ -29,3 +31,6 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+[dev-dependencies]
+zip = { version = "9", default-features = false, features = ["deflate"] }

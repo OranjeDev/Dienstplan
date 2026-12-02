@@ -15,6 +15,7 @@ import CoverageSummary from "./components/schedule/CoverageSummary"
 import HoursSummary from "./components/schedule/HoursSummary"
 import FairnessSummary from "./components/schedule/FairnessSummary"
 import ScheduleLegend from "./components/schedule/ScheduleLegend"
+import ExportDialog from "./components/schedule/ExportDialog"
 import ShiftCellDialog from "./components/schedule/ShiftCellDialog"
 import { cellKey, indexMonthView } from "./components/schedule/scheduleHelpers"
 import { sortEmployeesByName } from "./lib/employeeOrder"
@@ -53,6 +54,7 @@ function Planner() {
   const [monthError, setMonthError] = useState("")
   const [catalog, setCatalog] = useState<CatalogOverview | null>(null)
   const [matrix, setMatrix] = useState<PermissionMatrix | null>(null)
+  const [exportOpen, setExportOpen] = useState(false)
   const [cellBusy, setCellBusy] = useState(false)
   const [cellError, setCellError] = useState("")
 
@@ -258,6 +260,10 @@ function Planner() {
   }, [employees, monthView])
 
   const monthIndex = useMemo(() => (monthView ? indexMonthView(monthView) : null), [monthView])
+
+  // Nur der vollständig geladene, angezeigte Monat ist exportierbar.
+  const exportReady =
+    !monthError && matrixEmployees.length > 0 && monthView?.year === viewYear && monthView.month === viewMonth
 
   const getShift = (employeeId: string, date: string) =>
     shifts.find((shift) => shift.employeeId === employeeId && shift.date === date)
@@ -641,6 +647,15 @@ function Planner() {
               <button className="secondary-button" onClick={goToCurrentMonth}>
                 Aktueller Monat
               </button>
+
+              <button
+                className="secondary-button sched-export-open"
+                onClick={() => setExportOpen(true)}
+                disabled={!exportReady}
+                title="Angezeigten Monat als Excel oder PDF exportieren"
+              >
+                ⤓ Exportieren
+              </button>
             </div>
 
             <ReleaseBanner year={viewYear} month={viewMonth} refreshKey={shifts} />
@@ -703,6 +718,10 @@ function Planner() {
           </>
         )}
       </main>
+
+      {exportOpen && exportReady && monthView && (
+        <ExportDialog view={monthView} employees={matrixEmployees} onClose={() => setExportOpen(false)} />
+      )}
 
       {selectedShift && (
         <ShiftCellDialog
