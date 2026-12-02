@@ -14,12 +14,15 @@
 use super::bank_holidays::{rule_date, BankHoliday};
 use super::calendar::MonthContext;
 use super::catalog::{PlanningCatalog, Position, PositionPermission};
+use super::fairness_history::FairnessHistory;
+use super::free_days::{decimal, DayUse, FreeDays, FREE_STATUS_ABOVE, FREE_STATUS_BELOW};
 use super::holidays::Holiday;
 use super::model::{
     default_shift_defs, Conflict, ConflictCode, PlanEmployee, PlannerConfig, Severity, ShiftKind,
     Source, Wish,
 };
 use super::planning_settings::PlanningSettings;
+use super::position_balance::HOURS_PER_DUTY;
 use super::sequence_rules::{
     absolute_minute, anchor, check_sequence, involves_draft, SequenceLimits, TimedWork,
 };
@@ -66,6 +69,17 @@ impl PositionEntryKind {
     /// Abwesenheit mit Stundengutschrift (Urlaub, Krank).
     pub fn is_absence(&self) -> bool {
         matches!(self, PositionEntryKind::Vacation | PositionEntryKind::Sick)
+    }
+
+    /// Wertung für die freien Tage je Woche (siehe [`super::free_days`]):
+    /// Urlaub (auch ohne Gutschrift), Krank und Unbekanntes zählen weder als
+    /// frei noch zum Bezugszeitraum.
+    pub fn day_use(&self) -> DayUse {
+        match self {
+            PositionEntryKind::Work { .. } => DayUse::Work,
+            PositionEntryKind::Free => DayUse::Free,
+            _ => DayUse::Excluded,
+        }
     }
 
     /// Urlaubstag ohne Gutschrift (nicht gezählter Tag einer genehmigten Spanne).
@@ -197,6 +211,11 @@ pub struct PositionPlanningInput {
     /// Einstellungen die bisherigen Standardwerte.
     #[serde(default)]
     pub settings: PlanningSettings,
+    /// Sonntags- und Feiertagsdienste der Vormonate (monatsübergreifende
+    /// Fairness). Leer, wenn der Rückblick ausgeschaltet ist oder keine
+    /// übernommenen Dienste vorliegen.
+    #[serde(default)]
+    pub history: FairnessHistory,
 }
 
 impl PositionPlanningInput {
@@ -274,6 +293,18 @@ pub struct PositionEmployeeStats {
     /// Fehlstunden bis zu den Mindeststunden (Gesamt = gearbeitet + Gutschrift); 0 = erreicht.
     #[serde(default)]
     pub min_shortfall_h: f64,
+    /// Ursache der Fehlstunden (`SHORTFALL_*`); leer ohne Fehlstunden.
+    #[serde(default)]
+    pub min_shortfall_reason: String,
+    /// Freie Tage im Monat (siehe [`super::free_days`]).
+    #[serde(default)]
+    pub free_days: FreeDays,
+    /// Durchschnitt freier Tage je Woche im Bezugszeitraum.
+    #[serde(default)]
+    pub free_days_per_week: f64,
+    /// `FREE_STATUS_*`; leer für inaktive Personen.
+    #[serde(default)]
+    pub free_days_status: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -304,26 +335,57 @@ fn fmt(date: NaiveDate) -> String {
     date.format("%d.%m.%Y").to_string()
 }
 
+/// Ursache der Fehlstunden unter den Mindeststunden (Modell 2).
+pub const SHORTFALL_NO_PERMISSION: &str = "keine Einsatzberechtigung";
+pub const SHORTFALL_STRUCTURAL: &str = "Bedarf reicht nicht für alle";
+pub const SHORTFALL_AVAILABILITY: &str = "zu wenige verfügbare Tage";
+/// Offene Plätze nur auf Positionen ohne Berechtigung der Person.
+pub const SHORTFALL_PERMISSIONS: &str = "offener Bedarf ohne Berechtigung";
+/// Offene Plätze mit Berechtigung an freien Tagen (noch planbar, sofern
+/// Ruhezeit, Dienstfolgen und Obergrenze es zulassen).
+pub const SHORTFALL_OPEN_PERMITTED: &str = "offene Plätze mit Berechtigung";
+/// Bedarf vollständig besetzt; keine Dienste über den Bedarf hinaus.
+pub const SHORTFALL_DISTRIBUTION: &str = "Verteilung";
+
+/// Person unter den Mindeststunden.
+struct Shortfall {
+    /// Index in `employees`.
+    e: usize,
+    /// Index in den Mitarbeiterstatistiken.
+    stat: usize,
+    total: f64,
+    shortfall: f64,
+    /// Stunden, die mit zusätzlichen Diensten an freien Tagen ohne Eintrag
+    /// höchstens erreichbar wären, ohne die Untergrenze freier Tage zu unterschreiten.
+    reachable: f64,
+    /// Offene Plätze an Tagen ohne Eintrag, für die die Person berechtigt ist.
+    open_permitted: u32,
+    /// Kürzel der offenen Positionen an Tagen ohne Eintrag ohne Berechtigung.
+    open_unpermitted: BTreeSet<String>,
+}
+
 /// Weiche Mindeststunden (Modell 2, Abschnitt 26): je aktiver, planbarer Person
-/// mit Fehlstunden ein Hinweis (Info) mit Ist, Minimum, Fehlstunden und – falls
-/// erkennbar – Ursache; reicht der Positionsbedarf rechnerisch nicht für alle,
-/// zusätzlich ein zusammengefasster Hinweis. Nichts davon ändert Planstatus
-/// oder Freigabe. `short`: (Index, Gesamtstunden, Fehlstunden);
+/// mit Fehlstunden ein Hinweis (Info) mit Ist, Minimum, Fehlstunden und
+/// Ursache; reicht der Positionsbedarf rechnerisch nicht für alle, zusätzlich
+/// ein zusammengefasster Hinweis. Nichts davon ändert Planstatus oder Freigabe.
 /// `group`: Gutschrift + Altdienststunden je Person der Vergleichsgruppe.
+/// Liefert außerdem die Ursache je Statistikindex.
 fn assess_min_hours(
     input: &PositionPlanningInput,
     employees: &[&PlanEmployee],
-    short: &[(usize, f64, f64)],
+    short: &[Shortfall],
     group: &[f64],
     required_hours: f64,
-) -> Vec<Conflict> {
+) -> (Vec<Conflict>, Vec<(usize, &'static str)>) {
     let min_h = input.settings.min_monthly_hours;
     let mut conflicts = Vec::new();
+    let mut reasons = Vec::new();
     if min_h <= 0.0 || group.is_empty() {
-        return conflicts;
+        return (conflicts, reasons);
     }
     let average = (required_hours + group.iter().sum::<f64>()) / group.len() as f64;
-    if average + 1e-9 < min_h {
+    let structural = average + 1e-9 < min_h;
+    if structural {
         conflicts.push(Conflict::new(
             ConflictCode::StructuralHoursGap,
             Severity::Info,
@@ -335,7 +397,8 @@ fn assess_min_hours(
             ),
         ));
     }
-    for &(e, total, shortfall) in short {
+    for item in short {
+        let (e, total, shortfall) = (item.e, item.total, item.shortfall);
         let employee = employees[e];
         let permitted = input.catalog.positions.iter().any(|position| {
             input.catalog.is_plannable(position)
@@ -345,11 +408,50 @@ fn assess_min_hours(
                         && permission.position_id == position.id
                 })
         });
-        let reason = if !permitted {
-            " Ursache: keine Einsatzberechtigung für eine aktive Position."
+        let (code, reason) = if !permitted {
+            (
+                SHORTFALL_NO_PERMISSION,
+                " Ursache: keine Einsatzberechtigung für eine aktive Position.".to_string(),
+            )
+        } else if structural {
+            (
+                SHORTFALL_STRUCTURAL,
+                format!(
+                    " Ursache: Der Positionsbedarf reicht nicht für alle (Ø {} h); zusätzliche Dienste über den Bedarf werden nicht geplant.",
+                    hours_label(average)
+                ),
+            )
+        } else if item.reachable + 1e-9 < min_h {
+            (
+                SHORTFALL_AVAILABILITY,
+                format!(
+                    " Ursache: Abwesenheiten, Frei-Einträge und die Untergrenze freier Tage lassen höchstens {} h zu.",
+                    hours_label(item.reachable)
+                ),
+            )
+        } else if item.open_permitted > 0 {
+            (
+                SHORTFALL_OPEN_PERMITTED,
+                format!(
+                    " Ursache: {} offene Plätze mit Berechtigung an freien Tagen – noch planbar, soweit Ruhezeit, Dienstfolgen und Obergrenze es zulassen.",
+                    item.open_permitted
+                ),
+            )
+        } else if !item.open_unpermitted.is_empty() {
+            (
+                SHORTFALL_PERMISSIONS,
+                format!(
+                    " Ursache: Offener Bedarf an freien Tagen nur auf Positionen ohne Berechtigung ({}); Einsatzberechtigungen prüfen.",
+                    item.open_unpermitted.iter().cloned().collect::<Vec<_>>().join(", ")
+                ),
+            )
         } else {
-            ""
+            (
+                SHORTFALL_DISTRIBUTION,
+                " Ursache: Verteilung – der Bedarf an den freien Tagen ist bereits durch andere besetzt; es werden keine Dienste über den Bedarf hinaus geplant.".to_string(),
+            )
         };
+        reasons.push((item.stat, code));
         conflicts.push(
             Conflict::new(
                 ConflictCode::MinHoursShortfall,
@@ -365,6 +467,81 @@ fn assess_min_hours(
             )
             .employee(&employee.id),
         );
+    }
+    (conflicts, reasons)
+}
+
+/// Freie Tage je Woche (Monatsdurchschnitt): unter dem Bereich eine Warnung je
+/// Person; darüber ein Hinweis je Person – reicht der Bedarf strukturell nicht
+/// für die Mindeststunden, ein zusammengefasster Hinweis. `entries`:
+/// (Index, freie Tage) der aktiven, planbaren Personen.
+fn assess_free_days(
+    input: &PositionPlanningInput,
+    employees: &[&PlanEmployee],
+    entries: &[(usize, FreeDays)],
+    structural: bool,
+) -> Vec<Conflict> {
+    let range = input.settings.free_days_per_week;
+    let target = format!("{}–{}", decimal(range.min), decimal(range.max));
+    let mut conflicts = Vec::new();
+    let mut above = Vec::new();
+    for &(e, free) in entries {
+        let employee = employees[e];
+        let (low, high) = free.bounds(range);
+        let detail = format!(
+            "{} freie Tage in {} Bezugstagen (Ø {} je Woche; Ziel {target}, also {}–{} Tage){}",
+            free.free_days,
+            free.reference_days,
+            decimal(free.per_week()),
+            decimal(low),
+            decimal(high),
+            if free.excluded_days > 0 {
+                format!(
+                    "; {} Tage Urlaub/Krank zählen weder als frei noch zum Bezugszeitraum",
+                    free.excluded_days
+                )
+            } else {
+                String::new()
+            }
+        );
+        match free.status(range) {
+            FREE_STATUS_BELOW => conflicts.push(
+                Conflict::new(
+                    ConflictCode::FreeDaysBelowRange,
+                    Severity::Warning,
+                    format!(
+                        "{}: zu wenige freie Tage – {detail}.",
+                        employee.display_name
+                    ),
+                )
+                .employee(&employee.id),
+            ),
+            FREE_STATUS_ABOVE if !structural => conflicts.push(
+                Conflict::new(
+                    ConflictCode::FreeDaysAboveRange,
+                    Severity::Info,
+                    format!(
+                        "{}: mehr freie Tage als vorgesehen – {detail}.",
+                        employee.display_name
+                    ),
+                )
+                .employee(&employee.id),
+            ),
+            FREE_STATUS_ABOVE => above.push(employee.display_name.clone()),
+            _ => {}
+        }
+    }
+    if !above.is_empty() {
+        conflicts.push(Conflict::new(
+            ConflictCode::FreeDaysAboveRange,
+            Severity::Info,
+            format!(
+                "{} Personen haben mehr als {} freie Tage je Woche ({}). Ursache: Der Positionsbedarf reicht nicht für die Mindeststunden aller; es werden keine Dienste über den Bedarf hinaus geplant.",
+                above.len(),
+                decimal(range.max),
+                above.join(", ")
+            ),
+        ));
     }
     conflicts
 }
@@ -851,7 +1028,10 @@ pub fn validate_positions(
     // Mindeststunden: Gutschrift + Altdienststunden der aktiven, planbaren
     // Personen und deren Fehlstunden (Index, Gesamtstunden, Fehlstunden).
     let mut min_group: Vec<f64> = Vec::new();
-    let mut min_short: Vec<(usize, f64, f64)> = Vec::new();
+    let mut min_short: Vec<Shortfall> = Vec::new();
+    // Freie Tage der aktiven, planbaren Personen.
+    let mut free_group: Vec<(usize, FreeDays)> = Vec::new();
+    let free_range = input.settings.free_days_per_week;
     for (e, employee) in employees.iter().enumerate() {
         let (
             mut absence_days,
@@ -863,8 +1043,16 @@ pub fn validate_positions(
         ) = (0u32, 0i64, 0u32, 0i64, 0u32, 0u32);
         let mut per_position: BTreeMap<String, u32> = BTreeMap::new();
         let mut legacy_min = 0i64;
+        // Tage ohne jeden Eintrag (Wunschfrei ohne Dienst eingeschlossen).
+        let mut open_days = 0u32;
+        let free = FreeDays::count(context.month_indices().map(|i| {
+            timeline[e][i]
+                .as_ref()
+                .map_or(DayUse::Free, |slot| slot.kind.day_use())
+        }));
         for i in context.month_indices() {
             let Some(slot) = &timeline[e][i] else {
+                open_days += 1;
                 continue;
             };
             match &slot.kind {
@@ -911,8 +1099,37 @@ pub fn validate_positions(
         let min_shortfall_h = round2((min_total_h - total).max(0.0));
         if employee.active && plannable {
             min_group.push(absence_credit_h + legacy_min as f64 / 60.0);
+            free_group.push((e, free));
             if min_shortfall_h > 0.0 {
-                min_short.push((e, total, min_shortfall_h));
+                // Zusätzliche Dienste nur an Tagen ohne Eintrag und nur so viele,
+                // dass die Untergrenze freier Tage gehalten wird.
+                let spare = (free.free_days as f64 - free.bounds(free_range).0)
+                    .floor()
+                    .clamp(0.0, open_days as f64);
+                // Offene Plätze an Tagen ohne Eintrag: mit bzw. ohne Berechtigung.
+                let (mut open_permitted, mut open_unpermitted) = (0u32, BTreeSet::new());
+                for item in coverage.iter().filter(|item| item.assigned < item.required) {
+                    let empty = context
+                        .index_of(item.date)
+                        .is_some_and(|i| timeline[e][i].is_none());
+                    if !empty {
+                        continue;
+                    }
+                    if permitted.contains(&(employee.id.as_str(), item.position_id.as_str())) {
+                        open_permitted += item.required - item.assigned;
+                    } else {
+                        open_unpermitted.insert(item.code.clone());
+                    }
+                }
+                min_short.push(Shortfall {
+                    e,
+                    stat: stats.len(),
+                    total,
+                    shortfall: min_shortfall_h,
+                    reachable: (total + spare * HOURS_PER_DUTY).min(max_total_h),
+                    open_permitted,
+                    open_unpermitted,
+                });
             }
         }
         let duty_status = duty_target_status(employee.active, duties, duty_range);
@@ -973,16 +1190,54 @@ pub fn validate_positions(
             legacy_entries: legacy,
             min_total_h: round2(min_total_h),
             min_shortfall_h,
+            min_shortfall_reason: String::new(),
+            free_days: free,
+            free_days_per_week: round2(free.per_week()),
+            free_days_status: if employee.active {
+                free.status(free_range).to_string()
+            } else {
+                String::new()
+            },
         });
     }
 
-    conflicts.extend(assess_min_hours(
+    let (min_conflicts, reasons) =
+        assess_min_hours(input, &employees, &min_short, &min_group, required_hours);
+    conflicts.extend(min_conflicts);
+    for (stat, reason) in reasons {
+        stats[stat].min_shortfall_reason = reason.to_string();
+    }
+    let hours_structural = !min_group.is_empty()
+        && (required_hours + min_group.iter().sum::<f64>()) / (min_group.len() as f64) + 1e-9
+            < input.settings.min_monthly_hours;
+    conflicts.extend(assess_free_days(
         input,
         &employees,
-        &min_short,
-        &min_group,
-        required_hours,
+        &free_group,
+        hours_structural,
     ));
+    for message in
+        input
+            .settings
+            .rule_conflicts(context.month, context.days_in_month as u32, HOURS_PER_DUTY)
+    {
+        conflicts.push(Conflict::new(
+            ConflictCode::PlanningRuleConflict,
+            Severity::Info,
+            format!("Einstellungen: {message} Besetzung und harte Regeln gehen vor; die übrigen Ziele werden so gut wie möglich erreicht."),
+        ));
+    }
+    let month_has_holiday = input
+        .holidays
+        .iter()
+        .any(|holiday| context.contains(holiday.date));
+    for note in input.history.notes(month_has_holiday) {
+        conflicts.push(Conflict::new(
+            ConflictCode::FairnessHistoryNote,
+            Severity::Info,
+            note,
+        ));
+    }
 
     conflicts.push(Conflict::new(
         ConflictCode::HolidaysNotConsidered,

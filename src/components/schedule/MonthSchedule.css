@@ -801,3 +801,22 @@
   color: #3f6f9f;
   font-weight: 700;
 }
+
+/* ---------- Hinweise und Spaltengruppen (Mindeststunden, Sonntage/Feiertage) ---------- */
+
+.sched-notes {
+  margin: 0 0 8px;
+  padding: 6px 10px 6px 24px;
+  border-radius: 8px;
+  background: var(--sched-missing-bg, #fff4e5);
+  color: var(--sched-text);
+  font-size: 11px;
+}
+
+.sched-notes li + li {
+  margin-top: 2px;
+}
+
+.sched-summary-table .sched-th-group {
+  text-align: center;
+}

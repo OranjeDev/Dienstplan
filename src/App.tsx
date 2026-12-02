@@ -13,6 +13,7 @@ import PlanningSettingsView from "./components/PlanningSettingsView"
 import MonthMatrix, { type MatrixEmployee } from "./components/schedule/MonthMatrix"
 import CoverageSummary from "./components/schedule/CoverageSummary"
 import HoursSummary from "./components/schedule/HoursSummary"
+import FairnessSummary from "./components/schedule/FairnessSummary"
 import ScheduleLegend from "./components/schedule/ScheduleLegend"
 import ShiftCellDialog from "./components/schedule/ShiftCellDialog"
 import { cellKey, indexMonthView } from "./components/schedule/scheduleHelpers"
@@ -695,6 +696,7 @@ function Planner() {
                 <div className="sched-panels">
                   <CoverageSummary view={monthView} />
                   <HoursSummary view={monthView} employees={matrixEmployees} />
+                  <FairnessSummary view={monthView} employees={matrixEmployees} />
                 </div>
               </>
             )}

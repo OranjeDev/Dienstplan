@@ -37,6 +37,7 @@
 //! Fest-Freiwunsch. Mitarbeiter außerhalb einer Vergleichsgruppe gehen dort
 //! nicht ein (keine künstliche Gleichverteilung).
 
+use super::fairness_history::{adjust, carry};
 use chrono::{Datelike, NaiveDate, Weekday};
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
@@ -150,6 +151,18 @@ pub struct PoolSpec<'a> {
     /// der Tag ein Samstag oder Sonntag ist (dann zählt der Dienst in beiden
     /// Kategorien, aber nur als ein Dienst).
     pub holiday: &'a [bool],
+    /// Sonntags-/Feiertagsdienste der Vormonate (monatsübergreifende
+    /// Fairness); `None` = nur innerhalb des Monats verteilen.
+    pub history: Option<&'a PoolHistory>,
+}
+
+/// Vormonate je Mitarbeiterindex (siehe [`super::fairness_history`]).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PoolHistory {
+    pub sundays: Vec<f64>,
+    pub holidays: Vec<f64>,
+    /// Monate des Rückblicks mit mindestens einem Arbeitsdienst.
+    pub months: Vec<f64>,
 }
 
 /// Vergleichsgruppen und faire Anteile je Fairnessbereich.
@@ -174,6 +187,10 @@ pub struct Pools {
     pub fair_saturdays: Vec<f64>,
     pub fair_sundays: Vec<f64>,
     pub fair_holidays: Vec<f64>,
+    /// Rückstand (positiv) bzw. Vorsprung (negativ) aus den Vormonaten, um den
+    /// `fair_sundays`/`fair_holidays` verschoben wurden; 0 ohne Historie.
+    pub carry_sundays: Vec<f64>,
+    pub carry_holidays: Vec<f64>,
     /// Teammittel der Gesamtstunden (Bedarf + Gutschriften/Altdienste) der
     /// Stundengruppe – der faire Stundenanteil je Person; 0 ohne Bedarf.
     pub mean_hours: f64,
@@ -238,6 +255,8 @@ impl Pools {
             fair_saturdays: vec![0.0; employees],
             fair_sundays: vec![0.0; employees],
             fair_holidays: vec![0.0; employees],
+            carry_sundays: vec![0.0; employees],
+            carry_holidays: vec![0.0; employees],
             mean_hours: 0.0,
         };
         for e in 0..employees {
@@ -307,6 +326,36 @@ impl Pools {
                     }
                 }
             }
+        }
+        if let Some(history) = spec.history {
+            // Obergrenze: Tage der Kategorie, an denen der Mitarbeiter verfügbar
+            // ist und eine erlaubte Position Bedarf hat (ein Dienst je Tag).
+            let cap = |category: &dyn Fn(usize) -> bool| -> Vec<f64> {
+                (0..employees)
+                    .map(|e| {
+                        (0..days)
+                            .filter(|&d| category(d) && !spec.unavailable[e][d])
+                            .filter(|&d| {
+                                (0..positions).any(|p| allowed(e, p) && spec.demand[p][d] > 0)
+                            })
+                            .count() as f64
+                    })
+                    .collect()
+            };
+            pools.carry_sundays = carry(&history.sundays, &history.months, &pools.sunday);
+            pools.fair_sundays = adjust(
+                &pools.fair_sundays,
+                &pools.carry_sundays,
+                &pools.sunday,
+                &cap(&|d| weekday(d) == Weekday::Sun),
+            );
+            pools.carry_holidays = carry(&history.holidays, &history.months, &pools.holiday);
+            pools.fair_holidays = adjust(
+                &pools.fair_holidays,
+                &pools.carry_holidays,
+                &pools.holiday,
+                &cap(&|d| is_holiday(d)),
+            );
         }
         pools
     }

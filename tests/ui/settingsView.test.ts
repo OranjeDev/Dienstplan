@@ -6,6 +6,7 @@ import {
   freeDaysLabel,
   fromForm,
   liveMaxDemand,
+  ruleConflicts,
   sameSettings,
   toForm,
 } from "../../src/lib/settingsView.ts"
@@ -16,6 +17,8 @@ const defaults: PlanningSettings = {
   dutyTargetOtherMonths: { min: 25, max: 26 },
   maxMonthlyHours: 184,
   minMonthlyHours: 173,
+  freeDaysPerWeek: { min: 1.5, max: 2 },
+  fairnessHistoryMonths: 12,
   staffing: [],
 }
 
@@ -142,4 +145,42 @@ test("Freie Kalendertage aus dem Zielbereich", () => {
   assert.equal(freeDaysLabel(25, 26, 30), "4–5")
   assert.equal(freeDaysLabel(20, 21, 28), "7–8")
   assert.equal(freeDaysLabel(20, 20, 29), "9")
+})
+
+test("Freie Tage je Woche: Dezimalkomma, Grenzen und Rückblick", () => {
+  const view = overview(defaults)
+  const form = toForm(view)
+  assert.equal(form.freeMin, "1,5")
+  assert.equal(form.freeMax, "2")
+  assert.equal(form.historyMonths, "12")
+  form.freeMin = "1"
+  form.freeMax = "2,5"
+  form.historyMonths = "6"
+  const settings = fromForm(form, view.positions, 50)
+  assert.deepEqual(settings.freeDaysPerWeek, { min: 1, max: 2.5 })
+  assert.equal(settings.fairnessHistoryMonths, 6)
+  assert.ok(!sameSettings(settings, defaults))
+  assert.deepEqual(toForm(overview(settings)).freeMax, "2,5")
+
+  const bad = (patch: Partial<ReturnType<typeof toForm>>) => () => fromForm({ ...toForm(view), ...patch }, view.positions, 50)
+  assert.throws(bad({ freeMin: "2,5", freeMax: "2" }), /untere Grenze/)
+  assert.throws(bad({ freeMax: "8" }), /0 bis 7/)
+  assert.throws(bad({ freeMin: "abc" }), /Zahl/)
+  assert.throws(bad({ historyMonths: "37" }), /0 bis 36/)
+  assert.equal(fromForm({ ...toForm(view), historyMonths: "0" }, view.positions, 50).fairnessHistoryMonths, 0)
+})
+
+test("Widersprüche zwischen Dienst-Zielbereich, Mindeststunden und freien Tagen werden benannt", () => {
+  // Standard 25–26 Dienste passt in einem 31-Tage-Monat nicht zu 1,5–2 freien Tagen (höchstens 24,4 Dienste).
+  const december = ruleConflicts(defaults, 12, 31)
+  assert.equal(december.length, 1)
+  assert.match(december[0], /Dienst-Zielbereich 25–26 passt nicht zu 1,5–2 freie Tage je Woche \(bei 31 Tagen 22,1–24,4 Dienste\)/)
+  assert.deepEqual(ruleConflicts(defaults, 2, 28), [])
+  const real = { ...defaults, dutyTargetOtherMonths: { min: 27, max: 28 } }
+  assert.match(ruleConflicts(real, 12, 31)[0], /27–28/)
+  const strict = { ...defaults, dutyTargetOtherMonths: { min: 20, max: 22 }, freeDaysPerWeek: { min: 2.5, max: 3 } }
+  assert.ok(ruleConflicts(strict, 12, 31).some((text) => text.startsWith("Mindeststunden 173 h brauchen 22 Dienste")))
+  const consistent = { ...defaults, dutyTargetOtherMonths: { min: 22, max: 24 } }
+  assert.deepEqual(ruleConflicts(consistent, 12, 31), [])
+  assert.deepEqual(ruleConflicts(consistent, 11, 30), [])
 })

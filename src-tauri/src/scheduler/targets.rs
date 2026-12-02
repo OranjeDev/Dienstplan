@@ -68,10 +68,15 @@ pub const POSITION_MONTHLY_TARGET_H: f64 = 176.0;
 /// ersetzt `dienstziel-v1-feb20-21-sonst25-26`. Offene Modell-2-Entwürfe, die
 /// noch ohne Mindeststunden erzeugt wurden, gelten damit als veraltet.
 /// Jede Änderung einer Standardregel muss diese Kennung ändern.
-pub const POSITION_TARGET_RULE: &str = "dienstziel-v2-feb20-21-sonst25-26-min173";
-/// Vorherige Kennung (ohne Mindeststunden), nur für Tests des Veraltens.
+///
+/// `v3` nimmt die freien Tage je Woche (Standard 1,5–2, Monatsdurchschnitt) und
+/// die monatsübergreifende Sonntags-/Feiertagsfairness (Rückblick 12 Monate)
+/// auf. Offene Modell-2-Entwürfe ohne diese Regeln gelten damit als veraltet.
+pub const POSITION_TARGET_RULE: &str =
+    "dienstziel-v3-feb20-21-sonst25-26-min173-frei1.5-2-rueckblick12";
+/// Vorherige Kennung (ohne freie Tage und Rückblick), nur für Tests des Veraltens.
 #[cfg(test)]
-pub const PREVIOUS_POSITION_TARGET_RULE: &str = "dienstziel-v1-feb20-21-sonst25-26";
+pub const PREVIOUS_POSITION_TARGET_RULE: &str = "dienstziel-v2-feb20-21-sonst25-26-min173";
 
 // ---------------------------------------------------------------------------
 // Dienst-Zielbereiche (Phase 7, Spezifikation Abschnitt 25)
@@ -392,8 +397,9 @@ mod tests {
     fn the_rule_identifier_names_the_duty_targets_and_replaces_the_hours_rule() {
         assert_eq!(
             POSITION_TARGET_RULE,
-            "dienstziel-v2-feb20-21-sonst25-26-min173"
+            "dienstziel-v3-feb20-21-sonst25-26-min173-frei1.5-2-rueckblick12"
         );
+        assert_ne!(POSITION_TARGET_RULE, "dienstziel-v1-feb20-21-sonst25-26");
         assert_ne!(POSITION_TARGET_RULE, PREVIOUS_POSITION_TARGET_RULE);
         assert_ne!(POSITION_TARGET_RULE, "soll-176h-aktiv-v1");
         // Phase 1 ändert die Stundenberechnung nicht.

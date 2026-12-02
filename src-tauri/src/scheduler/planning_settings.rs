@@ -23,6 +23,7 @@
 
 use super::calendar::MonthContext;
 use super::catalog::{PlanningCatalog, Position};
+use super::free_days::decimal;
 use super::targets::{
     DutyTargetRange, DUTY_TARGET_FEBRUARY, DUTY_TARGET_OTHER_MONTHS, POSITION_MONTHLY_TARGET_H,
 };
@@ -120,6 +121,29 @@ fn default_min_monthly_hours() -> f64 {
     DEFAULT_MIN_MONTHLY_HOURS
 }
 
+fn default_free_days_per_week() -> FreeDaysRange {
+    DEFAULT_FREE_DAYS_PER_WEEK
+}
+
+fn default_fairness_history_months() -> u32 {
+    DEFAULT_FAIRNESS_HISTORY_MONTHS
+}
+
+/// Zielbereich der freien Tage je Mitarbeiter und Woche (Monatsdurchschnitt).
+/// Weich: einzelne Wochen dürfen abweichen; Besetzung und harte Regeln gehen vor.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FreeDaysRange {
+    pub min: f64,
+    pub max: f64,
+}
+
+/// Standard: 1,5 bis 2 freie Tage je Woche.
+pub const DEFAULT_FREE_DAYS_PER_WEEK: FreeDaysRange = FreeDaysRange { min: 1.5, max: 2.0 };
+/// Standard-Rückblick für die monatsübergreifende Sonntags-/Feiertagsfairness.
+pub const DEFAULT_FAIRNESS_HISTORY_MONTHS: u32 = 12;
+/// Höchster einstellbarer Rückblick (Monate).
+pub const MAX_FAIRNESS_HISTORY_MONTHS: u32 = 36;
+
 /// Planungseinstellungen von Modell 2. Fehlende Felder erhalten beim Lesen die
 /// bisherigen Standardwerte.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -139,6 +163,15 @@ pub struct PlanningSettings {
     /// hinaus zu planen; Fehlstunden werden fair geteilt und als Hinweis gemeldet.
     #[serde(default = "default_min_monthly_hours")]
     pub min_monthly_hours: f64,
+    /// Weicher Zielbereich freier Tage je Woche (Durchschnitt über den Monat;
+    /// Urlaub, Krank und unbekannte Einträge zählen weder als frei noch zum
+    /// Bezugszeitraum).
+    #[serde(default = "default_free_days_per_week")]
+    pub free_days_per_week: FreeDaysRange,
+    /// Rückblick in Monaten für die faire Verteilung von Sonntags- und
+    /// Feiertagsdiensten über Monatsgrenzen; 0 = nur innerhalb des Monats.
+    #[serde(default = "default_fairness_history_months")]
+    pub fairness_history_months: u32,
     /// Abweichende Besetzung je Position (nur Positionen mit mindestens einem Wert).
     #[serde(default)]
     pub staffing: Vec<PositionStaffing>,
@@ -151,6 +184,8 @@ impl Default for PlanningSettings {
             duty_target_other_months: DUTY_TARGET_OTHER_MONTHS,
             max_monthly_hours: DEFAULT_MAX_MONTHLY_HOURS,
             min_monthly_hours: DEFAULT_MIN_MONTHLY_HOURS,
+            free_days_per_week: DEFAULT_FREE_DAYS_PER_WEEK,
+            fairness_history_months: DEFAULT_FAIRNESS_HISTORY_MONTHS,
             staffing: Vec::new(),
         }
     }
@@ -260,6 +295,20 @@ impl PlanningSettings {
                 self.min_monthly_hours, self.max_monthly_hours
             ));
         }
+        let free = self.free_days_per_week;
+        if !free.min.is_finite() || !free.max.is_finite() || free.min < 0.0 || free.max > 7.0 {
+            return Err("Freie Tage je Woche: erlaubt sind 0 bis 7.".into());
+        }
+        if free.min > free.max {
+            return Err(
+                "Freie Tage je Woche: Die untere Grenze darf nicht über der oberen liegen.".into(),
+            );
+        }
+        if self.fairness_history_months > MAX_FAIRNESS_HISTORY_MONTHS {
+            return Err(format!(
+                "Rückblick für Sonntage und Feiertage: höchstens {MAX_FAIRNESS_HISTORY_MONTHS} Monate."
+            ));
+        }
         for entry in &self.staffing {
             for value in [entry.weekday, entry.saturday, entry.sunday, entry.holiday]
                 .into_iter()
@@ -273,6 +322,70 @@ impl PlanningSettings {
             }
         }
         Ok(())
+    }
+
+    /// Widersprüche zwischen Dienst-Zielbereich, Mindeststunden, Obergrenze und
+    /// freien Tagen je Woche für einen Monat mit `days` Tagen (ohne Abwesenheit,
+    /// `hours_per_duty` je Dienst). Leer = die Regeln passen zusammen. Die
+    /// Regeln bleiben gültig; der Generator gewichtet sie (Besetzung und harte
+    /// Regeln vor Mindeststunden und freien Tagen).
+    pub fn rule_conflicts(&self, month: u32, days: u32, hours_per_duty: f64) -> Vec<String> {
+        let mut result = Vec::new();
+        if days == 0 || hours_per_duty <= 0.0 {
+            return result;
+        }
+        let free = self.free_days_per_week;
+        let weeks = days as f64 / 7.0;
+        // Dienste, die der Zielbereich freier Tage zulässt.
+        let most = days as f64 - free.min * weeks;
+        let fewest = (days as f64 - free.max * weeks).max(0.0);
+        let label = format!(
+            "{}–{} freie Tage je Woche (bei {days} Tagen {}–{} Dienste)",
+            decimal(free.min),
+            decimal(free.max),
+            decimal(fewest),
+            decimal(most)
+        );
+        let target = if month == 2 {
+            self.duty_target_february
+        } else {
+            self.duty_target_other_months
+        };
+        if target.min as f64 > most + 1e-9 {
+            result.push(format!(
+                "Dienst-Zielbereich {}–{} passt nicht zu {label}: Er ließe nur {}–{} freie Tage je Woche zu.",
+                target.min,
+                target.max,
+                decimal((days as f64 - target.max as f64).max(0.0) / weeks),
+                decimal((days as f64 - target.min as f64).max(0.0) / weeks)
+            ));
+        } else if (target.max as f64) < fewest - 1e-9 {
+            result.push(format!(
+                "Dienst-Zielbereich {}–{} passt nicht zu {label}: Er ergäbe mehr als {} freie Tage je Woche.",
+                target.min,
+                target.max,
+                decimal(free.max)
+            ));
+        }
+        let needed = (self.min_monthly_hours / hours_per_duty).ceil();
+        if self.min_monthly_hours > 0.0 && needed > most + 1e-9 {
+            result.push(format!(
+                "Mindeststunden {} h brauchen {} Dienste; {label} lassen höchstens {} zu.",
+                decimal(self.min_monthly_hours),
+                decimal(needed),
+                decimal(most.floor())
+            ));
+        }
+        let cap = (self.max_monthly_hours / hours_per_duty).floor();
+        if cap < fewest.ceil() - 1e-9 {
+            result.push(format!(
+                "Stundenobergrenze {} h erlaubt höchstens {} Dienste; {label} verlangen mindestens {}.",
+                decimal(self.max_monthly_hours),
+                decimal(cap),
+                decimal(fewest.ceil())
+            ));
+        }
+        result
     }
 
     /// SHA-256 der normalisierten Einstellungen (hexadezimal).

@@ -111,6 +111,7 @@ fn empty_input(catalog: PlanningCatalog, employees: Vec<PlanEmployee>) -> Positi
         rules: PositionRules::default(),
         holidays: Vec::new(),
         settings: Default::default(),
+        history: Default::default(),
     }
 }
 

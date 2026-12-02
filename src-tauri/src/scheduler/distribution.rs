@@ -9,6 +9,7 @@
 
 use super::calendar::MonthContext;
 use super::model::PlanEmployee;
+use super::position_balance::PoolHistory;
 use super::position_balance::{
     dimension_costs, sequence_events, Counts, DimensionCosts, Duty, PoolSpec, Pools, SequenceEvents,
 };
@@ -65,6 +66,21 @@ pub struct EmployeeDistribution {
     pub in_sunday_group: bool,
     #[serde(default)]
     pub in_holiday_group: bool,
+    /// Sonntags-/Feiertagsdienste der Vormonate (übernommene Dienste im
+    /// Rückblick); `None` ohne Rückblick.
+    #[serde(default)]
+    pub sundays_history: Option<u32>,
+    #[serde(default)]
+    pub holidays_history: Option<u32>,
+    /// Monate des Rückblicks mit mindestens einem Arbeitsdienst.
+    #[serde(default)]
+    pub months_history: Option<u32>,
+    /// Rückstand (positiv) bzw. Vorsprung (negativ) aus den Vormonaten, um den
+    /// der erwartete Anteil dieses Monats verschoben ist.
+    #[serde(default)]
+    pub sundays_carry: f64,
+    #[serde(default)]
+    pub holidays_carry: f64,
     pub positions: Vec<PositionCount>,
     pub events: SequenceEvents,
 }
@@ -168,6 +184,8 @@ pub(crate) struct Model {
     pub permitted: Vec<Vec<bool>>,
     pub unavailable: Vec<Vec<bool>>,
     pub shift_ids: Vec<String>,
+    /// Sonntags-/Feiertagsdienste der Vormonate je Mitarbeiterindex.
+    pub history: Option<PoolHistory>,
 }
 
 impl Model {
@@ -186,6 +204,9 @@ impl Model {
             .filter(|position| catalog.shift_of(position).is_some())
             .collect();
         let mut model = Model {
+            history: input
+                .history
+                .pool_history(employees.iter().map(|employee| employee.id.as_str())),
             position_ids: plannable.iter().map(|p| p.id.clone()).collect(),
             position_codes: plannable.iter().map(|p| p.code.clone()).collect(),
             position_shift: plannable
@@ -319,6 +340,7 @@ impl Model {
             demand: &self.demand,
             dates: &self.rule_dates,
             unavailable: &self.unavailable,
+            history: self.history.as_ref(),
         })
     }
 }
@@ -472,6 +494,16 @@ pub(crate) fn analyze_distribution(
         })
         .collect();
 
+    // Vormonate: (Sonntage, Feiertage, Monate mit Diensten); ohne Rückblick `None`.
+    let history_of = |id: &str| -> Option<(u32, u32, u32)> {
+        input.history.from?;
+        Some(
+            input
+                .history
+                .of(id)
+                .map_or((0, 0, 0), |h| (h.sundays, h.holidays, h.months_worked)),
+        )
+    };
     // Zeilen (aktive Mitarbeiter und inaktive mit Einträgen – wie die Validierung).
     let mut rows = Vec::new();
     for stats in &report.employees {
@@ -495,6 +527,11 @@ pub(crate) fn analyze_distribution(
             holidays: counts[e].holidays,
             holidays_expected: holiday_expected[e],
             in_holiday_group: pools.holiday[e],
+            sundays_history: history_of(&stats.employee_id).map(|h| h.0),
+            holidays_history: history_of(&stats.employee_id).map(|h| h.1),
+            months_history: history_of(&stats.employee_id).map(|h| h.2),
+            sundays_carry: super::targets::round2(pools.carry_sundays[e]),
+            holidays_carry: super::targets::round2(pools.carry_holidays[e]),
             in_hours_group: pools.hours[e],
             in_night_group: pools.night[e],
             in_saturday_group: pools.saturday[e],
@@ -585,6 +622,15 @@ pub(crate) fn analyze_distribution(
             outside.join(", ")
         ));
     }
+    if let (Some(from), Some(to)) = (input.history.from, input.history.to) {
+        notes.push(format!(
+            "Sonntage und Feiertage werden monatsübergreifend ausgeglichen: Grundlage sind die übernommenen Dienste {}–{}. Wer im Rückblick je Monat mit Diensten weniger Sonntags- bzw. Feiertagsdienste hatte als das Team, bekommt in diesem Monat einen höheren erwarteten Anteil (und umgekehrt). Ein Feiertag an einem Sonntag zählt in beiden Kategorien.",
+            from.format("%m/%Y"),
+            to.format("%m/%Y")
+        ));
+    }
+    let month_has_holiday = model.holiday.iter().any(|&h| h);
+    notes.extend(input.history.notes(month_has_holiday));
     notes.push(
         "Unterschiede sind nicht automatisch ein Fehler: Berechtigungen, feste Dienste, Urlaub und der tatsächliche Bedarf können sie unvermeidbar machen. Erwartet wird jeweils ein fairer Anteil nach Verfügbarkeit, nicht Gleichheit."
             .to_string(),

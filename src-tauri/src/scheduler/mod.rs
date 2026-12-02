@@ -32,7 +32,9 @@ pub mod catalog_commands;
 pub mod catalog_repository;
 pub mod commands;
 pub mod distribution;
+pub mod fairness_history;
 pub mod feasibility;
+pub mod free_days;
 pub mod generator;
 pub mod holidays;
 pub mod model;
@@ -81,6 +83,8 @@ mod bank_holiday_tests;
 #[cfg(test)]
 mod catalog_repository_tests;
 #[cfg(test)]
+mod free_days_fairness_tests;
+#[cfg(test)]
 mod holiday_vacation_tests;
 #[cfg(test)]
 mod manual_assignment_tests;
@@ -123,7 +127,7 @@ mod vacation_planning_tests;
 pub const GENERATOR_VERSION: &str = "1.0.0";
 
 /// Version des positionsbasierten Generators (Planungsmodell 2).
-pub const POSITION_GENERATOR_VERSION: &str = "2.1.0";
+pub const POSITION_GENERATOR_VERSION: &str = "2.2.0";
 
 /// Phase 6: Die Generierung im **alten** Planungsmodell (Entwürfe mit
 /// `planning_model = 1`) ist dauerhaft gesperrt. Für die Zeit bis zur

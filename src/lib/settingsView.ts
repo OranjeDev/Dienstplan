@@ -26,8 +26,14 @@ export type SettingsForm = {
   otherMax: string
   maxHours: string
   minHours: string
+  freeMin: string
+  freeMax: string
+  historyMonths: string
   staffing: Record<string, Record<DayKey, string>>
 }
+
+/** Gleiche Grenze wie im Backend (`MAX_FAIRNESS_HISTORY_MONTHS`). */
+export const MAX_HISTORY_MONTHS = 36
 
 /** Gleicher Schwellenwert wie im Backend (`FEW_ELIGIBLE_PER_SLOT`). */
 export const FEW_ELIGIBLE_PER_SLOT = 2
@@ -53,8 +59,24 @@ export function toForm(overview: PlanningSettingsOverview): SettingsForm {
     otherMax: String(settings.dutyTargetOtherMonths.max),
     maxHours: String(settings.maxMonthlyHours),
     minHours: String(settings.minMonthlyHours),
+    freeMin: decimalText(settings.freeDaysPerWeek.min),
+    freeMax: decimalText(settings.freeDaysPerWeek.max),
+    historyMonths: String(settings.fairnessHistoryMonths),
     staffing,
   }
+}
+
+/** Zahl mit deutschem Komma, z. B. „1,5“. */
+export const decimalText = (value: number) => String(value).replace(".", ",")
+
+function decimal(value: string, label: string, min: number, max: number): number {
+  const trimmed = value.trim().replace(",", ".")
+  const parsed = Number(trimmed)
+  if (trimmed === "" || !/^\d+(\.\d+)?$/.test(trimmed) || !Number.isFinite(parsed)) {
+    throw new Error(`${label}: bitte eine Zahl eingeben (z. B. 1,5).`)
+  }
+  if (parsed < min || parsed > max) throw new Error(`${label}: erlaubt sind ${min} bis ${max}.`)
+  return parsed
 }
 
 function wholeNumber(value: string, label: string, min: number, max: number): number {
@@ -86,6 +108,10 @@ export function fromForm(form: SettingsForm, positions: PositionSettingsRow[], m
   if (minMonthlyHours > maxMonthlyHours) {
     throw new Error("Mindeststunden dürfen nicht höher sein als die Stundenobergrenze.")
   }
+  const freeMin = decimal(form.freeMin, "Freie Tage je Woche, untere Grenze", 0, 7)
+  const freeMax = decimal(form.freeMax, "Freie Tage je Woche, obere Grenze", 0, 7)
+  if (freeMin > freeMax) throw new Error("Freie Tage je Woche: Die untere Grenze darf nicht über der oberen liegen.")
+  const fairnessHistoryMonths = wholeNumber(form.historyMonths, "Rückblick Sonntage/Feiertage", 0, MAX_HISTORY_MONTHS)
 
   const staffing: PositionStaffing[] = []
   for (const row of positions) {
@@ -103,8 +129,51 @@ export function fromForm(form: SettingsForm, positions: PositionSettingsRow[], m
     dutyTargetOtherMonths: { min: otherMin, max: otherMax },
     maxMonthlyHours,
     minMonthlyHours,
+    freeDaysPerWeek: { min: freeMin, max: freeMax },
+    fairnessHistoryMonths,
     staffing,
   }
+}
+
+const fmt = (value: number) => {
+  const rounded = Math.round(value * 10) / 10
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded).replace(".", ",")
+}
+
+/**
+ * Widersprüche zwischen Dienst-Zielbereich, Mindeststunden, Obergrenze und
+ * freien Tagen je Woche für einen Monat mit `days` Tagen (ohne Abwesenheit).
+ * Gleiche Rechnung wie `PlanningSettings::rule_conflicts` im Backend.
+ */
+export function ruleConflicts(settings: PlanningSettings, month: number, days: number, hoursPerDuty = 8): string[] {
+  const result: string[] = []
+  if (days <= 0 || hoursPerDuty <= 0) return result
+  const free = settings.freeDaysPerWeek
+  const weeks = days / 7
+  const most = days - free.min * weeks
+  const fewest = Math.max(0, days - free.max * weeks)
+  const label = `${fmt(free.min)}–${fmt(free.max)} freie Tage je Woche (bei ${days} Tagen ${fmt(fewest)}–${fmt(most)} Dienste)`
+  const target = month === 2 ? settings.dutyTargetFebruary : settings.dutyTargetOtherMonths
+  if (target.min > most + 1e-9) {
+    result.push(
+      `Dienst-Zielbereich ${target.min}–${target.max} passt nicht zu ${label}: Er ließe nur ${fmt(Math.max(0, days - target.max) / weeks)}–${fmt(Math.max(0, days - target.min) / weeks)} freie Tage je Woche zu.`,
+    )
+  } else if (target.max < fewest - 1e-9) {
+    result.push(
+      `Dienst-Zielbereich ${target.min}–${target.max} passt nicht zu ${label}: Er ergäbe mehr als ${fmt(free.max)} freie Tage je Woche.`,
+    )
+  }
+  const needed = Math.ceil(settings.minMonthlyHours / hoursPerDuty)
+  if (settings.minMonthlyHours > 0 && needed > most + 1e-9) {
+    result.push(`Mindeststunden ${fmt(settings.minMonthlyHours)} h brauchen ${needed} Dienste; ${label} lassen höchstens ${Math.floor(most)} zu.`)
+  }
+  const cap = Math.floor(settings.maxMonthlyHours / hoursPerDuty)
+  if (cap < Math.ceil(fewest) - 1e-9) {
+    result.push(
+      `Stundenobergrenze ${fmt(settings.maxMonthlyHours)} h erlaubt höchstens ${cap} Dienste; ${label} verlangen mindestens ${Math.ceil(fewest)}.`,
+    )
+  }
+  return result
 }
 
 /** Vergleichbare Form (sortiert, ohne leere Einträge). */

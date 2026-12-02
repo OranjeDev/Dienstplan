@@ -14,9 +14,13 @@
 
 use super::calendar::MonthContext;
 use super::catalog::{is_valid_color, PlanningCatalog};
+use super::distribution::build_distribution;
+use super::free_days::FreeDays;
 use super::model::WishPriority;
+use super::planning_settings::FreeDaysRange;
+use super::position_balance::HOURS_PER_DUTY;
 use super::position_validate::{validate_positions, PositionEntryKind, PositionPlanningInput};
-use super::targets::DutyTargetRange;
+use super::targets::{round2, DutyTargetRange};
 use chrono::{Datelike, NaiveDate, Weekday};
 use serde::{Deserialize, Serialize};
 
@@ -142,6 +146,33 @@ pub struct EmployeeHours {
     pub duty_target: Option<DutyTargetRange>,
     pub duty_deviation: i32,
     pub duty_status: String,
+    /// Weiche Mindeststunden (Einstellung, Standard 173 h); 0 für inaktive.
+    pub min_total_h: f64,
+    /// Fehlstunden bis zu den Mindeststunden (0 = erreicht).
+    pub min_shortfall_h: f64,
+    /// Ursache der Fehlstunden; leer ohne Fehlstunden.
+    pub min_shortfall_reason: String,
+    /// Freie Tage im Monat (Urlaub/Krank zählen nicht als frei).
+    pub free_days: FreeDays,
+    pub free_days_per_week: f64,
+    pub free_days_status: String,
+}
+
+/// Sonntags- und Feiertagsdienste je Mitarbeiter: Monat, Vormonate und
+/// fairer Anteil (monatsübergreifend korrigiert).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FairnessRow {
+    pub employee_id: String,
+    pub sundays: u32,
+    pub sundays_expected: Option<f64>,
+    pub sundays_history: Option<u32>,
+    pub sundays_carry: f64,
+    pub holidays: u32,
+    pub holidays_expected: Option<f64>,
+    pub holidays_history: Option<u32>,
+    pub holidays_carry: f64,
+    pub months_history: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -158,6 +189,13 @@ pub struct MonthView {
     /// Vorgemerkter (noch nicht genehmigter) Urlaub – nur Anzeige, keine
     /// feste Abwesenheit und ohne Wirkung auf die Planung.
     pub planned_vacation: Vec<ViewPlanned>,
+    /// Zielbereich freie Tage je Woche (Einstellung).
+    pub free_days_range: FreeDaysRange,
+    pub fairness: Vec<FairnessRow>,
+    /// Hinweise zur Sonntags-/Feiertagsfairness: fehlende Historie oder Einstellung.
+    pub fairness_notes: Vec<String>,
+    /// Widersprüche zwischen den Planungseinstellungen in diesem Monat.
+    pub rule_conflicts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -350,8 +388,38 @@ pub fn month_view(input: &PositionPlanningInput) -> Result<MonthView, String> {
             duty_target: stats.duty_target,
             duty_deviation: stats.duty_deviation,
             duty_status: stats.duty_status.clone(),
+            min_total_h: stats.min_total_h,
+            min_shortfall_h: stats.min_shortfall_h,
+            min_shortfall_reason: stats.min_shortfall_reason.clone(),
+            free_days: stats.free_days,
+            free_days_per_week: stats.free_days_per_week,
+            free_days_status: stats.free_days_status.clone(),
         })
         .collect();
+
+    // Sonntage/Feiertage aus derselben Verteilungsrechnung wie die Übersicht.
+    let distribution = build_distribution(input, &[], &report)?;
+    let fairness = distribution
+        .employees
+        .iter()
+        .filter(|row| row.active)
+        .map(|row| FairnessRow {
+            employee_id: row.employee_id.clone(),
+            sundays: row.sundays,
+            sundays_expected: row.sundays_expected.map(round2),
+            sundays_history: row.sundays_history,
+            sundays_carry: row.sundays_carry,
+            holidays: row.holidays,
+            holidays_expected: row.holidays_expected.map(round2),
+            holidays_history: row.holidays_history,
+            holidays_carry: row.holidays_carry,
+            months_history: row.months_history,
+        })
+        .collect();
+    let month_has_holiday = input
+        .holidays
+        .iter()
+        .any(|holiday| context.contains(holiday.date));
 
     let wishes = input
         .wishes
@@ -365,6 +433,14 @@ pub fn month_view(input: &PositionPlanningInput) -> Result<MonthView, String> {
         .collect();
 
     Ok(MonthView {
+        free_days_range: input.settings.free_days_per_week,
+        fairness,
+        fairness_notes: input.history.notes(month_has_holiday),
+        rule_conflicts: input.settings.rule_conflicts(
+            input.month,
+            context.days_in_month as u32,
+            HOURS_PER_DUTY,
+        ),
         year: input.year,
         month: input.month,
         days: {

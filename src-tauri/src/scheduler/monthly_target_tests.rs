@@ -128,6 +128,7 @@ fn input_for(
         rules: PositionRules::default(),
         holidays: Vec::new(),
         settings: Default::default(),
+        history: Default::default(),
     }
 }
 
@@ -740,7 +741,7 @@ mod database {
     }
 
     #[test]
-    fn open_model_2_drafts_from_the_rule_without_minimum_hours_become_stale() {
+    fn open_model_2_drafts_from_the_previous_rule_become_stale() {
         let mut connection = database("rule-min173-stale");
         let context = MonthContext::new(2026, 12).unwrap();
         let current =
@@ -752,7 +753,7 @@ mod database {
 
         assert!(
             get_draft(&connection, "ohne-min").unwrap().draft.is_stale,
-            "offener Entwurf mit der Kennung ohne Mindeststunden ist veraltet"
+            "offener Entwurf mit der vorherigen Kennung (ohne freie Tage und Rückblick) ist veraltet"
         );
         assert!(!get_draft(&connection, "mit-min").unwrap().draft.is_stale);
         assert_eq!(

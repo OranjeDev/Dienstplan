@@ -14,6 +14,7 @@ import {
   freeDaysLabel,
   fromForm,
   liveMaxDemand,
+  ruleConflicts,
   sameSettings,
   toForm,
 } from "../lib/settingsView"
@@ -240,6 +241,58 @@ function PlanningSettingsView({ onBack, onOpenMatrix }: Props) {
                 </small>
               </label>
             </div>
+          </section>
+
+          <section className="cat-shift-card set-card">
+            <header className="set-card-head">
+              <h2>Freie Tage je Woche</h2>
+              <p className="gen-muted">
+                Durchschnitt über den Monat; einzelne Wochen dürfen abweichen. Frei ist ein Tag ohne Dienst (auch „Frei“ und
+                Wunschfrei ohne Dienst). Urlaub und Krankheit zählen weder als frei noch zum Bezugszeitraum.
+              </p>
+            </header>
+            <div className="cat-form set-grid">
+              <fieldset className="set-range">
+                <legend>Zielbereich</legend>
+                <label>
+                  von
+                  <input inputMode="decimal" value={form.freeMin} onChange={(event) => update({ freeMin: event.target.value })} />
+                </label>
+                <label>
+                  bis
+                  <input inputMode="decimal" value={form.freeMax} onChange={(event) => update({ freeMax: event.target.value })} />
+                </label>
+                <small className="gen-muted">
+                  Weich: Besetzung, Ruhezeiten, Dienstfolgen und die Stundenobergrenze gehen vor. Zu wenige freie Tage erscheinen als
+                  Warnung. Standard {defaults.freeDaysPerWeek.min.toLocaleString("de-DE")}–
+                  {defaults.freeDaysPerWeek.max.toLocaleString("de-DE")}.
+                </small>
+              </fieldset>
+              <label className="set-hours">
+                Rückblick Sonntage/Feiertage (Monate)
+                <input inputMode="numeric" value={form.historyMonths} onChange={(event) => update({ historyMonths: event.target.value })} />
+                <small className="gen-muted">
+                  Sonntags- und Feiertagsdienste der übernommenen Vormonate werden ausgeglichen (getrennt gezählt; ein Feiertag am
+                  Sonntag zählt für beides). 0 schaltet den Ausgleich ab. Standard {defaults.fairnessHistoryMonths}.
+                </small>
+              </label>
+            </div>
+            {parsed?.settings &&
+              (() => {
+                const settings = parsed.settings
+                const messages = [
+                  ...ruleConflicts(settings, 2, 28).map((text) => `Februar: ${text}`),
+                  ...ruleConflicts(settings, 1, 31).map((text) => `31-Tage-Monat: ${text}`),
+                ]
+                return messages.length > 0 ? (
+                  <div className="gen-callout warning" role="status">
+                    <span>
+                      <strong>Regeln widersprechen sich:</strong> {messages.join(" ")} Der Generator besetzt trotzdem zuerst den Bedarf
+                      und hält die harten Regeln ein; die Abweichung wird im Prüfbericht gezeigt.
+                    </span>
+                  </div>
+                ) : null
+              })()}
           </section>
           </div>
 

@@ -18,7 +18,9 @@
 //! Vorher-Nachher-Vergleich erhalten.
 
 use super::calendar::{is_weekend, MonthContext};
+use super::free_days::{DayUse, FreeDays};
 use super::model::{PlanEmployee, Progress, Source, WishPriority};
+use super::planning_settings::FreeDaysRange;
 use super::position_balance::{
     dimension_costs, sequence_events, Counts, Duty, PoolSpec, Pools, Scoring, ScoringProfile,
     HOURS_PER_DUTY,
@@ -126,6 +128,15 @@ const W_WISH_IMPORTANT_FRACTION: f64 = 16.0;
 /// Besetzung des Bedarfs (`W_UNFILLED_BALANCED`) weit davor; harte Regeln und
 /// Obergrenze gelten immer; es entstehen keine Dienste über den Bedarf hinaus.
 const W_MIN_HOURS_FRACTION: f64 = 2.0;
+/// Freie Tage je Woche (Profil Balanced) als Vielfaches von
+/// `ScoreWeights::unit` je **quadrierter** Abweichung in Tagen vom Zielbereich
+/// (Monatsdurchschnitt, siehe [`super::free_days`]), gemittelt über die
+/// Stundengruppe wie die Mindeststunden. Weich: Besetzung des Bedarfs und alle
+/// harten Regeln (Ruhezeit, Folgen, Obergrenze) gehen vor. Zu viele freie Tage
+/// werden nur bewertet, wenn der Bedarf rechnerisch für die Mindeststunden
+/// reicht – sonst sind zusätzliche freie Tage strukturell und werden fair über
+/// die Stundenfairness geteilt.
+const W_FREE_DAYS_FRACTION: f64 = 2.0;
 /// Anteil der gezielten Fairnesszüge an allen Suchzügen (Profil Balanced).
 const FAIRNESS_MOVE_SHARE: f64 = 0.25;
 
@@ -207,6 +218,13 @@ struct State {
     is_holiday: Vec<bool>,
     /// Wochentag je Fenstertag für die Fairnesszählung (Bankfeiertag = So).
     rule_weekdays: Vec<Weekday>,
+    /// `excluded[e][Fensterindex]`: Urlaub/Krank/Unbekannt – weder frei noch
+    /// Teil des Bezugszeitraums der freien Tage.
+    excluded: Vec<Vec<bool>>,
+    /// Zielbereich freie Tage je Woche (Einstellung).
+    free_range: FreeDaysRange,
+    /// Zu viele freie Tage bewerten (Bedarf reicht für die Mindeststunden).
+    free_above_active: bool,
 }
 
 impl State {
@@ -260,6 +278,7 @@ impl State {
 
         let index_of = |id: &str| employees.iter().position(|employee| employee.id == id);
         let mut cells = vec![vec![Cell::Empty; window]; employees.len()];
+        let mut excluded = vec![vec![false; window]; employees.len()];
         let mut coverage = vec![vec![0u32; positions.len()]; context.days_in_month];
         let mut absence_days = vec![0u32; employees.len()];
         let mut fixed_min = vec![0i64; employees.len()];
@@ -272,6 +291,7 @@ impl State {
                 continue;
             };
             let in_month = context.contains(entry.date);
+            excluded[e][i] = entry.kind.day_use() == DayUse::Excluded;
             cells[e][i] = match &entry.kind {
                 PositionEntryKind::Work {
                     position_id,
@@ -387,6 +407,10 @@ impl State {
                 .map(|date| input.rule_date(*date))
                 .collect::<Vec<_>>(),
             unavailable: &unavailable,
+            history: input
+                .history
+                .pool_history(employees.iter().map(|employee| employee.id.as_str()))
+                .as_ref(),
         });
         let dates: Vec<NaiveDate> = (0..window).map(|i| context.date_at(i)).collect();
         let is_holiday: Vec<bool> = dates
@@ -399,12 +423,16 @@ impl State {
         // Teammittel, auf das die Stundenfairness bereits ausgleicht – die
         // Fehlstunden werden dadurch fair geteilt, ohne Nacht-, Wochenend- und
         // Positionsfairness zu verdrängen.
+        let free_above_active = pools.mean_hours + 1e-9 >= input.settings.min_monthly_hours;
         let min_total_h: Vec<f64> = min_total_h
             .iter()
             .map(|&min: &f64| effective_min_hours(min, pools.mean_hours))
             .collect();
 
         Ok(State {
+            excluded,
+            free_range: input.settings.free_days_per_week,
+            free_above_active,
             scoring,
             pools,
             shift_ids,
@@ -652,6 +680,8 @@ struct Aggregate {
     holidays: u32,
     /// Dienste je Position (fixiert + Entwurf).
     pos_counts: Vec<u32>,
+    /// Freie Tage im Monat (Profil Balanced).
+    free: FreeDays,
 }
 
 fn aggregate(state: &State, e: usize) -> Aggregate {
@@ -709,6 +739,15 @@ fn aggregate(state: &State, e: usize) -> Aggregate {
         sundays,
         holidays,
         pos_counts,
+        free: FreeDays::count(state.context.month_indices().map(|i| {
+            if state.work_at(e, i).is_some() {
+                DayUse::Work
+            } else if state.excluded[e][i] {
+                DayUse::Excluded
+            } else {
+                DayUse::Free
+            }
+        })),
     }
 }
 
@@ -807,6 +846,14 @@ fn local_cost_balanced(state: &State, e: usize, aggregate: &Aggregate) -> f64 {
     let shortfall = (aggregate.min_h - aggregate.total_h).max(0.0) / HOURS_PER_DUTY;
     let members = state.pools.hours.iter().filter(|&&m| m).count().max(1) as f64;
     cost += shortfall * shortfall * W_MIN_HOURS_FRACTION * unit / members;
+    // Freie Tage je Woche: quadratische Abweichung vom Zielbereich in Tagen.
+    let below = aggregate.free.below(state.free_range);
+    let above = if state.free_above_active {
+        aggregate.free.above(state.free_range)
+    } else {
+        0.0
+    };
+    cost += (below * below + above * above) * W_FREE_DAYS_FRACTION * unit / members;
     for i in state.context.month_indices() {
         if state.cells[e][i].is_assigned() {
             // Wunschgewichte relativ zur Fairnessskala, damit Wünsche gegenüber der

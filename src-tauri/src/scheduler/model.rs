@@ -553,6 +553,18 @@ pub enum ConflictCode {
     /// Modell 2: Der Positionsbedarf reicht rechnerisch nicht für die
     /// Mindeststunden aller Personen (zusammengefasster Hinweis).
     StructuralHoursGap,
+    /// Modell 2: weniger freie Tage als der Zielbereich je Woche
+    /// (Monatsdurchschnitt; Warnung, nie eine Sperre).
+    FreeDaysBelowRange,
+    /// Modell 2: mehr freie Tage als vorgesehen (Hinweis; bei strukturell zu
+    /// geringem Bedarf zusammengefasst).
+    FreeDaysAboveRange,
+    /// Modell 2: Einstellungen widersprechen sich (z. B. Dienst-Zielbereich und
+    /// freie Tage je Woche).
+    PlanningRuleConflict,
+    /// Modell 2: Für die monatsübergreifende Sonntags-/Feiertagsfairness fehlt
+    /// Historie oder eine Einstellung.
+    FairnessHistoryNote,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -1435,7 +1435,7 @@ Mindeststunden mit Standard 173 h):
   „Neu prüfen“ setzt ihn zusammen mit dem Basisstand neu.
 - **Freigegebene Dienstpläne** werden nicht verändert: Dienste, Freigabeversion
   und Sperre bleiben unberührt.
-- **Zurückgestellt:** Mindestzahl freier Tage, Mindestzahl freier Wochenenden,
+- **Zurückgestellt:** Mindestzahl freier Wochenenden (freie Tage je Woche: Abschnitt 27),
   Mindest-/Höchstbesetzung und Stundenkonto für Über-/Minusstunden.
 
 ## Bank-/Versicherungsfeiertage
@@ -1472,3 +1472,89 @@ individuellen Berechtigungen, `weekly_hours` und „Wochenstunden / 5 × Werktag
   Mindeststunden und Dienst-Zielbereiche gelten weiter nur für Modell 2.
 - **Daten:** Migration v7 setzt Mitarbeiter mit bisher 0 Wochenstunden einmalig
   auf „ausgeschlossen“. Die alten Spalten bleiben erhalten, ohne Verwendung.
+
+## 27. Freie Tage je Woche, Sonntags-/Feiertagsfairness über Monate, Mindeststunden
+
+**Geltungsbereich:** nur Modell 2. Regelkennung `POSITION_TARGET_RULE` =
+`dienstziel-v3-feb20-21-sonst25-26-min173-frei1.5-2-rueckblick12`,
+Generatorversion 2.2.0: offene Modell-2-Entwürfe veralten einmalig.
+Keine Migration (beide Einstellungen liegen im JSON-Wert `planning_settings_model2`).
+
+### 27.1 Freie Tage je Woche
+
+| Einstellung | Standard | Wirkung |
+| --- | --- | --- |
+| Freie Tage je Woche (von–bis) | 1,5–2 | weicher Zielbereich, Durchschnitt über den Monat; einzelne Wochen dürfen abweichen |
+
+**Zählweise** (einzige Stelle: `free_days.rs`, Klassifizierung `PositionEntryKind::day_use`):
+
+| Eintrag am Tag | Wertung |
+| --- | --- |
+| Arbeitsdienst (fixiert oder Entwurf) | Arbeitstag |
+| kein Eintrag, „Frei“, Wunschfrei **ohne** Dienst | freier Tag |
+| Urlaub (auch ohne Gutschrift), Krank, unbekannter Eintrag | weder frei noch Bezugszeitraum |
+
+Bezugstage = Kalendertage − Urlaub/Krank/Unbekannt; Zielbereich in Tagen =
+Bezugstage / 7 × (von, bis). Urlaub und Krankheit werden damit nie als reguläre
+freie Tage gewertet; zehn Tage Urlaub verkleinern den Bezugszeitraum.
+
+- **Generator (Profil Balanced):** quadratische Abweichung in Tagen unter bzw.
+  über dem Bereich × `W_FREE_DAYS_FRACTION` (2,0) × `unit` / Größe der
+  Stundengruppe (gleiche Skala wie die Mindeststunden). Rangfolge: Besetzung
+  (`W_UNFILLED_BALANCED`) und harte Regeln (Ruhezeit, Folgen, Wochenregel,
+  Obergrenze) gehen immer vor. „Zu viele freie Tage“ wird nur bewertet, wenn der
+  Bedarf rechnerisch für die Mindeststunden reicht; sonst sind sie strukturell.
+- **Validierung:** je Person `freeDays`, `freeDaysPerWeek`, `freeDaysStatus`.
+  Unter dem Bereich Warnung `FreeDaysBelowRange`; darüber Info
+  `FreeDaysAboveRange` (bei strukturellem Stundenengpass ein zusammengefasster
+  Hinweis). Keine der Meldungen ändert Planstatus oder Freigabe.
+- **Regelkonflikte:** `PlanningSettings::rule_conflicts` (gleiche Rechnung in
+  `settingsView.ts`) prüft je Monat Dienst-Zielbereich, Mindeststunden und
+  Obergrenze gegen die freien Tage und meldet Widersprüche als Info
+  `PlanningRuleConflict`, in der Monatsansicht und live auf der
+  Einstellungsseite. Beispiel: 25–26 bzw. 27–28 Dienste in 31 Tagen lassen nur
+  0,9–1,1 bzw. 0,7–0,9 freie Tage je Woche zu; 1,5–2 freie Tage entsprechen
+  22,1–24,4 Diensten. Die Regeln bleiben bestehen; der Generator gewichtet sie.
+
+### 27.2 Sonntage und Feiertage über Monate
+
+| Einstellung | Standard | Wirkung |
+| --- | --- | --- |
+| Rückblick (Monate) | 12 | übernommene Dienste der Vormonate, höchstens 36; 0 = aus |
+
+- **Historie** (`fairness_history.rs`, geladen in
+  `repository::load_fairness_history`): Arbeitsdienste aus `shifts` (nur
+  übernommene Dienste, keine Entwürfe) in den ganzen Kalendermonaten vor dem
+  Planungsmonat. Sonntag = Kalendersonntag oder wirksamer Bankfeiertag;
+  Feiertag = gesetzlicher Feiertag aus dem Kalender des eingestellten
+  Bundeslands. **Getrennt gezählt; ein Feiertag an einem Sonntag zählt in
+  beiden Kategorien** (im Monat wie in der Historie), aber nur als ein Dienst.
+- **Ausgleich** (`Pools::build`): Teamrate = Σ Dienste / Σ Monate mit Diensten
+  der Vergleichsgruppe; Rückstand = Teamrate × eigene Monate − eigene Dienste.
+  Der faire Anteil des Monats wird um den Rückstand verschoben
+  (`clamp(fair + Rückstand + λ, 0, verfügbare Tage)`, λ so, dass die Summe
+  gleich bleibt). Es entsteht kein zusätzlicher Bedarf. Neue Mitarbeitende
+  (ohne Monate) haben weder Rückstand noch Vorsprung. Generator, Verteilungs-
+  übersicht und Monatsansicht nutzen dieselben Anteile.
+- **Hinweise** (`FairnessHistoryNote`, Verteilungsübersicht, Monatsansicht):
+  kein Bundesland (Feiertage werden nicht erkannt), Rückblick ausgeschaltet,
+  keine übernommenen Dienste im Rückblick, Rückblick nur teilweise belegt,
+  kein Feiertag im Monat (Ausgleich in einem späteren Monat).
+- Die Historie ist **nicht** Teil des Fingerprints: Übernommene Vormonate
+  lassen offene Entwürfe nicht veralten.
+
+### 27.3 Mindeststunden (173 h) – Anzeige und Ursache
+
+Monatsziel bleibt 176 h; die Mindeststunden (Standard 173 h) sind eine weiche
+Untergrenze. Es werden weiterhin **keine Dienste über den Bedarf hinaus**
+geplant. Monatsansicht und Prüfbericht zeigen je Person Mindestens, Fehlt und
+eine Ursache (`minShortfallReason`), in dieser Reihenfolge geprüft:
+
+| Ursache | Bedingung |
+| --- | --- |
+| keine Einsatzberechtigung | keine Berechtigung für eine aktive Position |
+| Bedarf reicht nicht für alle | Teammittel (Bedarf + Gutschriften) unter dem Minimum |
+| zu wenige verfügbare Tage | auch mit Diensten an allen leeren Tagen (ohne die Untergrenze freier Tage zu unterschreiten) nicht erreichbar |
+| offene Plätze mit Berechtigung | an leeren Tagen gibt es offene Plätze, für die die Person berechtigt ist (noch planbar, soweit Ruhezeit/Folgen/Obergrenze es zulassen) |
+| offener Bedarf ohne Berechtigung | offene Plätze an leeren Tagen nur auf Positionen ohne Berechtigung |
+| Verteilung | Bedarf an den leeren Tagen ist durch andere besetzt |

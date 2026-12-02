@@ -18,8 +18,14 @@ export type PlanningSettings = {
   maxMonthlyHours: number
   /** Weiche Mindeststunden je aktivem Mitarbeiter (gearbeitet + Gutschrift); 0 = keine Vorgabe. */
   minMonthlyHours: number
+  /** Zielbereich freier Tage je Woche (Durchschnitt im Monat); Urlaub/Krank zählen nicht als frei. */
+  freeDaysPerWeek: FreeDaysRange
+  /** Rückblick für die monatsübergreifende Sonntags-/Feiertagsfairness in Monaten; 0 = aus. */
+  fairnessHistoryMonths: number
   staffing: PositionStaffing[]
 }
+
+export type FreeDaysRange = { min: number; max: number }
 
 export type RunsOn = { weekday: boolean; saturday: boolean; sunday: boolean }
 

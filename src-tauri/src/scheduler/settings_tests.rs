@@ -83,6 +83,11 @@ fn stored_settings_round_trip_and_reset_removes_them() {
         duty_target_other_months: DutyTargetRange { min: 22, max: 24 },
         max_monthly_hours: 176.0,
         min_monthly_hours: 170.0,
+        free_days_per_week: crate::scheduler::planning_settings::FreeDaysRange {
+            min: 1.0,
+            max: 2.5,
+        },
+        fairness_history_months: 6,
         staffing: vec![
             PositionStaffing {
                 position_id: lf.clone(),

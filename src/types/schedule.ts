@@ -77,6 +77,38 @@ export type EmployeeHours = {
   legacyEntries: number
   /** „Unterdeckung“ | „Soll erreicht“ | „Überschreitung“ | „kein Planungsziel“ */
   targetStatus: string
+  /** Weiche Mindeststunden (Einstellung, Standard 173 h); 0 = keine Vorgabe/inaktiv. */
+  minTotalH?: number
+  /** Fehlstunden bis zu den Mindeststunden (0 = erreicht). */
+  minShortfallH?: number
+  /** Ursache der Fehlstunden; leer ohne Fehlstunden. */
+  minShortfallReason?: string
+  freeDays?: FreeDays
+  freeDaysPerWeek?: number
+  /** „zu wenige freie Tage“ | „im Zielbereich“ | „mehr freie Tage als vorgesehen“ | „kein Bezugszeitraum“ | "" */
+  freeDaysStatus?: string
+}
+
+/** Freie Tage im Monat; Urlaub/Krank zählen weder als frei noch zum Bezugszeitraum. */
+export type FreeDays = {
+  referenceDays: number
+  freeDays: number
+  workDays: number
+  excludedDays: number
+}
+
+/** Sonntags-/Feiertagsdienste: Monat, Vormonate und fairer (korrigierter) Anteil. */
+export type FairnessRow = {
+  employeeId: string
+  sundays: number
+  sundaysExpected: number | null
+  sundaysHistory: number | null
+  sundaysCarry: number
+  holidays: number
+  holidaysExpected: number | null
+  holidaysHistory: number | null
+  holidaysCarry: number
+  monthsHistory: number | null
 }
 
 export type MonthView = {
@@ -90,4 +122,11 @@ export type MonthView = {
   hours: EmployeeHours[]
   /** Vorgemerkter Urlaub – nur Anzeige, keine feste Abwesenheit */
   plannedVacation?: { employeeId: string; date: string }[]
+  /** Zielbereich freie Tage je Woche (Einstellung) */
+  freeDaysRange?: { min: number; max: number }
+  fairness?: FairnessRow[]
+  /** Fehlende Historie oder Einstellung für die Sonntags-/Feiertagsfairness */
+  fairnessNotes?: string[]
+  /** Widersprüche zwischen den Planungseinstellungen in diesem Monat */
+  ruleConflicts?: string[]
 }

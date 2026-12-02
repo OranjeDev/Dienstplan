@@ -1522,9 +1522,19 @@ pub fn load_position_planning_input(
     let catalog = catalog_repository::load_catalog(connection)?;
     let mut fixed = load_position_fixed_entries(connection, &context, &catalog)?;
     add_approved_vacation(connection, &context, &mut fixed)?;
-    let holidays = super::vacation_repository::load_calendar(connection)?
-        .between(context.window_start, context.window_end);
+    let calendar = super::vacation_repository::load_calendar(connection)?;
+    let holidays = calendar.between(context.window_start, context.window_end);
+    let settings = load_planning_settings(connection)?;
+    let history = load_fairness_history(
+        connection,
+        &calendar,
+        &catalog,
+        year,
+        month,
+        settings.fairness_history_months,
+    )?;
     Ok(PositionPlanningInput {
+        history,
         holidays,
         bank_holidays: super::bank_holidays::between(
             connection,
@@ -1538,9 +1548,94 @@ pub fn load_position_planning_input(
         fixed,
         wishes: load_wishes(connection, &context)?,
         rules: PositionRules::default(),
-        settings: load_planning_settings(connection)?,
+        settings,
         catalog,
     })
+}
+
+/// Sonntags- und Feiertagsdienste der Vormonate aus den **übernommenen**
+/// Diensten (`shifts`). Entwürfe zählen nicht. Arbeitsdienste werden wie im
+/// Planungsmonat klassifiziert (Positions-Snapshot, Position, alter Schichttyp).
+pub fn load_fairness_history(
+    connection: &Connection,
+    calendar: &super::holidays::HolidayCalendar,
+    catalog: &PlanningCatalog,
+    year: i32,
+    month: u32,
+    months: u32,
+) -> Result<super::fairness_history::FairnessHistory, String> {
+    use super::fairness_history::{count_history, lookback, FairnessHistory};
+    let mut history = FairnessHistory {
+        months,
+        holiday_state: calendar.state.is_some(),
+        ..FairnessHistory::default()
+    };
+    let Some((from, to)) = lookback(year, month, months) else {
+        return Ok(history);
+    };
+    history.from = Some(from);
+    history.to = Some(to);
+    let mut statement = connection
+        .prepare(
+            "SELECT employee_id, shift_date, shift_type, position_id, snapshot_code, \
+                    snapshot_start_min, snapshot_duration_min, snapshot_night_rules \
+             FROM shifts WHERE shift_date BETWEEN ?1 AND ?2 ORDER BY shift_date",
+        )
+        .map_err(|error| format!("Dienste der Vormonate konnten nicht geladen werden: {error}"))?;
+    type Row = (
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<i64>,
+        Option<i64>,
+        Option<bool>,
+    );
+    let rows: Vec<Row> = statement
+        .query_map(params![from.to_string(), to.to_string()], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+                row.get(6)?,
+                row.get(7)?,
+            ))
+        })
+        .map_err(|error| format!("Dienste der Vormonate konnten nicht geladen werden: {error}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| {
+            format!("Dienste der Vormonate konnten nicht verarbeitet werden: {error}")
+        })?;
+    let work: Vec<(String, NaiveDate)> = rows
+        .into_iter()
+        .filter_map(
+            |(employee_id, date, label, position, code, start, duration, night)| {
+                let kind = PositionEntryKind::from_row(
+                    &label, position, code, start, duration, night, catalog,
+                );
+                matches!(kind, PositionEntryKind::Work { .. })
+                    .then_some(())
+                    .and_then(|_| parse_date(&date))
+                    .map(|date| (employee_id, date))
+            },
+        )
+        .collect();
+    history.first_data = work.iter().map(|(_, date)| *date).min();
+    let holidays: Vec<NaiveDate> = calendar
+        .between(from, to)
+        .into_iter()
+        .map(|holiday| holiday.date)
+        .collect();
+    let bank: Vec<NaiveDate> = super::bank_holidays::between(connection, from, to)?
+        .into_iter()
+        .map(|day| day.date)
+        .collect();
+    history.employees = count_history(&work, &holidays, &bank);
+    Ok(history)
 }
 
 /// Genehmigter Urlaub als feste Abwesenheit (nur Modell 2). Bestehende
