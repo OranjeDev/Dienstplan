@@ -21,6 +21,8 @@ import { cellKey, indexMonthView } from "./components/schedule/scheduleHelpers"
 import { sortEmployeesByName } from "./lib/employeeOrder"
 import "./components/schedule/MonthSchedule.css"
 import { getMonthSchedule } from "./api/schedule"
+import { updateStore, useUpdateState } from "./api/update"
+import "./components/UpdateSection.css"
 import ReleaseBanner from "./components/schedule/ReleaseBanner"
 import { getCatalogOverview } from "./api/catalog"
 import { getPermissionMatrix } from "./api/permissions"
@@ -158,6 +160,13 @@ function Planner() {
     setShifts(nextShifts)
     return nextShifts
   }
+
+  const updates = useUpdateState()
+
+  // Sucht nur; installiert wird ausschließlich in den Einstellungen nach Bestätigung.
+  useEffect(() => {
+    void updateStore.startupCheck()
+  }, [])
 
   useEffect(() => {
     const initializePlanning = async () => {
@@ -604,6 +613,15 @@ function Planner() {
             </button>
           </div>
         </div>
+
+        {updates.status === "available" && updates.available && (
+          <div className="gen-callout info upd-banner" role="status">
+            <span>Version {updates.available.version} ist verfügbar.</span>
+            <button type="button" className="secondary-button" onClick={() => setView("settings")}>
+              Ansehen
+            </button>
+          </div>
+        )}
 
         {databaseLoading ? (
           <section className="empty-schedule">

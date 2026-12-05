@@ -10,6 +10,11 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            // Updates: Quelle und Signaturschlüssel stehen in `tauri.conf.json`.
+            #[cfg(desktop)]
+            app.handle()
+                .plugin(tauri_plugin_updater::Builder::new().build())?;
+
             let error = database::initialize_database(app.handle()).err();
             tauri::Manager::manage(app, database_startup::DatabaseStartupState::new(error));
 

@@ -1,7 +1,7 @@
 use rusqlite::{params, Connection, OptionalExtension, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
 const DATABASE_FILE: &str = "dienstplan.db";
@@ -25,24 +25,18 @@ pub struct Employee {
     pub auto_planning_note: String,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SeedEmployee {
-    id: String,
-    first_name: String,
-    last_name: String,
-    personnel_number: String,
-    active: bool,
-    contract_type: String,
-    note: String,
+pub fn initialize_database(app: &AppHandle) -> Result<(), String> {
+    initialize_database_at(&database_path(app)?)
 }
 
-pub fn initialize_database(app: &AppHandle) -> Result<(), String> {
-    let database_path = database_path(app)?;
+/// Startet die Datenbank: legt sie bei einer Erstinstallation leer an (ohne
+/// vorgegebene Mitarbeiter) und bringt eine bestehende auf den aktuellen Stand.
+/// Das läuft auch beim ersten Start nach einem Programmupdate.
+fn initialize_database_at(database_path: &Path) -> Result<(), String> {
     // Fehlt oder beschädigt: sicher abbrechen, nichts ersetzen.
-    crate::database_startup::check_database(&database_path)?;
+    crate::database_startup::check_database(database_path)?;
 
-    let mut connection = Connection::open(&database_path).map_err(|error| {
+    let mut connection = Connection::open(database_path).map_err(|error| {
         format!(
             "SQLite-Datenbank konnte nicht geöffnet werden ({}): {}",
             database_path.display(),
@@ -63,9 +57,6 @@ pub fn initialize_database(app: &AppHandle) -> Result<(), String> {
         .ok_or_else(|| "Sicherungsverzeichnis konnte nicht ermittelt werden.".to_string())?;
 
     crate::migrations::run_migrations(&mut connection, &backup_dir)?;
-
-    seed_employees_if_empty(&connection)
-        .map_err(|error| format!("Mitarbeiter konnten nicht initial importiert werden: {error}"))?;
 
     Ok(())
 }
@@ -185,51 +176,6 @@ pub(crate) fn create_schema(connection: &Connection) -> Result<()> {
             ON shifts(shift_date);
         "#,
     )
-}
-
-fn seed_employees_if_empty(connection: &Connection) -> Result<()> {
-    let count: i64 =
-        connection.query_row("SELECT COUNT(*) FROM employees", [], |row| row.get(0))?;
-
-    if count > 0 {
-        return Ok(());
-    }
-
-    let seed_json = include_str!("../../src/data/employees.seed.json");
-    let employees: Vec<SeedEmployee> = serde_json::from_str(seed_json)
-        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
-
-    let transaction = connection.unchecked_transaction()?;
-
-    for employee in employees {
-        transaction.execute(
-            r#"
-            INSERT INTO employees (
-                id,
-                first_name,
-                last_name,
-                personnel_number,
-                active,
-                contract_type,
-                note
-            )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-            "#,
-            params![
-                employee.id,
-                employee.first_name,
-                employee.last_name,
-                employee.personnel_number,
-                employee.active,
-                employee.contract_type,
-                employee.note,
-            ],
-        )?;
-    }
-
-    transaction.commit()?;
-
-    Ok(())
 }
 
 pub fn get_employees(app: &AppHandle) -> Result<Vec<Employee>, String> {
@@ -761,43 +707,164 @@ pub fn delete_shift_command(app: AppHandle, shift_id: String) -> Result<(), Stri
 
 #[cfg(test)]
 mod tests {
+    //! Start der Datenbank bei Erstinstallation und nach einem Programmupdate.
+    //! Nur temporäre Verzeichnisse und erfundene Personen, nie die echte Datenbank.
+
     use super::*;
+    use std::path::{Path, PathBuf};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("dienstplan-{name}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn example_employee() -> Employee {
+        Employee {
+            id: "test-1".into(),
+            first_name: "Erika".into(),
+            last_name: "Beispiel".into(),
+            personnel_number: "0001".into(),
+            active: true,
+            contract_type: "Vollzeit".into(),
+            note: "Notiz".into(),
+            exclude_from_auto_planning: false,
+            auto_planning_note: String::new(),
+        }
+    }
+
+    fn employee_count(path: &Path) -> i64 {
+        Connection::open(path)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM employees", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    /// Vollständiger Inhalt aller Tabellen als Text, für den Vorher/Nachher-Vergleich.
+    fn dump(path: &Path) -> Vec<String> {
+        let connection = Connection::open(path).unwrap();
+        let tables: Vec<String> = connection
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_>>()
+            .unwrap();
+        let mut lines = Vec::new();
+        for table in tables {
+            let mut statement = connection
+                .prepare(&format!("SELECT * FROM \"{table}\""))
+                .unwrap();
+            let columns = statement.column_count();
+            let mut rows = statement.query([]).unwrap();
+            let mut table_lines = Vec::new();
+            while let Some(row) = rows.next().unwrap() {
+                let values: Vec<String> = (0..columns)
+                    .map(|index| format!("{:?}", row.get_ref(index).unwrap()))
+                    .collect();
+                table_lines.push(format!("{table}: {}", values.join(" | ")));
+            }
+            table_lines.sort();
+            lines.extend(table_lines);
+        }
+        lines
+    }
 
     #[test]
-    fn seed_import_works_on_migrated_empty_database() {
-        let dir = std::env::temp_dir().join(format!(
-            "dienstplan-seed-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        let mut connection = Connection::open(dir.join("seed.db")).unwrap();
+    fn new_installation_starts_without_employees() {
+        let dir = temp_dir("first-start");
+        let path = dir.join(DATABASE_FILE);
 
-        create_schema(&connection).unwrap();
-        crate::migrations::run_migrations(&mut connection, &dir.join("backups")).unwrap();
-        seed_employees_if_empty(&connection).unwrap();
+        initialize_database_at(&path).unwrap();
+        assert_eq!(employee_count(&path), 0);
 
-        let (count, day_allowed, excluded): (i64, i64, i64) = connection
-            .query_row(
-                "SELECT COUNT(*), SUM(individual_day), SUM(exclude_from_auto_planning) FROM employees",
+        // Auch der zweite Start legt niemanden an.
+        initialize_database_at(&path).unwrap();
+        assert_eq!(employee_count(&path), 0);
+    }
+
+    #[test]
+    fn employees_can_be_added_to_a_new_installation() {
+        let dir = temp_dir("first-employee");
+        let path = dir.join(DATABASE_FILE);
+        initialize_database_at(&path).unwrap();
+
+        insert_employee(&Connection::open(&path).unwrap(), &example_employee()).unwrap();
+        initialize_database_at(&path).unwrap();
+
+        assert_eq!(employee_count(&path), 1);
+    }
+
+    #[test]
+    fn start_after_an_update_keeps_every_row() {
+        let dir = temp_dir("update-same-schema");
+        let path = dir.join(DATABASE_FILE);
+        initialize_database_at(&path).unwrap();
+        let connection = Connection::open(&path).unwrap();
+        insert_employee(&connection, &example_employee()).unwrap();
+        connection
+            .execute(
+                "INSERT INTO shifts (id, employee_id, shift_date, shift_type) \
+                 VALUES ('s-1', 'test-1', '2026-03-02', 'F')",
                 [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .unwrap();
+        drop(connection);
+        let before = dump(&path);
 
-        assert!(count > 0);
-        // Keine pauschale Tagdienst-Berechtigung und keine automatischen Ausschlüsse.
-        assert_eq!(day_allowed, 0);
-        assert_eq!(excluded, 0);
+        initialize_database_at(&path).unwrap();
 
-        // Zweiter Aufruf importiert nicht erneut.
-        seed_employees_if_empty(&connection).unwrap();
-        let again: i64 = connection
-            .query_row("SELECT COUNT(*) FROM employees", [], |row| row.get(0))
+        assert_eq!(dump(&path), before);
+    }
+
+    #[test]
+    fn update_with_new_schema_keeps_data_and_writes_a_backup() {
+        let dir = temp_dir("update-old-schema");
+        let path = dir.join(DATABASE_FILE);
+        // Stand vor allen Migrationen, mit vorhandenen Daten.
+        let connection = Connection::open(&path).unwrap();
+        create_schema(&connection).unwrap();
+        connection
+            .execute(
+                "INSERT INTO employees (id, first_name, last_name) \
+                 VALUES ('alt-1', 'Erika', 'Beispiel')",
+                [],
+            )
             .unwrap();
-        assert_eq!(again, count);
+        drop(connection);
+
+        initialize_database_at(&path).unwrap();
+
+        assert_eq!(employee_count(&path), 1);
+        let connection = Connection::open(&path).unwrap();
+        assert_eq!(
+            crate::migrations::user_version(&connection).unwrap(),
+            crate::migrations::LATEST_VERSION
+        );
+        assert_eq!(std::fs::read_dir(dir.join("backups")).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn older_program_version_leaves_a_newer_database_unchanged() {
+        let dir = temp_dir("downgrade");
+        let path = dir.join(DATABASE_FILE);
+        initialize_database_at(&path).unwrap();
+        let connection = Connection::open(&path).unwrap();
+        insert_employee(&connection, &example_employee()).unwrap();
+        connection
+            .pragma_update(None, "user_version", crate::migrations::LATEST_VERSION + 1)
+            .unwrap();
+        drop(connection);
+        let before = dump(&path);
+
+        assert!(initialize_database_at(&path).is_err());
+
+        assert_eq!(dump(&path), before);
     }
 }

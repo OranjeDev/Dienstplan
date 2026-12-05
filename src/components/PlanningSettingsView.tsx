@@ -5,6 +5,7 @@ import * as api from "../api/settings"
 import type { PlanningSettings, PlanningSettingsOverview } from "../types/settings"
 import ConfirmDialog from "./generator/ConfirmDialog"
 import HolidaySettingsSection from "./HolidaySettingsSection"
+import UpdateSection from "./UpdateSection"
 import {
   DAY_KEYS,
   DAY_LABEL,
@@ -119,6 +120,7 @@ function PlanningSettingsView({ onBack, onOpenMatrix }: Props) {
             </button>
           </div>
         </section>
+        <UpdateSection />
       </main>
     )
   }
@@ -418,6 +420,8 @@ function PlanningSettingsView({ onBack, onOpenMatrix }: Props) {
           </div>
         </>
       )}
+
+      <UpdateSection />
 
       {pending && (
         <ConfirmDialog

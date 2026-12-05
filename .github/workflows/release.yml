@@ -1,0 +1,96 @@
+name: Release
+
+# Baut bei einem Versions-Tag den Windows-Installer und legt im öffentlichen
+# Release-Repository einen ENTWURF an. Veröffentlicht wird von Hand.
+# Einrichtung: docs/updates.md
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_REPO: OranjeDev/Dienstplan-Releases
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Versionen, Schlüssel und Release-Notizen prüfen
+        run: node scripts/release/check-release.mjs "$GITHUB_REF_NAME"
+
+      - name: Secrets vorhanden?
+        env:
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          HAS_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
+          HAS_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN != '' }}
+        run: |
+          [ "$HAS_KEY" = true ] || { echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY fehlt."; exit 1; }
+          [ "$HAS_PASSWORD" = true ] || { echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY_PASSWORD fehlt."; exit 1; }
+          [ "$HAS_TOKEN" = true ] || { echo "::error::Secret RELEASES_REPO_TOKEN fehlt."; exit 1; }
+
+      - name: Rust bereitstellen
+        run: rustup toolchain install stable --profile minimal --component rustfmt && rustup default stable
+
+      - run: npm ci
+      - run: npm run test:ui
+      - run: npm run test:release
+      - run: npm run build
+      - run: cargo fmt --check --manifest-path src-tauri/Cargo.toml
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+
+      # Nur dieser Schritt sieht den privaten Signaturschlüssel.
+      - name: Installer bauen und signieren
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npm run tauri build -- --config src-tauri/tauri.release.conf.json
+
+      - name: Signatur prüfen und latest.json erzeugen
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          installer="src-tauri/target/release/bundle/nsis/dienstplan_${version}_x64-setup.exe"
+          mkdir -p release-assets
+          cp "$installer" "$installer.sig" release-assets/
+          node scripts/release/latest-json.mjs "release-assets/$(basename "$installer")" release-assets
+
+      # Der Installer ist komprimiert und die Oberfläche in der EXE gepackt.
+      # Geprüft werden deshalb der entpackte Installer und das Frontend im Klartext.
+      - name: Keine Mitarbeiterdaten in den Artefakten
+        run: |
+          7z x -y -o"$RUNNER_TEMP/installer" release-assets/*-setup.exe > /dev/null
+          test -f "$RUNNER_TEMP/installer/dienstplan.exe"
+          node scripts/release/personal-data.mjs "$RUNNER_TEMP/installer" dist src-tauri/target/release/dienstplan.exe release-assets
+
+      - name: Release-Entwurf im öffentlichen Repository anlegen
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$RELEASE_REPO" > /dev/null 2>&1; then
+            echo "::error::Release $GITHUB_REF_NAME existiert bereits. Bitte eine neue Version verwenden oder den Entwurf löschen."
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" release-assets/* \
+            --repo "$RELEASE_REPO" \
+            --draft \
+            --title "Dienstplan ${GITHUB_REF_NAME#v}" \
+            --notes-file "release-notes/$GITHUB_REF_NAME.md"

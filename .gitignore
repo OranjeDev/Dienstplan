@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Signaturschlüssel gehören nie ins Repository
+*.key
+*.key.pub
+release-assets/

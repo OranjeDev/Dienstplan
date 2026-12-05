@@ -1,0 +1,59 @@
+{
+  "comment": "Erfundene Daten. Keine echten Personen oder IDs.",
+  "year": 2027,
+  "month": 1,
+  "siteA": {
+    "shiftDefinitions": [
+      { "id": "sd-a-frueh", "name": "Früh", "color": "#f2c65f", "start_min": 360, "end_min": 840, "workdays": 127, "night_rules": 0, "active": 1 },
+      { "id": "sd-a-nacht", "name": "Nacht", "color": "#8fb4e3", "start_min": 1320, "end_min": 360, "workdays": 127, "night_rules": 1, "active": 1 }
+    ],
+    "positions": [
+      { "id": "pos-a-1", "code": "AF", "shift_id": "sd-a-frueh", "color": null, "demand": 1, "active": 1 },
+      { "id": "pos-a-2", "code": "AN", "shift_id": "sd-a-nacht", "color": "#112233", "demand": 1, "active": 1 }
+    ],
+    "employees": [
+      { "id": "1", "active": 1, "exclude_from_auto_planning": 0 },
+      { "id": "10", "active": 1, "exclude_from_auto_planning": 0 },
+      { "id": "2", "active": 0, "exclude_from_auto_planning": 0 }
+    ],
+    "permissions": [
+      { "employee_id": "1", "position_id": "pos-a-1", "allowed": 1 },
+      { "employee_id": "10", "position_id": "pos-a-2", "allowed": 1 },
+      { "employee_id": "10", "position_id": "pos-a-1", "allowed": 0 }
+    ],
+    "shifts": [
+      { "id": "sh-a-1", "employee_id": "1", "shift_date": "2027-01-04", "shift_type": "AF", "position_id": "pos-a-1" },
+      { "id": "sh-a-2", "employee_id": "10", "shift_date": "2027-01-04", "shift_type": "AN", "position_id": "pos-a-2" },
+      { "id": "sh-a-3", "employee_id": "1", "shift_date": "2026-12-28", "shift_type": "Frei", "position_id": null }
+    ],
+    "vacation": [{ "id": "vac-a-1", "employee_id": "10", "start_date": "2027-01-11", "end_date": "2027-01-12" }],
+    "vacationDays": [
+      { "employee_id": "10", "date": "2027-01-11", "counted": true },
+      { "employee_id": "10", "date": "2027-01-12", "counted": true }
+    ],
+    "holidayState": "NW",
+    "holidays": [
+      { "date": "2026-12-25", "key": "christmas-1" },
+      { "date": "2026-12-26", "key": "christmas-2" },
+      { "date": "2027-01-01", "key": "new-year" }
+    ],
+    "settings": {
+      "dutyTargetFebruary": { "min": 20, "max": 21 },
+      "dutyTargetOtherMonths": { "min": 27, "max": 28 },
+      "maxMonthlyHours": 184,
+      "minMonthlyHours": 173,
+      "staffing": [{ "positionId": "pos-a-1", "weekday": null, "saturday": 0, "sunday": 0, "holiday": 0 }]
+    },
+    "bankHolidaySettings": { "christmasEve": true, "newYearsEve": true, "specialDayIds": [] },
+    "bankHolidays": ["2026-12-31"]
+  },
+  "siteB": {
+    "shiftDefinitions": [
+      { "id": "sd-b-spaet", "name": "Spät", "color": "#df9b55", "start_min": 840, "end_min": 1320, "workdays": 31, "night_rules": 0, "active": 1 }
+    ],
+    "positions": [{ "id": "pos-b-1", "code": "BS", "shift_id": "sd-b-spaet", "color": null, "demand": 2, "active": 1 }],
+    "employees": [{ "id": "b-7", "active": 1, "exclude_from_auto_planning": 0 }],
+    "permissions": [{ "employee_id": "b-7", "position_id": "pos-b-1", "allowed": 1 }],
+    "shifts": [{ "id": "sh-b-1", "employee_id": "b-7", "shift_date": "2027-01-04", "shift_type": "BS", "position_id": "pos-b-1" }]
+  }
+}
