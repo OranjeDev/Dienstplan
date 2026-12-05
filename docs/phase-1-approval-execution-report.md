@@ -1,6 +1,6 @@
 # Ausführungsbericht zur Freigabe der Punkte 1–5
 
-Stand: 05.12.2026 · Grundlage: Ihre Freigabe zu Abschnitt 6.5 der [Abschlussprüfung](phase-1-final-review.md) · **Phase 2 wurde nicht freigegeben und nicht begonnen.**
+Stand: 05.12.2026 · Grundlage: Ihre Freigabe zu Abschnitt 6.5 der [Abschlussprüfung](phase-1-final-review.md) · **Phase 2 wurde nicht freigegeben und nicht begonnen.** Der zweite Durchlauf steht in Abschnitt 10, der dritte in Abschnitt 11.
 
 | Punkt | Maßnahme | Ergebnis |
 |---|---|---|
@@ -155,7 +155,7 @@ Die Referenztests (unverändert) bestehen weiterhin: 12 von 12.
 |---|---|---|
 | **O1** | **Schutz der Originaldatenbank ist nicht absolut.** `DIENSTPLAN_DB_PATH` wirkt nur in Entwicklungsbuilds ([database.rs](../src-tauri/src/database.rs), Zeile 67). Release-Builds, auch `src-tauri\target\release\dienstplan.exe`, öffnen **immer** das Original. | Ihre Forderung „niemals“ ist ohne Codeänderung oder Sperren des Originals nicht erfüllbar; beides habe ich nicht getan. Zum Entwickeln ausschließlich das Startskript verwenden. |
 | O1a | Bereits geöffnete Terminals und VS Code kennen die neue Variable noch nicht. Ein direktes `npm run tauri dev` dort träfe das Original. | VS Code neu starten. |
-| O2 | K1–K11 und dieser Bericht sind nicht committet, nicht gepusht und nicht in der Sicherung auf D:. | Freigabe für zweiten Commit und Push auf denselben Branch; danach neue Sicherung. |
+| O2 | K1–K11 und der Bericht wurden im zweiten Durchlauf committet, gepusht und gesichert. Der danach ergänzte Nachtrag ist Gegenstand des dritten Durchlaufs. | Siehe Abschnitte 10 und 11. |
 | O3 | Der Arbeitsordner steht auf `backup/phase1-approved`. `main` enthält die Update-Funktion **nicht**. | Beim Wechsel nach `main` verschwinden diese Dateien aus dem Arbeitsordner (bleiben im Branch erhalten). Nichts zusammengeführt. |
 | O4 | Die Sicherung steht im selben Rechner. | Schützt nicht gegen Diebstahl, Brand oder Schadsoftware. Datei zusätzlich außer Haus aufbewahren; sie ist verschlüsselt. |
 | O5 | Entwicklungsdatenbank und `backups\phase-0` auf C: sind **unverschlüsselt** und enthalten Personendaten. | Datenträgerverschlüsselung prüfen; alte Kopien nach Ihrer Entscheidung löschen. |
@@ -177,3 +177,82 @@ Die Abschnitte 1–9 beschreiben den ersten Durchlauf. Danach haben Sie die Ents
 **K3, verbindlich:** „Nur aktive und im jeweiligen Planungszeitraum gültige Objektzuordnungen fließen in die Prüfsumme ein.“ Nur dokumentiert, nicht implementiert.
 
 **Prüfung vor dem zweiten Commit:** 10 Dateien, ausschließlich Markdown unter `docs`; 67 relative Links gültig; Mustersuche nach Schlüsseln, Tokens, Passwörtern, Verbindungszeichenfolgen und privaten E-Mail-Adressen ohne Treffer (kein spezialisiertes Prüfwerkzeug). Die Referenztests wurden in diesem Durchlauf nicht erneut ausgeführt.
+
+### 10.1 Zweiter Commit und Push
+
+| Prüfung | Ergebnis |
+|---|---|
+| Commit | `b0984572a794f18d32d7176346afc462efa4d5d3` (10 Dateien, nur Dokumentation) |
+| Push | ausschließlich `backup/phase1-approved`, Fast-Forward `9b1712e..b098457` |
+| Lokaler und entfernter Branch | identisch |
+| `main` lokal und remote | unverändert `8431873` |
+| Repository | `PRIVATE` |
+| Pull Requests, Releases, Workflow-Läufe des Branches | keine |
+
+Die Git-Identität wurde wie im ersten Durchlauf nur für diesen Befehl übergeben.
+
+Auf GitHub liegt außerdem der ältere Branch `wip/phase3-generator` (`e9895a3`, 26.11.2026). Er wurde nicht verändert.
+
+### 10.2 Neue verschlüsselte Sicherung
+
+| Datei in `D:\Dienstplan-Backups\` | Größe | SHA-256 |
+|---|---:|---|
+| `dienstplan-vollsicherung-20261205-033141.tar.gz.gpg` | 7.546.224 Byte | `8de65e3cec3065293e2aca21254a85d09c4a703c0fb6b4bcdd3880751c295bfe` |
+
+Dazu die Prüfsummendatei mit der Endung `.sha256`. Die erste Sicherung wurde nicht überschrieben; ihre Prüfsumme stimmt weiterhin.
+
+**Verfahren:** wie in Abschnitt 4. Der Dateikopf wurde nachgeprüft: symmetrisch, AES-256, Schlüsselableitung mit SHA-512. Die Passphrase wurde im GnuPG-Fenster eingegeben und weder gespeichert noch ausgegeben.
+
+| Prüfung an der neuen Sicherung | Ergebnis |
+|---|---|
+| Prüfsumme der verschlüsselten Datei | OK |
+| Entschlüsseln und Entpacken in einen temporären Ordner | erfolgreich |
+| Dateien laut Verzeichnis, Prüfsummenvergleich | 446 von 446 identisch (445 Projektdateien und die Datenbank) |
+| Unabhängige Zählung im Projektordner nach der Sicherung | 445 Dateien plus Datenbank = 446 |
+| Datenbank `integrity_check` / Fremdschlüssel / Version | `ok` / 0 Fehler / 7 |
+| Datenbank-Prüfsumme in der Sicherung | gleich dem Original |
+| `git fsck`, HEAD in der Sicherung | in Ordnung, `b098457` |
+| Temporäre Ordner und GnuPG-Prozesse danach | keine gefunden |
+
+Der Vergleich läuft gegen das beim Sichern erstellte Prüfsummenverzeichnis. Nicht getestet: Wiederherstellung auf einem anderen Rechner und Zurückspielen in die laufende Anwendung.
+
+### 10.3 Originaldatenbank
+
+Unverändert vor dem Commit, während und nach der Sicherung: SHA-256 `3488f3d8d01abdfb24607752a35b1443dcd15c7946902285cea7587a00f4255c`, 1.261.568 Byte, letzte Änderung 02.12.2026 04:44:45.
+
+### 10.4 Offen
+
+- Die Abschnitte 10.1–10.4 entstanden **nach** dem zweiten Commit `b098457` und nach der zweiten Sicherung. In beiden sind sie nicht enthalten. Sie sollen im dritten Durchlauf (Abschnitt 11) committet, gepusht und gesichert werden.
+- Detailfragen K3-D1 bis D6 ([Prüfsummen](architecture/checksum-design.md) 4.1.2).
+- Entscheidungen F1–F18 und B1–B16.
+- Die Punkte O1 und O3–O9 aus Abschnitt 8 gelten weiter.
+
+Es gab keine Änderung an Code, Prüfsummenimplementierung, Datenbankschema, Server, Docker, Caddy, DNS oder RoadPilot, keinen Merge, keinen Pull Request, keinen Tag und kein Release. **Phase 2 ist gesperrt und wurde nicht begonnen.**
+
+## 11. Dritter Durchlauf (05.12.2026)
+
+**Stand dieses Abschnitts: vor dem dritten Commit.** Er beschreibt den freigegebenen Ablauf und die Vorprüfung, **keine** Ergebnisse von Commit, Push oder Sicherung.
+
+**Freigabe (Variante A):** Dritter Commit ausschließlich mit diesem Bericht, Push ausschließlich nach `backup/phase1-approved`, dritte verschlüsselte Sicherung mit vollständiger Prüfung. Die Ergebnisse stehen in einem getrennten Protokoll, weil ein Bericht weder die ID seines eigenen Commits noch das Ergebnis einer späteren Sicherung enthalten kann.
+
+### 11.1 Vorprüfung
+
+| Prüfung | Ergebnis |
+|---|---|
+| Branch, HEAD und Remote-Branch | `backup/phase1-approved`, beide `b0984572a794f18d32d7176346afc462efa4d5d3` |
+| `main` lokal und remote | `8431873` |
+| Lokale Änderungen | nur dieser Bericht; keine unbekannten Dateien |
+| Originaldatenbank | SHA-256 `3488f3d8d01abdfb…`, unverändert |
+| Vorhandene Sicherungen | beide Prüfsummen OK |
+
+### 11.2 Geplante Schritte
+
+1. Commit und Push.
+2. Neue AES-256-Sicherung unter `D:\Dienstplan-Backups\`; vorhandene Sicherungen bleiben erhalten. Die Passphrase geben nur Sie ein.
+3. Prüfung durch Entschlüsseln, Dateivergleich, Datenbank- und Git-Prüfung sowie Abgleich dieses Berichts zwischen Arbeitsordner, Commit und Sicherung.
+
+### 11.3 Wo die Ergebnisse stehen
+
+In `D:\Dienstplan-Backups\protokoll-<Zeitstempel>.txt`, mit dem Zeitstempel der zugehörigen Sicherung. Das Protokoll liegt weder in Git noch in der verschlüsselten Sicherung und enthält keine Geheimnisse. **Fehlt es, gilt der dritte Durchlauf nicht als nachgewiesen.** Dieser Bericht wird nach dem Commit nicht mehr geändert.
+
+Unverändert offen: D1–D6 zu K3, F1–F18, B1–B16. **Phase 2 ist gesperrt.**
