@@ -1,6 +1,6 @@
 # Sicherheitskonzept
 
-Status: Konzept aus Phase 1. Zahlenwerte sind **[Vorschlag]** und vor der Festlegung zu messen oder zu bestätigen.
+Status: Konzept aus Phase 1, an den [Entscheidungsbericht](phase-2-decision-record.md) angepasst (05.12.2026). **Weicht etwas ab, gilt der Bericht.** Nichts ist implementiert oder getestet. Die Argon2id-Parameter sind Startwerte und auf dem Server zu messen.
 
 ## 1. Schutzgüter und Angreifer
 
@@ -16,11 +16,11 @@ Status: Konzept aus Phase 1. Zahlenwerte sind **[Vorschlag]** und vor der Festle
 | Überlastschutz | begrenzte Zahl gleichzeitiger Hash-Berechnungen |
 | Passwortregeln | mindestens 12 Zeichen, keine Zeichenklassen-Pflicht, Abgleich gegen bekannte/triviale Passwörter, kein erzwungener Turnus |
 | Erstzugang | einmaliger, befristeter Aktivierungscode; niemand kennt das Passwort eines anderen |
-| Zurücksetzen | durch berechtigte Person per Einmalcode **[offen: Mailversand ist nicht eingerichtet]** |
+| Zurücksetzen | ohne Mailversand: Einmalcode, persönlich übergeben; Aktivierung 72 Stunden, Zurücksetzen 24 Stunden; wer darf: F13 und B7 |
 | Ändern | nur mit altem Passwort; beendet alle anderen Sitzungen |
 | Fehlermeldung | immer gleich; bei unbekanntem Namen trotzdem Hash rechnen |
 | Brute Force | wachsende Wartezeit je Konto und je IP (ab 5 Fehlversuchen, höchstens 15 Minuten); keine dauerhafte Sperre; Ereignisse protokollieren |
-| Zweiter Faktor | **[Vorschlag]** TOTP verpflichtend für Systemadministratoren und Objektleiter, vor echtem Betrieb |
+| Zweiter Faktor | TOTP verpflichtend für SA, OL und DV, ab echtem Betrieb (F13); 10 Wiederherstellungscodes mit mindestens 80 Bit |
 | Erster Administrator | Kommandozeilenbefehl auf dem Server; keine Standardzugänge |
 
 ## 3. Sitzungen
@@ -29,7 +29,7 @@ Serverseitige Sitzungen statt selbsttragender Tokens, damit Deaktivierung sofort
 
 - 256 Bit Zufall; in der Datenbank nur der SHA-256 davon
 - Cookie `__Host-dp_session`: `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, ohne `Domain`
-- Leerlauf 30 Minuten, absolut 12 Stunden **[Vorschlag]**; neue Kennung nach Anmeldung und Rechteänderung
+- Leerlauf 30 Minuten, absolut 12 Stunden (F13); neue Kennung nach Anmeldung und Rechteänderung
 - Abmelden, Deaktivierung, Passwortänderung und Rollenentzug beenden Sitzungen sofort
 - Kein Token im `localStorage`
 
@@ -46,10 +46,10 @@ Siehe [role-permission-matrix.md](role-permission-matrix.md). Zum Schutz vor IDO
 - Rolle, Benutzer und Mitarbeiter-ID werden nie aus Anfragedaten übernommen
 - Antworten sind eigene Typen je Rolle, keine Datenbankzeilen
 - Fremdes und Unbekanntes antworten gleich (404)
-- Entscheidungen in eigener Sache werden serverseitig geprüft (Vorschlag B12, [Matrix](role-permission-matrix.md) Abschnitt 8)
-- Zugriff auf alte Pläne, auch nach Ende einer Zuordnung, ist eine eigene Befugnis (B11, [Matrix](role-permission-matrix.md) Abschnitt 6); beide Regeln sind **noch nicht entschieden** (K9)
+- Entscheidungen in eigener Sache werden serverseitig geprüft (B12, [Matrix](role-permission-matrix.md) Abschnitt 8)
+- Zugriff auf alte Pläne und die zeitliche Änderungssperre folgen B11 ([Matrix](role-permission-matrix.md) Abschnitt 6); Archivmonate sind gesperrt und nur durch SA oder OL mit protokolliertem Pflichtgrund wieder zu öffnen, nie nach Löschung produktiver Inhalte (Bericht B.5 KA13, KA14)
 - Tests rufen jeden Endpunkt mit fremden IDs auf
-- **[Vorschlag]** Row-Level Security als zweite Linie
+- Keine Row-Level Security in der ersten Umsetzung (Bericht B.5 KA11)
 
 Heikel sind Sammelantworten, Exporte, Suchlisten, Fehlermeldungen mit Namen (etwa Konfliktmeldungen) und Ereignisströme: alle müssen objektgefiltert sein.
 
@@ -61,7 +61,7 @@ Liegen Frontend (`bosch.bz`) und API (`api.bosch.bz`) auf verschiedenen Hosts, i
 - `Origin` muss exakt dem Frontend entsprechen; `Sec-Fetch-Site` prüfen
 - CORS: genau ein Ursprung, `credentials`, kein Platzhalter
 - ändernde Aktionen nie per `GET`; nur `application/json`
-- Ein gemeinsamer Ursprung (API unter `/api`) wäre einfacher **[Vorschlag zur Prüfung]**
+- Ein gemeinsamer Ursprung (API unter `/api`) ist verworfen (F11)
 
 **Content Security Policy** (Ausgangspunkt):
 
@@ -89,34 +89,35 @@ React-Inline-Stile und die PDF-Erzeugung sind dagegen zu testen; Lockerungen nur
 |---|---|
 | Anmeldeereignisse | Erfolg, Fehlschlag, Sperre |
 | Sicherheitsereignisse | Rollen, Konten, Passwörter, verweigerte Zugriffe, Siegelfehler |
-| Änderungsprotokoll | wer, wann, Objekt, Aktion, vorher/nachher; in derselben Transaktion |
+| Änderungsprotokoll | wer, wann, Objekt, Aktion, betroffene Person, vorher/nachher; in derselben Transaktion; verkettet, Inhalte löschfähig ([checksum-design.md](checksum-design.md) 4.6) |
 | Freigabeverlauf | unveränderlich, jede Freigabe und Rücknahme |
 | Betriebsprotokoll | technische Meldungen **ohne** Namen, Inhalte, Cookies oder Codes |
 
-Protokolle sind für die Anwendung nur ergänzbar. Aufbewahrungsfristen **[offen]**.
+Protokolle sind für die Anwendung nur ergänzbar. Löschen darf nach Fristablauf nur `dienstplan_retention` (Bericht B.5 KA5). Die Aufbewahrungsfristen sind blockiert (Blockade 3); bis dahin wird nichts gelöscht.
+
+**Gesundheitsdaten (F14):** Schon „krank“ ist ein Gesundheitsdatum. Kein Freitext bei Krankeinträgen, Exportform „Aushang“ ohne Abwesenheitsart, Betriebs- und Datenbankprotokolle ohne Namen, Arten und Inhalte, neutrale Abwesenheitshinweise: vollständig für SA und OL, nur Text, Name und Tag offener Hinweise für den DV, keine für MA; den Auslöser sieht im Protokoll nur der SA (Bericht B.5 KA7).
+
+**Grenzen:** Eigentümerrolle und Server-Root können Protokoll und Trigger umgehen. Rückwirkend erkennbar ist das nur über die externen Anker (Bericht B.5 KA10).
 
 ## 8. Geheimnisse, Transport, Datenbank
 
 - Geheimnisse (Datenbankpasswort, Siegelschlüssel, TOTP-Verschlüsselung, Sicherungsschlüssel) als Dateien mit engen Rechten bzw. Docker Secrets; nie im Repository, Image oder Protokoll; Wechsel muss möglich sein
 - HTTPS mit automatischen Zertifikaten durch Caddy, TLS 1.2 oder neuer; HTTP nur zur Umleitung
-- PostgreSQL nur im internen Netz, `scram-sha-256`, getrennte Rollen (siehe [database-schema.md](database-schema.md)), `statement_timeout`
-- Verschlüsselte Sicherungen; Schlüssel nicht auf demselben Server; Rückspielprobe
+- Eigene PostgreSQL-17-Instanz nur im internen Netz, `scram-sha-256`, getrennte Rollen `dienstplan_owner`, `_app`, `_backup`, `_retention` ([database-schema.md](database-schema.md) 11), Zeitlimits nach Bericht B.5 KA2
+- Sicherungen nach F18: zweimal täglich, mit `age` verschlüsselt, externes unveränderbares Ziel bei anderem Anbieter bzw. Konto, privater Schlüssel offline, Prüfstufen und Wiederherstellung ohne den ursprünglichen Server, Löschjournal und Anker (Bericht B.5 KA9, KA10)
 - Container ohne Root, schreibgeschützt, minimale Rechte; Betriebssystem und Abbilder aktuell halten
 - Kein auf dem Host veröffentlichter Port für API und Datenbank
 - `cargo audit` und `npm audit` in der CI
 
-**RoadPilot:** eigene Datenbankrollen, Geheimnisse, Cookies und Protokolle; RoadPilot-Dienste, -Datenbanken, -Netze und -Konfigurationen werden nicht verändert. Grenzen der Trennung:
-- Netze: ohne Änderung an Caddy ist nur eine schwächere Trennung möglich (K6, [target-architecture.md](target-architecture.md) Abschnitt 5)
-- Datenbank: bei gemeinsamer PostgreSQL-Instanz keine sichere vollständige Sperre ohne Änderung an RoadPilot (K7, [database-schema.md](database-schema.md) Abschnitt 11)
-- Host, Kernel, Docker-Dienst und vermutlich Caddy sind gemeinsam
+**RoadPilot:** Der Dienstplan läuft als eigener Stack (F10, F11): eigener WireGuard-Zugang, eigener Caddy, eigene PostgreSQL-Instanz, vier eigene Netze, eigene nftables-Tabelle. Zugriff nur über VPN. RoadPilot wird nicht verändert. Gemeinsam bleiben Host, Kernel und Docker-Dienst.
 
 Session-Cookies werden ohne `Domain`-Attribut gesetzt.
 
 ### 8.1 Zertifikate und Client-IP (Abschlussprüfung, K8)
 
-**Zertifikate:** Die übliche automatische Ausstellung setzt Erreichbarkeit von außen voraus. Ist der Zugang auf VPN oder bestimmte Adressen beschränkt, braucht es eine DNS-basierte Prüfung mit passendem Caddy-Modul oder eine gezielte Ausnahme nur für die Prüfanfragen. DNS-Anbieter und Caddy-Aufbau sind **[offen]**. (Allgemeines technisches Wissen, nicht an Ihrer Infrastruktur geprüft.)
+**Zertifikate:** ACME mit DNS-01 über den eigenen Caddy (F10). Der DNS-Anbieter fehlt (Blockade 1). Nicht an der Infrastruktur geprüft.
 
-**Client-IP:** Hinter Caddy sieht die API nur die Adresse des Proxys. Die echte Adresse darf ausschließlich aus Kopfzeilen stammen, die der **vertrauenswürdige** Proxy setzt; von anderen Absendern werden sie verworfen. Ohne diese Regel ist das Rate Limiting umgehbar oder sperrt alle Personen gemeinsam. Das ist besonders wichtig, wenn andere Container die API direkt erreichen können (Möglichkeit A oder C).
+**Client-IP:** Hinter Caddy sieht die API nur die Adresse des Proxys. Die echte Adresse darf ausschließlich aus Kopfzeilen stammen, die der **vertrauenswürdige** Proxy setzt; von anderen Absendern werden sie verworfen. Ohne diese Regel ist das Rate Limiting umgehbar oder sperrt alle Personen gemeinsam. Vertrauenswürdig ist allein die feste Edge-Adresse von Caddy (F10, F11).
 
 ## 9. Wiederverwendung aus früheren Implementierungen (`f44c8b4^`)
 
@@ -133,17 +134,17 @@ Session-Cookies werden ohne `Domain`-Attribut gesetzt.
 
 ## 10. Datenschutz und Organisation
 
-**[offen]**, vor echten Daten auf dem Server zu klären: Auftragsverarbeitungsvertrag mit dem Hoster, Verzeichnis der Verarbeitungstätigkeiten, Information der Beschäftigten, Löschfristen, Umgang mit Krankheitsdaten, ggf. Mitbestimmung durch einen Betriebsrat, Vorgehen bei Datenpannen. Dies ist keine Rechtsberatung.
+**Blockiert** bis zum Nachweis durch den Verantwortlichen: alle Punkte aus Bericht Abschnitt F, Blockade 3. Bis dahin nur erfundene Daten. Es wird keine Datenschutzkonformität behauptet (F14). Dies ist keine Rechtsberatung.
 
-Außerdem: Die versionierte Datei `src/data/employees.seed.json` enthält Namen. Sie darf nie in Server-Abbilder oder öffentliche Ablagen gelangen; ihre Entfernung ist gesondert zu entscheiden.
+Außerdem: Die versionierte Datei `src/data/employees.seed.json` enthält Namen. Sie darf nie in Server-Abbilder oder öffentliche Ablagen gelangen (`.dockerignore` als Positivliste). Vor Phase 8 wird sie ersetzt oder entfernt, es sei denn, die Namen sind bestätigt erfunden (F14 Nr. 11).
 
 ## 11. Vor dem ersten internen Einsatz mit echten Daten
 
-- [ ] Zugang nur intern (VPN oder Beschränkung)
+- [ ] Zugang nur über VPN (F10)
 - [ ] Rechte-Matrix vollständig getestet, inklusive fremder Objekte
 - [ ] Brute-Force-Schutz, CSRF, CSP, Header geprüft
 - [ ] Sicherung **und Rückspielung** erprobt
 - [ ] keine Geheimnisse in Repository, Abbild oder Protokoll
 - [ ] Abhängigkeiten geprüft
-- [ ] Datenschutzfragen entschieden
+- [ ] Blockade 3 vollständig nachgewiesen und schriftlich freigegeben
 - [ ] unabhängige Sicherheitsprüfung vorgesehen

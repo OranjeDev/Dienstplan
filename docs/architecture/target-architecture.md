@@ -1,6 +1,6 @@
 # Zielarchitektur
 
-Status: Konzept aus Phase 1 (05.12.2026). Nichts davon ist implementiert. Mit **[Vorschlag]** markierte Punkte sind noch nicht entschieden, mit **[offen]** markierte konnten nicht geklärt werden.
+Status: Konzept aus Phase 1, an den [Entscheidungsbericht](phase-2-decision-record.md) angepasst (05.12.2026). **Weicht etwas ab, gilt der Bericht.** Nichts davon ist implementiert oder auf einem Server geprüft.
 
 ## 1. Überblick
 
@@ -26,7 +26,7 @@ Eine Installation, eine Datenbank, beliebig viele Objekte (Standort = Objekt). C
 | Baustein | Aufgabe | Herkunft |
 |---|---|---|
 | `domain` (Rust-Bibliothek, **existiert noch nicht**) | Generator, Validierung, Regeln, Fairness, Urlaubs- und Feiertagsrechnung, Prüfsummen | soll aus `src-tauri/src/scheduler` herausgelöst werden, Verhalten unverändert; erfordert Umbau |
-| `server` (Rust) | HTTP-API, Anmeldung, Rechte, Transaktionen, Datenzugriff PostgreSQL | neu **[Vorschlag: axum, sqlx, tokio]** |
+| `server` (Rust) | HTTP-API, Anmeldung, Rechte, Transaktionen, Datenzugriff PostgreSQL | neu, mit axum, sqlx und tokio |
 | `worker` | lange Läufe außerhalb der HTTP-Anfrage | neu; zunächst derselbe Prozess wie `server` möglich |
 | `import` | einmalige Übernahme aus SQLite | neu, siehe [migration-strategy.md](migration-strategy.md) |
 | `web` (React/TS) | Oberfläche | bestehendes `src/`, Transport ersetzt |
@@ -75,41 +75,34 @@ Außerdem liegt SQL in `database*.rs`, `migrations.rs` und einzelnen Kommandohü
 
 - **Global:** Benutzerkonten, Mitarbeiterstammdaten, Urlaub und Urlaubskontingente, vertragliche Arbeitstage, Systemeinstellungen, unternehmensweite Sondertage.
 - **Je Objekt:** Zuordnungen, Rollen, Schichten, Positionen, Einsatzberechtigungen, Dienstpläne, Entwürfe, Wünsche, Freigaben, Planungs- und Feiertagseinstellungen, objektspezifische Sondertage.
-- Ein Mitarbeiter hat **einen** Datensatz, **ein** Konto und mehrere Zuordnungen, davon genau eine als Stammobjekt **[Vorschlag]**.
+- Ein Mitarbeiter hat **einen** Datensatz, **ein** Konto und mehrere Zuordnungen, davon genau eine als Stammobjekt (F2).
 
-**Gemeinsam eingesetzte Mitarbeiter** sind die einzige Stelle, an der sich Objekte berühren. Doppelbelegung, Ruhezeiten, Nachtblöcke und Höchststunden müssen objektübergreifend gelten. **[Vorschlag]** Das andere Objekt sieht nur „anderweitig eingeplant“ mit Zeitraum, ohne Objektname, Position oder Notiz.
+**Gemeinsam eingesetzte Mitarbeiter** sind die einzige Stelle, an der sich Objekte berühren. Doppelbelegung, Ruhezeiten, Nachtblöcke und Höchststunden müssen objektübergreifend gelten. Das andere Objekt erhält nur eine anonyme Belegung (Datum, Beginn, Dauer, Nachtkennzeichen), ohne Objektname, Position, Art oder Notiz (F1).
 
 ## 5. Betrieb auf dem Server (nur Konzept)
 
-Die Angaben zum Server stammen aus der Vorgabe. Er wurde **nicht** geprüft, es gab keine Verbindung.
+Die Angaben zum Server stammen aus der Vorgabe. Er wurde **nicht** geprüft, es gab keine Verbindung. Maßgeblich sind F10, F11 und F18 des Berichts.
 
 | Thema | Konzept |
 |---|---|
 | Ort | `/opt/dienstplan/app` mit eigenem Compose-Projekt |
-| Container | `dienstplan-api`, ggf. `dienstplan-worker`; ohne Root, schreibgeschütztes Dateisystem |
-| Netze | **[offen]**, siehe unten. Vorhanden sind laut Vorgabe `roadpilot-internal` und `roadpilot-proxy`. |
-| PostgreSQL | **[offen]** Ob die Instanz auch RoadPilot dient, ist unbekannt. Falls ja: eigene Rollen und getrennte Sicherungen; eine vollständige Sperre gegen andere Datenbanken der Instanz ist ohne Änderung an diesen nicht sicher möglich (K7). Kein öffentlich erreichbarer Port. |
-| Domains | `bosch.bz` gehört **ausschließlich** dem Dienstplan, `roadpilot.cc` ausschließlich RoadPilot (Ihre Angabe, K10). API unter `api.bosch.bz`. **[offen]** Ob `bosch.bz` selbst das Frontend liefert (F11). |
-| Interner Zugang | **[offen]** DNS-Namen allein schützen nicht. **[Vorschlag]** Zugriff nur über VPN (z. B. WireGuard), mindestens aber eine IP-Beschränkung in Caddy (F10). |
-| Zertifikate, Client-IP | siehe [security-concept.md](security-concept.md) Abschnitt 8.1 (K8) |
-| Umgebungen | lokale Entwicklung → Test auf dem Server mit erfundenen Daten → erst dann echte Daten |
-| Sicherungen | tägliches `pg_dump` und regelmäßige Rückspielprobe, verschlüsselt, zusätzlich außerhalb des Servers **[offen: Ziel]** |
-| Überwachung | Zustands-Endpunkt, strukturierte Protokolle ohne Personendaten, Warnung bei fehlgeschlagener Sicherung |
+| Container | WireGuard, eigener Caddy (im Netz-Namensraum von WireGuard), API, Worker, eigene PostgreSQL-17-Instanz, Sicherung |
+| Netze | `dienstplan-wg-uplink`, `dienstplan-edge` (intern), `dienstplan-internal` (intern), `dienstplan-backup-egress`; kein Beitritt zu RoadPilot-Netzen; eigene nftables-Tabelle auf dem Host |
+| PostgreSQL | eigene Instanz, kein veröffentlichter Port; Rollen `dienstplan_owner`, `_app`, `_backup`, `_retention` |
+| Domains | Frontend `https://bosch.bz`, API `https://api.bosch.bz`, beide über den eigenen Caddy; `roadpilot.cc` gehört RoadPilot |
+| Zugang | ausschließlich WireGuard |
+| Zertifikate, Client-IP | ACME DNS-01; [security-concept.md](security-concept.md) 8.1 |
+| Umgebungen | lokale Entwicklung → Test auf dem Server mit erfundenen Daten → echte Daten erst nach Blockade 3 |
+| Sicherungen | zweimal täglich, mit `age` verschlüsselt, externes unveränderbares Ziel, Prüfstufen, Löschjournal, Anker der Protokollketten (F18, B.5 KA9/KA10) |
+| Löschläufe | einmaliger Prozess im Sicherungscontainer mit der Rolle `dienstplan_retention`, erst wenn Fristen vorliegen |
+| Überwachung | Zustands-Endpunkt, strukturierte Protokolle ohne Personendaten, Warnungen nach F18, täglicher Prüflauf für Ketten und Siegel |
 | Zeit | Server und Datenbank in UTC; Dienstdaten sind Kalendertage der Zeitzone des Objekts (`Europe/Berlin`) |
 
-### Netztrennung zu RoadPilot (Abschlussprüfung, K6)
+### Verhältnis zu RoadPilot
 
-Ein eigenes Docker-Netz allein genügt nicht: Damit Caddy die API erreicht, muss Caddy an dieses Netz angeschlossen werden. Das ändert den Caddy-Container.
+Der Befund K6 (eine gute Netztrennung über den vorhandenen Caddy verlangt eine Änderung an ihm) gilt weiter. Er ist durch den **eigenen Stack** gegenstandslos: Der vorhandene Caddy und die vorhandene PostgreSQL-Instanz werden weder genutzt noch verändert (F11). Host, Kernel und Docker-Dienst bleiben gemeinsam.
 
-| Möglichkeit | Ändert Bestehendes? | Trennung |
-|---|---|---|
-| A: API-Container tritt zusätzlich `roadpilot-proxy` bei | nein | schwach: Container in diesem Netz erreichen die API direkt |
-| B: neues Netz, Caddy wird daran angeschlossen | **ja, am Caddy-Container**; gehört er zu RoadPilot, nur mit Ihrer Ausnahme | gut |
-| C: eigenes Netz zwischen API und eigener Datenbank, dazu A für Caddy | nein | Datenbank gut getrennt, API wie A |
-
-Welche Möglichkeit in Frage kommt, hängt davon ab, wem Caddy, Netze und PostgreSQL gehören. **[offen]** Das ist erst durch eine rein lesende Bestandsaufnahme zu klären, die eine eigene Freigabe braucht.
-
-Domain, Caddy, DNS und Compose werden erst in einer freigegebenen Betriebsphase angefasst.
+Vor Phase 7 braucht es eine rein lesende Bestandsaufnahme zur Kollisionsprüfung, mit eigener Freigabe. Domain, DNS und Compose werden erst in einer freigegebenen Betriebsphase angefasst.
 
 ## 6. Offlinebetrieb (später, nicht Teil der ersten Umsetzung)
 
@@ -124,15 +117,15 @@ Domain, Caddy, DNS und Compose werden erst in einer freigegebenen Betriebsphase 
 
 **Browseranwendung:** Ein Update ist ein neues Deployment. Reihenfolge: Sicherung → Datenbankmigration (additiv) → API → Frontend. Die Oberfläche vergleicht ihre Version mit der des Servers und bittet um Neuladen. Die API bleibt eine Version lang abwärtskompatibel.
 
-**Tauri-Client (optional):** später ein dünner Client mit derselben Oberfläche gegen dieselbe API, ohne eigene Datenbank **[Vorschlag]**. Die vorhandene Update-Funktion (Signaturprüfung, signierte Version, Oberfläche, Workflow) bleibt erhalten und wird jetzt nicht verändert.
+**Tauri-Client (optional):** später ein dünner Client mit derselben Oberfläche gegen dieselbe API, ohne eigene Datenbank (F12). Die vorhandene Update-Funktion (Signaturprüfung, signierte Version, Oberfläche, Workflow) bleibt erhalten und wird jetzt nicht verändert.
 
 **Widerspruch:** Das heutige Release-Konzept sieht ein öffentliches Repository vor.
 
 | Möglichkeit | Bewertung |
 |---|---|
-| Installer und `latest.json` auf dem eigenen Server hinter dem internen Zugang | **[Vorschlag]**; nichts wird öffentlich, Signaturprüfung bleibt |
+| Installer und `latest.json` auf dem eigenen Server hinter dem VPN | **entschieden** (F12, Phase 9); nichts wird öffentlich, Signaturprüfung bleibt |
 | Privates GitHub-Repository mit Token in der App | abzulehnen: Token läge in jeder Installation |
-| Öffentliches Repository wie bisher | nur nach ausdrücklicher Entscheidung |
+| Öffentliches Repository wie bisher | verworfen (F12) |
 
 Bis dahin: kein Tag, keine Schlüssel, keine Secrets, kein Release.
 

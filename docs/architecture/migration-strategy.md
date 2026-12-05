@@ -1,6 +1,6 @@
 # Migration SQLite → PostgreSQL
 
-Status: Konzept aus Phase 1. **Es wurde nichts migriert. Jede Ausführung mit echten Daten braucht eine ausdrückliche Freigabe.**
+Status: Konzept aus Phase 1, an den [Entscheidungsbericht](phase-2-decision-record.md) angepasst (05.12.2026). **Weicht etwas ab, gilt der Bericht.** **Es wurde nichts migriert. Jede Ausführung mit echten Daten braucht eine ausdrückliche Freigabe.**
 
 ## 1. Grundsätze
 
@@ -13,7 +13,7 @@ Status: Konzept aus Phase 1. **Es wurde nichts migriert. Jede Ausführung mit ec
 
 ## 2. Werkzeug
 
-Ein eigenes Rust-Programm `dienstplan-import` (neu), das die Fachlogik und die Prüfsummen aus `domain` verwendet.
+Ein eigenes Rust-Programm `dienstplan-import` (neu), das die Fachlogik und die Prüfsummen aus `domain` verwendet. Es läuft einmalig als `dienstplan_owner`.
 
 | Modus | Wirkung |
 |---|---|
@@ -29,6 +29,9 @@ Ein eigenes Rust-Programm `dienstplan-import` (neu), das die Fachlogik und die P
 - `user_version` ist die erwartete Version (heute 7); andere Versionen brechen ab
 - Datumswerte sind gültige `JJJJ-MM-TT`, Zahlen in den erlaubten Bereichen, Ja/Nein-Werte nur 0 oder 1
 - keine Doppeleinträge, die neue Eindeutigkeiten verletzen (Wünsche, Urlaubszeiträume, Personalnummern, Positionscodes)
+- keine Krankeinträge mit Notiz, Position oder Dienstzeit-Angaben (F14 Nr. 4); sonst Abbruch mit Eintrags-IDs
+- keine Texte über den Höchstlängen ([database-schema.md](database-schema.md) 1); sonst Abbruch mit IDs
+- genau **eine** Quelldatenbank, Ziel ohne vorhandenes Objekt (F15)
 - unbekannte Tabellen oder Spalten brechen ab (Schutz vor stillem Datenverlust)
 - Anwendung geschlossen; auf allen Rechnern geklärt, **welche** Datenbank die führende ist
 
@@ -41,25 +44,28 @@ SQLite-Backup-API (wie in Phase 0), `integrity_check`, Inhaltsvergleich, SHA-256
 Schema-Migrationen als `dienstplan_owner` in eine leere Datenbank. Vorher `pg_dump` des Ziels, falls es nicht leer ist, und Abbruch.
 
 ### Schritt 4: Übertragung
-Reihenfolge: `sites` → `employees` → Zuordnungen → `shift_definitions` → `positions` → Berechtigungen → Einstellungen und Sondertage → Arbeitstage, Ansprüche, Urlaub → Wünsche → `shifts` → Entwürfe und Entwurfsdienste → Freigaben, Positionen, Ereignisse.
+Reihenfolge: `sites` (mit Protokollkette) → `employees` → Zuordnungen → Zuordnungszeiträume → `shift_definitions` → `positions` → Berechtigungen → Einstellungen und Sondertage → Arbeitstage, Ansprüche, Urlaub → Wünsche → `shifts` → Entwürfe und Entwurfsdienste → Freigaben, Positionen, Ereignisse.
 
-Der gesamte Bestand wird **einem** Objekt zugeordnet. Name, Kürzel und ID dieses Objekts werden beim Lauf angegeben **[offen]**.
+Der Import nimmt die Schreibsperre, legt die Protokollketten an und schreibt je Lauf zusammenfassende Protokolleinträge ([Bericht](phase-2-decision-record.md) B.5 KA2).
+
+Der gesamte Bestand wird **einem** neuen Objekt mit neuer UUID zugeordnet (F15). Name und Kürzel sind Pflichtparameter (Blockade 4; für Probeläufe Platzhalter).
 
 | SQLite | PostgreSQL | Regel |
 |---|---|---|
 | `employees` | `employees` | alle Spalten außer den beiden Ausschlussfeldern |
 | `employees.exclude_from_auto_planning`, `auto_planning_note` | Zuordnung | Wert unverändert |
-| (neu) | `employee_site_assignments` | **für alle Mitarbeiter, auch inaktive**; `is_home = true`; `ended_at`, `valid_from`, `valid_to` leer (Entscheidung K3, [Prüfsummen](checksum-design.md) 4.1.1; Detailfrage K3-D2 zu inaktiven Mitarbeitern offen). Sonst ändern sich Prüfsummen. |
+| (neu) | `employee_site_assignments` | **für alle Mitarbeiter, auch inaktive**; `is_home = true` |
+| (neu) | `employee_site_assignment_periods` | je Zuordnung genau ein Zeitraum; `valid_from`, `valid_to`, `ended_at`, `revoked_at`, `created_by` leer (D1, D2, [Prüfsummen](checksum-design.md) 4.1.2). Sonst ändern sich Prüfsummen. Spätere Korrektur eines solchen Zeitraums nur als dokumentierte Importkorrektur (`corrects_period_id`, Bericht B.5 KA11). |
 | `shift_definitions`, `positions`, Berechtigungen | gleichnamig | `site_id` ergänzt |
 | `app_settings.holiday_state` | `sites.federal_state` | |
 | `app_settings` übrige drei Schlüssel | `site_settings` | JSON-Inhalt unverändert |
 | unbekannte `app_settings`-Schlüssel | – | Abbruch |
-| `company_special_days` | `special_days` | mit `site_id` **[Vorschlag]**; unternehmensweit nur nach Entscheidung |
-| `shifts` | `shifts` | `site_id` ergänzt; `created_by` leer |
+| `company_special_days` | `special_days` | immer mit `site_id` (F15) |
+| `shifts` | `shifts` | `site_id` ergänzt; `created_by` leer; `origin`: `freiwunsch`, wenn Art „Frei“ und Notiz bytegenau mit `Automatisch aus Freiwunsch` beginnt, sonst `import`; Auffälligkeiten im Bericht (F17) |
 | `free_requests` | `free_requests` | `status = 'bestand'` |
 | `vacation_*`, `employee_work_week` | gleichnamig | global |
 | `schedule_drafts` | `schedule_drafts` | `fingerprint_algorithm = 1`, `base_fingerprint` unverändert, JSON als Text unverändert |
-| `schedule_releases` u. a. | gleichnamig | `identity_verified` bleibt wie in der Quelle; keine Zuordnung zu neuen Konten; `seal` leer |
+| `schedule_releases` u. a. | gleichnamig | `identity_verified` bleibt wie in der Quelle; keine Zuordnung zu neuen Konten; **Importsiegel** (`seal_kind = 'import'`), kein nachträgliches Freigabesiegel |
 | `users`, `card_credentials`, `security_events` | Schema `legacy` | nur falls Zeilen vorhanden |
 
 **Zeitstempel:** SQLite `CURRENT_TIMESTAMP` ist UTC ohne Zonenangabe und wird so gelesen. Freigabezeiten stammen aus eigenem Code; ihr Format ist vor dem Import zu prüfen, sobald Freigaben existieren. Die Originalzeichenkette wird im Importbericht aufbewahrt.
@@ -119,7 +125,7 @@ Da der Bestand keine Freigaben, Wünsche oder Urlaubseinträge enthält, müssen
 
 1. Importwerkzeug gegen synthetische Datenbanken (auch absichtlich fehlerhafte).
 2. Probeläufe gegen eine Kopie des echten Bestands **lokal**, mit Löschung der Zieldaten danach.
-3. Generalprobe auf dem Server mit Kopie – erst wenn Zugang, Verschlüsselung und Rechte stehen und das ausdrücklich freigegeben ist.
+3. Generalprobe auf dem Server mit Kopie des echten Bestands – erst nach Auflösung von Blockade 3 (F14 Nr. 16), wenn Zugang, Verschlüsselung und Rechte stehen und das ausdrücklich freigegeben ist.
 4. Umstellung nach gesonderter Freigabe.
 
-**[offen]** Ob der Generator bei gleichem Startwert auf Server und Desktop denselben Plan liefert, ist noch zu prüfen. Für die Migration ist es nicht nötig, weil Entwürfe übernommen und nicht neu erzeugt werden.
+**Durch Test zu klären:** Ob der Generator bei gleichem Startwert auf Server und Desktop denselben Plan liefert, ist noch zu prüfen. Für die Migration ist es nicht nötig, weil Entwürfe übernommen und nicht neu erzeugt werden.
