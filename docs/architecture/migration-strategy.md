@@ -49,7 +49,7 @@ Der gesamte Bestand wird **einem** Objekt zugeordnet. Name, Kürzel und ID diese
 |---|---|---|
 | `employees` | `employees` | alle Spalten außer den beiden Ausschlussfeldern |
 | `employees.exclude_from_auto_planning`, `auto_planning_note` | Zuordnung | Wert unverändert |
-| (neu) | `employee_site_assignments` | **für alle Mitarbeiter, auch inaktive**; `is_home = true`. Sonst ändern sich Prüfsummen. |
+| (neu) | `employee_site_assignments` | **für alle Mitarbeiter, auch inaktive**; `is_home = true`; `ended_at`, `valid_from`, `valid_to` leer (Entscheidung K3, [Prüfsummen](checksum-design.md) 4.1.1; Detailfrage K3-D2 zu inaktiven Mitarbeitern offen). Sonst ändern sich Prüfsummen. |
 | `shift_definitions`, `positions`, Berechtigungen | gleichnamig | `site_id` ergänzt |
 | `app_settings.holiday_state` | `sites.federal_state` | |
 | `app_settings` übrige drei Schlüssel | `site_settings` | JSON-Inhalt unverändert |

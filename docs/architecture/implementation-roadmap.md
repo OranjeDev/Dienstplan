@@ -11,18 +11,24 @@ Status: Vorschlag aus Phase 1. **Jede Phase beginnt erst nach ausdrücklicher Fr
 |---|---|---|
 | 0 | Sicherung und Bestandsaufnahme | **erledigt** |
 | 1 | Architekturkonzept | **liegt zur Prüfung vor** |
-| 2 | Fundament und Absicherung des Verhaltens | 1, Entscheidungen F1–F9 |
-| 3 | PostgreSQL und Mehrstandort-Datenzugriff | 2 |
-| 4 | API, Anmeldung, Rechte, Audit, Gleichzeitigkeit | 3 |
+| 2 | Fundament und Absicherung des Verhaltens | 1, ausdrückliche Freigabe (keine Fachentscheidung nötig, K5) |
+| 3 | PostgreSQL und Mehrstandort-Datenzugriff | 2, Entscheidungen F1–F5, F15, F17, B16; Klärung der Detailfragen zu K3 ([K3-D1 bis D6](checksum-design.md)); vollständiges SQL zur Prüfung |
+| 4 | API, Anmeldung, Rechte, Audit, Gleichzeitigkeit | 3, Entscheidungen F6–F9, F13, B1–B15 |
 | 5 | Weboberfläche für die Planung | 4 |
 | 6 | Importwerkzeug und Probemigration (lokal) | 3 |
 | 7 | Interner Testbetrieb auf dem Server | 5, 6, Entscheidungen F10, F11, F14, F18 |
-| 8 | Umstellung auf PostgreSQL | 7 |
-| 9 | Mitarbeiterzugang, Offline-Lesen, Tauri-Client | 8 |
+| 8 | Umstellung auf PostgreSQL | 7, Entscheidung F16 |
+| 9 | Mitarbeiterzugang, Offline-Lesen, Tauri-Client | 8, Entscheidung F12 |
 
 ## Phase 2 – Fundament
 
-**Inhalt:** Stand der Update-Funktion committen; Rust-Arbeitsbereich mit Bibliothek `domain` herauslösen; Datenzugriff hinter Schnittstellen legen; Prüfsummen v1 als eingefrorenes Modul; Vergleichstests (Prüfsummen, Prüfberichte, Monatsansicht, Generator bei festem Startwert) mit erfundenen Daten.
+**Nicht freigegeben und nicht begonnen.**
+
+**Inhalt:** zuerst Vergleichstests am unveränderten Code mit erfundenen Daten (Prüfsummen, Prüfberichte, Monatsansicht, Generator bei festem Startwert); dann `bank_holidays` teilen, die Verflechtungen zwischen `repository`, `release`, `vacation_repository` und `settings_repository` auflösen (K4), Datenzugriff hinter Schnittstellen legen, Fachlogik in einem Bereich `domain` zusammenführen, Prüfsummen v1 als eingefrorenes Modul.
+
+**[Vorschlag – zu bestätigen]** `domain` bleibt in Phase 2 **innerhalb** von `src-tauri`; eine eigene Bibliothek folgt in Phase 3. Ein Cargo-Arbeitsbereich würde `Cargo.lock` und `target` verschieben und die Pfade in `release.yml` und `check-release.mjs` brechen. Einzelheiten: [Abschlussprüfung](../phase-1-final-review.md) Abschnitt 5.
+
+Der frühere erste Arbeitsschritt „Stand der Update-Funktion committen“ ist erledigt (Branch `backup/phase1-approved`).
 
 **Abnahme**
 - Alle bisherigen Tests (442 Rust, 98 Oberfläche, 10 Release) bestehen unverändert
@@ -32,6 +38,8 @@ Status: Vorschlag aus Phase 1. **Jede Phase beginnt erst nach ausdrücklicher Fr
 - Kein SQL mehr in `domain`
 
 ## Phase 3 – PostgreSQL
+
+**Vorher:** vollständiges SQL zur Prüfung vorlegen (K11).
 
 **Inhalt:** Schema und Migrationen nach [database-schema.md](database-schema.md); Datenzugriff je Objekt; Datenbankrollen; PostgreSQL 17 **lokal** für Entwicklung und CI.
 
@@ -96,4 +104,4 @@ Mitarbeiterkonten mit eigenen Plänen, Urlaubsanträgen und Wünschen; Offline-L
 
 ## Durchgehend
 
-Keine öffentliche Freigabe. Kein Commit, Push, Tag oder Release ohne Auftrag. Entwicklung nie auf der echten Datenbank (`DIENSTPLAN_DB_PATH` auf eine Kopie setzen). Änderungen an der Regelkennung oder der Einstellungsstruktur nicht, solange v1-Entwürfe offen sind.
+Keine öffentliche Freigabe. Kein Commit, Push, Tag oder Release ohne Auftrag. Entwicklung nie auf der echten Datenbank (`DIENSTPLAN_DB_PATH` auf eine Kopie setzen; **wirkt nur in Entwicklungsbuilds**, Release-Builds nutzen immer die echte Datenbank). Änderungen an der Regelkennung oder der Einstellungsstruktur nicht, solange v1-Entwürfe offen sind.

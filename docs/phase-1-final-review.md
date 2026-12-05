@@ -14,7 +14,7 @@ Seit Phase 1 unverändert: Projektdateien (Abgleich mit dem Phase-0-Manifest) un
 
 ## 0. Korrekturen an den Phase-1-Unterlagen
 
-Die kritische Durchsicht hat Fehler und Lücken ergeben. Die Dokumente selbst wurden **nicht** geändert; wo sie von diesem Bericht abweichen, gilt dieser Bericht.
+Die kritische Durchsicht hat Fehler und Lücken ergeben. **Nachtrag:** K1–K11 wurden mit Ihrer Freigabe in die Phase-1-Dokumente eingearbeitet ([Ausführungsbericht](phase-1-approval-execution-report.md)). Die Tabelle beschreibt den Befund vor der Korrektur. Zu K3 liegt inzwischen Ihre verbindliche Entscheidung vor: „Nur aktive und im jeweiligen Planungszeitraum gültige Objektzuordnungen fließen in die Prüfsumme ein.“
 
 | Nr. | Befund |
 |---|---|
@@ -122,7 +122,7 @@ Die kritische Durchsicht hat Fehler und Lücken ergeben. Die Dokumente selbst wu
 - **Alternativen:** Vollständig erfassen; oder nur Wünsche ergänzen.
 - **Empfehlung:** Nein; in Phase 4 prüfen, ob bei geänderten Wünschen wenigstens ein Hinweis erscheinen soll.
 - **Ihre Entscheidung:** Sollen geänderte Wünsche Entwürfe veralten lassen?
-- **Zusätzlich nötig (K3):** Nur laufende, im Zeitraum gültige Zuordnungen zählen in die Prüfsumme. Zustimmung?
+- **K3 (entschieden, nicht Teil von F17):** „Nur aktive und im jeweiligen Planungszeitraum gültige Objektzuordnungen fließen in die Prüfsumme ein.“ Umsetzungsdetails: [checksum-design.md](architecture/checksum-design.md) 4.1.2.
 
 ### F18 – Sicherungen außerhalb des Servers
 
@@ -357,7 +357,7 @@ Siehe F12. Update-Funktion, Schlüssel, Secrets, Tags und Releases bleiben unang
 | R7 | Umbau der Planungslogik ändert Verhalten unbemerkt (K4) | Vergleichstests **vor** dem Umbau | Phase 2 |
 | R8 | Entwicklung auf der echten Datenbank (`tauri dev`) | `DIENSTPLAN_DB_PATH` auf eine Kopie setzen und prüfen | Phase 2 |
 | R9 | Bestehende Prüfsummen werden durch Migration ungültig | v1 einfrieren, Pflichtvergleich, Referenztests | Phase 2–6 |
-| R10 | Prüfsumme und beendete Zuordnungen (K3) | Regel festlegen und testen | Phase 3 |
+| R10 | Prüfsumme und beendete Zuordnungen (K3) | Regel entschieden; Details klären, umsetzen und testen | Phase 3 |
 | R11 | Offene Entscheidungen F1–F9 und B1–B16 | entscheiden | Phase 3 |
 | R12 | Selbstgenehmigung (B12) | Verbot im Server | Phase 4 |
 | R13 | Datenschutz ungeklärt | F14 | Phase 7 |
@@ -475,7 +475,7 @@ Arbeitsbranch, ein Commit je Schritt mit grünen Tests (**Commits brauchen Ihre 
 | Wann | Entscheidungen |
 |---|---|
 | Vor Phase 2 | nur die Freigaben in 6.5 |
-| Vor Phase 3 | F1–F5, F15, F17 (mit Zuordnungsregel K3), B16 |
+| Vor Phase 3 | F1–F5, F15, F17, B16; Umsetzungsdetails zu K3 |
 | Vor Phase 4 | F6–F9, F13, B1–B15 |
 | Vor Phase 7 | F10, F11, F14, F18 |
 | Vor Phase 8 / 9 | F16 (vor 8), F12 (vor 9) |

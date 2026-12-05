@@ -25,7 +25,7 @@ Eine Installation, eine Datenbank, beliebig viele Objekte (Standort = Objekt). C
 
 | Baustein | Aufgabe | Herkunft |
 |---|---|---|
-| `domain` (Rust-Bibliothek) | Generator, Validierung, Regeln, Fairness, Urlaubs- und Feiertagsrechnung, Prüfsummen | aus `src-tauri/src/scheduler` herausgelöst, Verhalten unverändert |
+| `domain` (Rust-Bibliothek, **existiert noch nicht**) | Generator, Validierung, Regeln, Fairness, Urlaubs- und Feiertagsrechnung, Prüfsummen | soll aus `src-tauri/src/scheduler` herausgelöst werden, Verhalten unverändert; erfordert Umbau |
 | `server` (Rust) | HTTP-API, Anmeldung, Rechte, Transaktionen, Datenzugriff PostgreSQL | neu **[Vorschlag: axum, sqlx, tokio]** |
 | `worker` | lange Läufe außerhalb der HTTP-Anfrage | neu; zunächst derselbe Prozess wie `server` möglich |
 | `import` | einmalige Übernahme aus SQLite | neu, siehe [migration-strategy.md](migration-strategy.md) |
@@ -34,7 +34,16 @@ Eine Installation, eine Datenbank, beliebig viele Objekte (Standort = Objekt). C
 
 ### Warum die Fachlogik erhalten werden kann
 
-SQL kommt nur in wenigen Modulen vor (`database*.rs`, `migrations.rs`, `repository.rs`, `release.rs`, `catalog_repository.rs`, `vacation_repository.rs`, `settings_repository.rs`, `bank_holidays.rs`, `sickness.rs` und einzelne Kommandohüllen). Generator, Validierung, Regeln, Qualität, Verteilung und Feiertagsberechnung arbeiten auf Datenstrukturen wie `PositionPlanningInput`. Zu ersetzen sind die **Lader und Schreiber**, nicht die Regeln. `repository.rs` (rund 2.300 Zeilen) und `release.rs` (rund 1.400 Zeilen) mischen beides und müssen dafür aufgetrennt werden. Das ist der aufwendigste Teil.
+**Planungslogik und Datenzugriff sind heute nicht vollständig getrennt** (Abschlussprüfung, K4; im Code nachgeprüft).
+
+| Befund | Module |
+|---|---|
+| enthalten selbst weder SQL noch Tauri | `calendar`, `catalog`, `distribution`, `fairness_history`, `feasibility`, `free_days`, `generator`, `holidays`, `model`, `planning_settings`, `position_balance`, `position_generator`, `position_validate`, `quality`, `rules`, `schedule_view`, `scoring`, `sequence_rules`, `targets`, `vacation`, `validate` |
+| …hängen aber an einem Modul mit SQL und Tauri | `model` (nutzt `bank_holidays::rule_date`) und `position_validate` (zusätzlich den Typ `BankHoliday`). Über `model` betrifft das **mittelbar den größten Teil** der oben genannten Module |
+| mischen Fachregeln und SQL | `repository` (rund 2.300 Zeilen), `release` (rund 1.400), `vacation_repository`, `catalog_repository`, `settings_repository`, `bank_holidays`, `sickness` |
+| verweisen gegenseitig aufeinander | u. a. `repository` ↔ `release`, `release` ↔ `vacation_repository`, `repository` ↔ `settings_repository` |
+
+Außerdem liegt SQL in `database*.rs`, `migrations.rs` und einzelnen Kommandohüllen. Erst muss `bank_holidays` in reine Regeln und Datenzugriff geteilt werden, dann sind die Verflechtungen aufzulösen. Ob dabei alle Regeln unverändert bleiben, ist **nicht belegt** und muss durch Vergleichstests vor dem Umbau abgesichert werden. Das ist der aufwendigste und riskanteste Teil.
 
 ### Frontend
 
@@ -78,14 +87,27 @@ Die Angaben zum Server stammen aus der Vorgabe. Er wurde **nicht** geprüft, es 
 |---|---|
 | Ort | `/opt/dienstplan/app` mit eigenem Compose-Projekt |
 | Container | `dienstplan-api`, ggf. `dienstplan-worker`; ohne Root, schreibgeschütztes Dateisystem |
-| Netze | **[Vorschlag]** eigenes Netz `dienstplan-internal`. Die vorhandenen Netze heißen `roadpilot-internal` und `roadpilot-proxy`; gemeinsam genutzte Netze widersprechen der Vorgabe der technischen Trennung. Nur die Anbindung an Caddy sollte geteilt werden. |
-| PostgreSQL | **[offen]** Ob die Instanz auch RoadPilot dient, ist unbekannt. Falls ja: eigene Rollen, `CONNECT` für `PUBLIC` entziehen, getrennte Sicherungen. Kein öffentlich erreichbarer Port. |
-| Domains | `api.bosch.bz` für die API. **[offen]** Ob `bosch.bz` selbst das Frontend liefert oder schon anders belegt ist. |
-| Interner Zugang | **[offen]** DNS-Namen allein schützen nicht. **[Vorschlag]** Zugriff nur über VPN (z. B. WireGuard), mindestens aber eine IP-Beschränkung in Caddy. |
+| Netze | **[offen]**, siehe unten. Vorhanden sind laut Vorgabe `roadpilot-internal` und `roadpilot-proxy`. |
+| PostgreSQL | **[offen]** Ob die Instanz auch RoadPilot dient, ist unbekannt. Falls ja: eigene Rollen und getrennte Sicherungen; eine vollständige Sperre gegen andere Datenbanken der Instanz ist ohne Änderung an diesen nicht sicher möglich (K7). Kein öffentlich erreichbarer Port. |
+| Domains | `bosch.bz` gehört **ausschließlich** dem Dienstplan, `roadpilot.cc` ausschließlich RoadPilot (Ihre Angabe, K10). API unter `api.bosch.bz`. **[offen]** Ob `bosch.bz` selbst das Frontend liefert (F11). |
+| Interner Zugang | **[offen]** DNS-Namen allein schützen nicht. **[Vorschlag]** Zugriff nur über VPN (z. B. WireGuard), mindestens aber eine IP-Beschränkung in Caddy (F10). |
+| Zertifikate, Client-IP | siehe [security-concept.md](security-concept.md) Abschnitt 8.1 (K8) |
 | Umgebungen | lokale Entwicklung → Test auf dem Server mit erfundenen Daten → erst dann echte Daten |
 | Sicherungen | tägliches `pg_dump` und regelmäßige Rückspielprobe, verschlüsselt, zusätzlich außerhalb des Servers **[offen: Ziel]** |
 | Überwachung | Zustands-Endpunkt, strukturierte Protokolle ohne Personendaten, Warnung bei fehlgeschlagener Sicherung |
 | Zeit | Server und Datenbank in UTC; Dienstdaten sind Kalendertage der Zeitzone des Objekts (`Europe/Berlin`) |
+
+### Netztrennung zu RoadPilot (Abschlussprüfung, K6)
+
+Ein eigenes Docker-Netz allein genügt nicht: Damit Caddy die API erreicht, muss Caddy an dieses Netz angeschlossen werden. Das ändert den Caddy-Container.
+
+| Möglichkeit | Ändert Bestehendes? | Trennung |
+|---|---|---|
+| A: API-Container tritt zusätzlich `roadpilot-proxy` bei | nein | schwach: Container in diesem Netz erreichen die API direkt |
+| B: neues Netz, Caddy wird daran angeschlossen | **ja, am Caddy-Container**; gehört er zu RoadPilot, nur mit Ihrer Ausnahme | gut |
+| C: eigenes Netz zwischen API und eigener Datenbank, dazu A für Caddy | nein | Datenbank gut getrennt, API wie A |
+
+Welche Möglichkeit in Frage kommt, hängt davon ab, wem Caddy, Netze und PostgreSQL gehören. **[offen]** Das ist erst durch eine rein lesende Bestandsaufnahme zu klären, die eine eigene Freigabe braucht.
 
 Domain, Caddy, DNS und Compose werden erst in einer freigegebenen Betriebsphase angefasst.
 

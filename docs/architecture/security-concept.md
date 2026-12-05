@@ -46,6 +46,8 @@ Siehe [role-permission-matrix.md](role-permission-matrix.md). Zum Schutz vor IDO
 - Rolle, Benutzer und Mitarbeiter-ID werden nie aus Anfragedaten übernommen
 - Antworten sind eigene Typen je Rolle, keine Datenbankzeilen
 - Fremdes und Unbekanntes antworten gleich (404)
+- Entscheidungen in eigener Sache werden serverseitig geprüft (Vorschlag B12, [Matrix](role-permission-matrix.md) Abschnitt 8)
+- Zugriff auf alte Pläne, auch nach Ende einer Zuordnung, ist eine eigene Befugnis (B11, [Matrix](role-permission-matrix.md) Abschnitt 6); beide Regeln sind **noch nicht entschieden** (K9)
 - Tests rufen jeden Endpunkt mit fremden IDs auf
 - **[Vorschlag]** Row-Level Security als zweite Linie
 
@@ -53,7 +55,7 @@ Heikel sind Sammelantworten, Exporte, Suchlisten, Fehlermeldungen mit Namen (etw
 
 ## 5. CSRF, CORS, Browser
 
-Liegen Frontend (`bosch.bz`) und API (`api.bosch.bz`) auf verschiedenen Hosts, ist das dieselbe *Site*. `SameSite` schützt dann **nicht** vor anderen Anwendungen unter `*.bosch.bz`. Deshalb zusätzlich:
+Liegen Frontend (`bosch.bz`) und API (`api.bosch.bz`) auf verschiedenen Hosts, ist das dieselbe *Site*. `bosch.bz` gehört laut Ihrer Angabe ausschließlich dem Dienstplan; RoadPilot nutzt `roadpilot.cc` und ist damit eine fremde *Site* (K10). `SameSite` bleibt dennoch nur eine von mehreren Schutzschichten. Deshalb zusätzlich:
 
 - CSRF-Token (an die Sitzung gebunden) als Header bei jeder ändernden Anfrage
 - `Origin` muss exakt dem Frontend entsprechen; `Sec-Fetch-Site` prüfen
@@ -71,7 +73,7 @@ manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
 
 React-Inline-Stile und die PDF-Erzeugung sind dagegen zu testen; Lockerungen nur gezielt. Auch der Tauri-Client bekommt eine CSP (heute `null`).
 
-**Weitere Header:** `Strict-Transport-Security` (ohne `includeSubDomains`, solange andere Dienste der Domain nicht geprüft sind), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` ohne Gerätezugriffe, `Cross-Origin-Opener-Policy: same-origin`, für API-Antworten `Cache-Control: no-store`.
+**Weitere Header:** `Strict-Transport-Security` (`includeSubDomains` ist möglich, sobald feststeht, dass alle Subdomains von `bosch.bz` über HTTPS laufen), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` ohne Gerätezugriffe, `Cross-Origin-Opener-Policy: same-origin`, für API-Antworten `Cache-Control: no-store`.
 
 ## 6. Missbrauch und Eingaben
 
@@ -100,9 +102,21 @@ Protokolle sind für die Anwendung nur ergänzbar. Aufbewahrungsfristen **[offen
 - PostgreSQL nur im internen Netz, `scram-sha-256`, getrennte Rollen (siehe [database-schema.md](database-schema.md)), `statement_timeout`
 - Verschlüsselte Sicherungen; Schlüssel nicht auf demselben Server; Rückspielprobe
 - Container ohne Root, schreibgeschützt, minimale Rechte; Betriebssystem und Abbilder aktuell halten
+- Kein auf dem Host veröffentlichter Port für API und Datenbank
 - `cargo audit` und `npm audit` in der CI
 
-**RoadPilot:** eigene Netze, Datenbankrollen, Geheimnisse, Cookies und Protokolle. Ein Cookie darf nie für die ganze Domain gesetzt werden.
+**RoadPilot:** eigene Datenbankrollen, Geheimnisse, Cookies und Protokolle; RoadPilot-Dienste, -Datenbanken, -Netze und -Konfigurationen werden nicht verändert. Grenzen der Trennung:
+- Netze: ohne Änderung an Caddy ist nur eine schwächere Trennung möglich (K6, [target-architecture.md](target-architecture.md) Abschnitt 5)
+- Datenbank: bei gemeinsamer PostgreSQL-Instanz keine sichere vollständige Sperre ohne Änderung an RoadPilot (K7, [database-schema.md](database-schema.md) Abschnitt 11)
+- Host, Kernel, Docker-Dienst und vermutlich Caddy sind gemeinsam
+
+Session-Cookies werden ohne `Domain`-Attribut gesetzt.
+
+### 8.1 Zertifikate und Client-IP (Abschlussprüfung, K8)
+
+**Zertifikate:** Die übliche automatische Ausstellung setzt Erreichbarkeit von außen voraus. Ist der Zugang auf VPN oder bestimmte Adressen beschränkt, braucht es eine DNS-basierte Prüfung mit passendem Caddy-Modul oder eine gezielte Ausnahme nur für die Prüfanfragen. DNS-Anbieter und Caddy-Aufbau sind **[offen]**. (Allgemeines technisches Wissen, nicht an Ihrer Infrastruktur geprüft.)
+
+**Client-IP:** Hinter Caddy sieht die API nur die Adresse des Proxys. Die echte Adresse darf ausschließlich aus Kopfzeilen stammen, die der **vertrauenswürdige** Proxy setzt; von anderen Absendern werden sie verworfen. Ohne diese Regel ist das Rate Limiting umgehbar oder sperrt alle Personen gemeinsam. Das ist besonders wichtig, wenn andere Container die API direkt erreichen können (Möglichkeit A oder C).
 
 ## 9. Wiederverwendung aus früheren Implementierungen (`f44c8b4^`)
 

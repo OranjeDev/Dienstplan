@@ -2,6 +2,8 @@
 
 Status: Konzept aus Phase 1. Kein SQL wurde ausgeführt.
 
+**Unvollständig (Abschlussprüfung, K11):** Dies ist eine Übersicht, **kein** vollständiges Datenbankschema. An mehreren Stellen fehlen Typen, Verweisziele, Löschregeln und Vorgabewerte. Vor Phase 3 ist vollständiges SQL zur Prüfung vorzulegen; erst danach gilt das Modell als abgestimmt.
+
 ## 1. Grundsätze
 
 - **IDs sind `text`.** Bestehende IDs (`1`…`17`, UUIDs, 32-stellige Hex-Werte, `k…`-Kennungen der Krankmeldungen) bleiben unverändert. Neue IDs sind UUIDs als Text.
@@ -114,7 +116,7 @@ Die Bestandsspalten bleiben, damit beim Import nichts verloren geht. Weitere Kon
 `employee_id` FK · `site_id` FK · `is_home` boolean · `exclude_from_auto_planning` boolean · `auto_planning_note` text · `valid_from?` date · `valid_to?` date · `ended_at?` · +V, +Z
 PK `(employee_id, site_id)` · UQ `(employee_id) WHERE is_home AND ended_at IS NULL` · IX `(site_id)` · CK `valid_to >= valid_from`
 
-Zuordnungen werden beendet, nicht gelöscht, weil alte Dienste darauf verweisen. Der Ausschluss von der Automatik ist heute eine Mitarbeitereigenschaft und wird je Zuordnung geführt **[Vorschlag]**.
+Zuordnungen werden beendet, nicht gelöscht, weil alte Dienste darauf verweisen. Welche Zuordnungen in Prüfsummen zählen, ist entschieden (K3): „Nur aktive und im jeweiligen Planungszeitraum gültige Objektzuordnungen fließen in die Prüfsumme ein.“ Offene Umsetzungsfragen stehen in [checksum-design.md](checksum-design.md) Abschnitt 4.1.2. Die Fremdschlüssel auf die Zuordnung belegen nur, dass sie **je existiert hat**; ob sie am Diensttag gültig ist, muss die Anwendung prüfen. Der Ausschluss von der Automatik ist heute eine Mitarbeitereigenschaft und wird je Zuordnung geführt **[Vorschlag]**.
 
 ### `employee_work_week`
 `employee_id` PK FK · `weekdays` smallint CK 1–127 · +V, +Z
@@ -230,6 +232,8 @@ Vom Migrationswerkzeug verwaltet.
 | `dienstplan_backup` | nur Lesen |
 
 **[Vorschlag]** Zusätzlich Row-Level Security auf allen objektbezogenen Tabellen (`SET LOCAL app.site_id` je Transaktion) als zweite Verteidigungslinie. Die Rechteprüfung in der API bleibt führend. **[offen]** Ob `dienstplan_app` heute Eigentümer der Datenbank ist, wurde nicht geprüft.
+
+**Grenze bei gemeinsam genutzter Instanz (Abschlussprüfung, K7):** Diese Rollen begrenzen die Rechte **innerhalb** der Datenbank `dienstplan`. Dient dieselbe PostgreSQL-Instanz auch RoadPilot, lässt sich der Zugriff von `dienstplan_app` auf andere Datenbanken nicht sicher sperren, ohne deren Rechte oder die Instanzkonfiguration zu ändern. Das ist ohne Ihre ausdrückliche Ausnahme nicht zulässig.
 
 ## 12. Nicht übernommene Bestandstabellen
 

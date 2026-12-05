@@ -2,7 +2,9 @@
 
 Stand: 05.12.2026 · Grundlage: Commit `8431873` mit dem uncommitteten Stand aus [Phase 0](phase-0-baseline-report.md)
 
-**Ergebnis:** Das Konzept liegt vollständig zur Prüfung vor. Es ist **nicht** implementiert. Mehrere fachliche Fragen sind offen (Abschnitt 9) und sollten vor Phase 2 entschieden werden.
+**Ergebnis:** Das Konzept liegt zur Prüfung vor. Es ist **nicht** implementiert. Mehrere fachliche Fragen sind offen (Abschnitt 9).
+
+**Nachtrag:** Die Korrekturen K1–K11 aus der [Abschlussprüfung](phase-1-final-review.md) sind in diesen Bericht und die Architekturdokumente eingearbeitet. Das Datenmodell ist noch nicht vollständig ausgearbeitet (K11). Die folgende Aussage zu unveränderten Dateien beschreibt den Stand beim Abschluss von Phase 1.
 
 Nur neue Dateien unter `docs\` wurden angelegt. Keine bestehende Datei, Datenbank, Serverkonfiguration oder Update-Funktion wurde geändert; kein Paket installiert, kein Commit, Push, Tag oder Release.
 
@@ -21,11 +23,11 @@ Nur neue Dateien unter `docs\` wurden angelegt. Keine bestehende Datei, Datenban
 
 ## 1. Zielarchitektur
 
-Browser (React/TypeScript) → Caddy → Rust-API → PostgreSQL 17. Eine Installation, eine Datenbank, viele Objekte. Die vorhandene Planungslogik wird als Rust-Bibliothek weiterverwendet; ersetzt werden Datenzugriff und Transport. Tauri bleibt optional.
+Browser (React/TypeScript) → Caddy → Rust-API → PostgreSQL 17. Eine Installation, eine Datenbank, viele Objekte. Die vorhandene Planungslogik soll als Rust-Bibliothek weiterverwendet werden; dafür muss sie erst vom Datenzugriff getrennt werden, was heute nicht vollständig der Fall ist ([Befund](architecture/target-architecture.md), K4). Tauri bleibt optional.
 
 ## 2. Wichtigste technische Entscheidungen (Vorschläge)
 
-1. Fachlogik herauslösen statt neu schreiben.
+1. Fachlogik herauslösen statt neu schreiben (erfordert Umbau, K4).
 2. Bestehende IDs bleiben, Typ `text`.
 3. Objekttrennung in API **und** Datenbankschlüsseln.
 4. Prüfsumme v1 unverändert, nur auf ein Objekt eingegrenzt; v2 zusätzlich; Manipulationsschutz getrennt durch Siegel.
@@ -36,11 +38,13 @@ Browser (React/TypeScript) → Caddy → Rust-API → PostgreSQL 17. Eine Instal
 
 ## 3. Datenbankmodell
 
+Das Modell ist eine Übersicht, noch kein vollständiges SQL (K11).
+
 Global: Konten, Mitarbeiter, Urlaub, Kontingente, Arbeitstage. Je Objekt: Zuordnungen, Rollen, Katalog, Berechtigungen, Pläne, Wünsche, Entwürfe, Freigaben, Einstellungen. Neu sind unter anderem `sites`, `employee_site_assignments`, `site_roles`, `schedule_months`, `vacation_requests`, `audit_log`, `sessions`. Ein Mitarbeiter hat höchstens einen Eintrag je Tag, über alle Objekte.
 
 ## 4. Berechtigungskonzept
 
-Systemadministrator überall; Objektleiter und Dienstplanverantwortliche je Objekt, beliebig viele; Mitarbeiter nur eigene Daten. Freigeben dürfen nur Systemadministrator und Objektleiter. Ergänzungen zur Vorgabe sind in der Matrix mit \* markiert und **noch nicht bestätigt**.
+Systemadministrator überall; Objektleiter und Dienstplanverantwortliche je Objekt, beliebig viele; Mitarbeiter nur eigene Daten. Freigeben dürfen nur Systemadministrator und Objektleiter. Ergänzungen und Einschränkungen gegenüber der Vorgabe sind in der Matrix mit **NEU – ENTSCHEIDUNG ERFORDERLICH** markiert (B1–B16, F1–F9) und **noch nicht bestätigt**. Dazu gehören Entscheidungen in eigener Sache und der Zugriff auf alte Pläne (K9).
 
 ## 5. Migrationsstrategie
 
@@ -52,13 +56,15 @@ Geprüfte Kopie → Analyse → Probelauf mit Rollback → Import in einer Trans
 
 **Lösung:** Eingrenzung auf das Objekt. Dabei bleibt der bisherige Wert byte-genau erhalten, auch wenn ein zweites Objekt existiert.
 
+**Zuordnungen (K3, entschieden):** „Nur aktive und im jeweiligen Planungszeitraum gültige Objektzuordnungen fließen in die Prüfsumme ein.“ ([Prüfsummen](architecture/checksum-design.md) 4.1.1). Offen sind nur Umsetzungsdetails (4.1.2); die Referenztests setzen die Entscheidung noch nicht um.
+
 **Referenztests:** 12 von 12 bestanden, darunter die Nachrechnung des echten Januar-Entwurfs aus der Sicherung. Sie prüfen ein JavaScript-Referenzmodell, dessen Vergleichswerte vom Rust-Code stammen – noch keinen Servercode.
 
 **Weitere Befunde:** Wünsche und ältere Dienste gehen nicht ein; Trennzeichen sind nicht maskiert; ein neues Einstellungsfeld würde offene Entwürfe veralten lassen; `content_hash` wird nie nachgeprüft.
 
 ## 7. Sicherheitskonzept
 
-Argon2id, serverseitige Sitzungen, CSRF-Token trotz `SameSite` (Subdomains sind „same-site“), Rechteprüfung je Anfrage und Objekt, Rate Limiting in der Anwendung, CSP und Header, unveränderliche Protokolle, minimale Datenbankrechte, Trennung von RoadPilot. Aus der früheren Implementierung sind vor allem die zentrale Rechtetabelle mit Vollständigkeitstest, das Sitzungsprinzip und die Protokollfelder wiederverwendbar.
+Argon2id, serverseitige Sitzungen, CSRF-Token zusätzlich zu `SameSite`, Zertifikate und Client-IP hinter Caddy (K8), Rechteprüfung je Anfrage und Objekt, Rate Limiting in der Anwendung, CSP und Header, unveränderliche Protokolle, minimale Datenbankrechte, Trennung von RoadPilot (mit Grenzen bei Netzen und gemeinsamer Datenbankinstanz, K6, K7; `bosch.bz` gehört ausschließlich dem Dienstplan, K10). Aus der früheren Implementierung sind vor allem die zentrale Rechtetabelle mit Vollständigkeitstest, das Sitzungsprinzip und die Protokollfelder wiederverwendbar.
 
 ## 8. Mehrbenutzerkonzept
 
@@ -70,7 +76,9 @@ Eine Transaktion je Änderung, `row_version` mit 409 bei Konflikt, Idempotenzsch
 
 Alle folgenden Punkte sind **nicht abschließend geklärt**.
 
-### Vor Phase 2 zu entscheiden
+### Vor Phase 3 und 4 zu entscheiden
+
+Für Phase 2 ist keine dieser Fragen nötig, solange sie das Verhalten nicht ändert (K5). F1–F5 werden vor Phase 3 gebraucht, F6–F9 vor Phase 4. Hinzu kommen die Berechtigungsfragen B1–B16. Die Zuordnungsregel (K3) ist entschieden; vor Phase 3 sind noch ihre Umsetzungsdetails zu klären.
 
 | Nr. | Frage | Empfehlung |
 |---|---|---|
@@ -89,7 +97,7 @@ Alle folgenden Punkte sind **nicht abschließend geklärt**.
 | Nr. | Frage | Stand |
 |---|---|---|
 | F10 | Wie wird der Zugriff intern gehalten? | Empfehlung VPN |
-| F11 | Liefert `bosch.bz` das Frontend? Teilt RoadPilot PostgreSQL und Netze? | **ungeprüft**, Server nicht kontaktiert |
+| F11 | Liefert `bosch.bz` das Frontend? Teilt RoadPilot PostgreSQL, Netze und Caddy? | **ungeprüft**, Server nicht kontaktiert |
 | F12 | Wie werden Updates ohne öffentliches Repository verteilt? | Empfehlung eigener Server |
 | F13 | Zweiter Faktor, Sitzungsdauer, Zurücksetzen ohne E-Mail? | Vorschläge im Sicherheitskonzept |
 | F14 | Datenschutz, Löschfristen, Mitbestimmung? | offen |
@@ -109,16 +117,16 @@ Außerdem ungeprüft: Eigentümerrechte der Datenbankrolle `dienstplan_app`, all
 | Bestehende Prüfsummen werden ungültig | Pflichtvergleich beim Import, v1 eingefroren |
 | Änderungen in der lokalen App während der Umstellung | Änderungssperre, Prüfsumme der Quelle |
 | Öffentliche Domains machen die Anwendung versehentlich erreichbar | interner Zugang vor erstem Deployment |
-| Update-Funktion noch uncommittet, Sicherungen auf demselben Laufwerk (aus Phase 0) | vor Phase 2 beheben |
+| Update-Funktion uncommittet, Sicherungen auf demselben Laufwerk (aus Phase 0) | behoben: Branch gepusht, verschlüsselte Sicherung auf zweiter Festplatte; Sicherung regelmäßig wiederholen |
 | Entwicklung auf der echten Datenbank | `DIENSTPLAN_DB_PATH` auf Kopie |
 | Umfang der Umstellung | kleine Phasen mit Abnahme |
 
 ## 11. Empfohlene Reihenfolge
 
-1. Fragen F1–F9 entscheiden und Konzept abnehmen.
-2. Mit Freigabe: Update-Funktion committen, Sicherungen auf zweiten Datenträger.
-3. Phase 2: Fachlogik herauslösen und Verhalten durch Tests festschreiben.
+1. Update-Stand sichern und Sicherung auf zweiten Datenträger (mit Freigabe erledigt, [Ausführungsbericht](phase-1-approval-execution-report.md)).
+2. Phase 2 nach eigener Freigabe: Verhalten durch Tests festschreiben, dann Fachlogik herauslösen.
+3. F1–F5, F15, F17, B16 entscheiden und vollständiges SQL prüfen.
 4. Phase 3 PostgreSQL → 4 API und Sicherheit → 5 Weboberfläche; Phase 6 Import parallel ab Phase 3.
-5. Phase 7 interner Testbetrieb, Phase 8 Umstellung, Phase 9 Mitarbeiterzugang.
+5. Vor Phase 7 F10, F11, F14, F18 klären. Phase 7 interner Testbetrieb, Phase 8 Umstellung, Phase 9 Mitarbeiterzugang.
 
 **Phase 2 wird nicht ohne ausdrückliche Freigabe begonnen.**

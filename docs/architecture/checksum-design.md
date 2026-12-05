@@ -71,12 +71,37 @@ Vor jeder Berechnung wird der Datenbestand auf **ein Objekt** eingegrenzt:
 |---|---|
 | Dienste | `shifts.site_id` |
 | Schichten, Positionen | `site_id` |
-| Mitarbeiter | mit Zuordnung zum Objekt |
-| Berechtigungen | Positionen des Objekts |
-| Urlaub | Mitarbeiter mit Zuordnung |
+| Mitarbeiter | mit **zählender** Zuordnung zum Objekt (Abschnitt 4.1.1) |
+| Berechtigungen | Positionen des Objekts, nur Mitarbeiter mit zählender Zuordnung |
+| Urlaub | nur Mitarbeiter mit zählender Zuordnung |
 | Einstellungen, Bundesland, Bankfeiertage | des Objekts |
 
 Die Eingrenzung ändert **nicht** das Format. Für das migrierte Objekt umfasst sie den gesamten bisherigen Bestand, also entsteht dieselbe Bytefolge. Die Referenztests belegen das: Bei zwei Objekten ergibt die eingegrenzte v1-Berechnung für Objekt A exakt den Wert, den der heutige Rust-Code für A allein liefert.
+
+#### 4.1.1 Zählende Objektzuordnungen (Entscheidung K3)
+
+**Verbindliche Entscheidung:**
+
+> „Nur aktive und im jeweiligen Planungszeitraum gültige Objektzuordnungen fließen in die Prüfsumme ein.“
+
+Eine Zuordnung, die diese Bedingung erfüllt, heißt hier **zählend**. Zuordnungen werden nicht gelöscht, sondern beendet (`ended_at`) oder befristet (`valid_from`, `valid_to`). Ohne diese Regel bliebe ein Entwurf „aktuell“, obwohl jemand das Objekt verlassen hat.
+
+Nichts davon ist implementiert. Das Referenzmodell `scope()` und die Referenztests setzen die Entscheidung **noch nicht** um: Sie berücksichtigen jede Zuordnung. Das ist vor Phase 3 nachzuholen.
+
+#### 4.1.2 Offene Detailfragen zur technischen Umsetzung von K3
+
+Die Entscheidung selbst steht fest. Die folgenden Punkte legt ihr Wortlaut nicht fest; sie sind **[offen]** und vor der Umsetzung zu klären.
+
+| Nr. | Frage |
+|---|---|
+| K3-D1 | Woran ist eine **aktive** Zuordnung technisch zu erkennen (etwa `ended_at` leer), und auf welchen Zeitpunkt bezieht sich das? |
+| K3-D2 | Wie wirkt ein **global inaktiver** Mitarbeiter mit nicht beendeter Zuordnung? Heute geht er mit `aktiv = 0` in v1 ein. Fiele er weg, änderten sich bestehende v1-Werte, sofern es solche Mitarbeiter im Bestand gibt. |
+| K3-D3 | Was ist der **jeweilige Planungszeitraum**: der Kalendermonat oder das Ladefenster (Abschnitt 1, Monat plus 7 Tage davor und danach)? |
+| K3-D4 | Wann ist eine Zuordnung **im Zeitraum gültig**: wenn sie ihn ganz abdeckt oder schon bei einzelnen Tagen? Wie zählt ein leeres `valid_from` oder `valid_to`? |
+| K3-D5 | Bleiben vorhandene Dienste eines Objekts (`shifts.site_id`) Teil der Prüfsumme, wenn die Zuordnung der Person nicht zählt? |
+| K3-D6 | Die Gültigkeitsdaten stehen nicht in der v1-Bytefolge. Soll v2 sie zusätzlich kodieren, und sollen Übernahme und Freigabe die Gültigkeit je Diensttag prüfen? |
+
+**Unabhängig davon vorgesehen:** Übernommene und verworfene Entwürfe werden nicht neu bewertet (Abschnitt 4.3). Beim Import erhalten alle Zuordnungen weder `ended_at` noch Befristung. Ob damit alle v1-Werte gleich bleiben, hängt auch von K3-D2 ab.
 
 ### 4.2 Gemeinsam eingesetzte Mitarbeiter
 
@@ -98,7 +123,7 @@ Genehmigter Urlaub und die globale Aktivität eines Mitarbeiters wirken in jedem
 - Übernommene und verworfene Entwürfe werden nicht neu bewertet.
 - Referenzstand: Januar 2027 stimmt überein und ist der Pflichttest. Dezember 2026 weicht nach der Übernahme erwartungsgemäß ab. Februar 2027 (verworfen) weicht ab; Ursache nicht untersucht.
 
-**Voraussetzungen, damit v1 nach der Migration gültig bleibt:** alle Mitarbeiter einschließlich inaktiver dem Objekt zugeordnet; IDs unverändert; Einstellungen, Bundesland und Bankfeiertage übernommen; Kodierung `1`/`0` und binäre Sortierung; Regelkennung und Einstellungsstruktur unverändert, solange v1-Entwürfe offen sind.
+**Voraussetzungen, damit v1 nach der Migration gültig bleibt:** alle Mitarbeiter einschließlich inaktiver dem Objekt zugeordnet (ohne `ended_at` und ohne Befristung); IDs unverändert; Einstellungen, Bundesland und Bankfeiertage übernommen; Kodierung `1`/`0` und binäre Sortierung; Regelkennung und Einstellungsstruktur unverändert, solange v1-Entwürfe offen sind.
 
 ### 4.4 v2
 
