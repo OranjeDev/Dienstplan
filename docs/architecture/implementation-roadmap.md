@@ -10,7 +10,7 @@ Status: Vorschlag aus Phase 1. **Jede Phase beginnt erst nach ausdrücklicher Fr
 | Phase | Inhalt | braucht |
 |---|---|---|
 | 0 | Sicherung und Bestandsaufnahme | **erledigt** |
-| 1 | Architekturkonzept | **liegt zur Prüfung vor** |
+| 1 | Architekturkonzept | **abgeschlossen** |
 | 2 | Fundament und Absicherung des Verhaltens | 1, ausdrückliche Freigabe (keine Fachentscheidung nötig, K5) |
 | 3 | PostgreSQL und Mehrstandort-Datenzugriff | 2, Entscheidungen F1–F5, F15, F17, B16; Klärung der Detailfragen zu K3 ([K3-D1 bis D6](checksum-design.md)); vollständiges SQL zur Prüfung |
 | 4 | API, Anmeldung, Rechte, Audit, Gleichzeitigkeit | 3, Entscheidungen F6–F9, F13, B1–B15 |
