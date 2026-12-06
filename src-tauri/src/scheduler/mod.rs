@@ -81,6 +81,8 @@ mod balance_tests;
 #[cfg(test)]
 mod bank_holiday_tests;
 #[cfg(test)]
+mod baseline_tests;
+#[cfg(test)]
 mod catalog_repository_tests;
 #[cfg(test)]
 mod free_days_fairness_tests;
