@@ -937,7 +937,8 @@ fn baseline_profile_reproduces_the_previous_results_exactly() {
         let config = PositionSearchConfig {
             seed,
             max_iterations: 15_000,
-            time_budget_ms: 60_000,
+            // Wie in baseline_tests.rs: Zeitlimit nicht wirksam machen.
+            time_budget_ms: 600_000,
         };
         let plan =
             generate_positions_with(&input, &config, &Scoring::baseline(), &mut |_| {}).unwrap();

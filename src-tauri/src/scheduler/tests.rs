@@ -65,6 +65,9 @@ fn input(year: i32, month: u32, employees: Vec<PlanEmployee>) -> PlanningInput {
         config: PlannerConfig {
             seed: 7,
             max_iterations: 20_000,
+            // Zeitlimit nicht wirksam machen: Sonst hängen Plan und Ergebnis
+            // der Tests von der Rechnerlast ab (Phase 2, Schritt 7).
+            time_budget_ms: 600_000,
             ..PlannerConfig::default()
         },
     }
