@@ -80,6 +80,8 @@ mod baseline_tests;
 #[cfg(test)]
 mod catalog_repository_tests;
 #[cfg(test)]
+mod checksum_v1_tests;
+#[cfg(test)]
 mod free_days_fairness_tests;
 #[cfg(test)]
 mod holiday_vacation_tests;

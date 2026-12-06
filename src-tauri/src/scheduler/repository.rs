@@ -40,10 +40,10 @@ use super::release_lock::{active_release, ensure_generation_allowed, locked_mess
 use super::settings_repository::load_planning_settings;
 use super::validate::{validate, PlanReport};
 use super::{GENERATOR_VERSION, POSITION_GENERATOR_VERSION};
+use crate::domain::checksum_v1;
 use chrono::NaiveDate;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 pub const STATUS_DRAFT: &str = "Entwurf";
@@ -233,19 +233,11 @@ pub fn load_planning_input(
 /// SHA-256 über alle Einträge in `shifts` im Ladefenster (inkl. Position)
 /// sowie über die Schicht- und Positionsdefinitionen (E11).
 pub fn fingerprint(connection: &Connection, context: &MonthContext) -> Result<String, String> {
-    let mut hasher = Sha256::new();
-    hasher.update(format!(
-        "{}..{}\n",
-        context.window_start, context.window_end
-    ));
-    for (employee_id, date, label, _) in load_shift_rows(connection, context)? {
-        hasher.update(employee_id.as_bytes());
-        hasher.update([0x1f]);
-        hasher.update(date.as_bytes());
-        hasher.update([0x1f]);
-        hasher.update(label.as_bytes());
-        hasher.update([0x1e]);
-    }
+    // Berechnung: eingefrorenes Modul `domain::checksum_v1`; hier nur Laden.
+    let shifts: Vec<checksum_v1::ShiftRow> = load_shift_rows(connection, context)?
+        .into_iter()
+        .map(|(employee_id, date, label, _)| (employee_id, date, label))
+        .collect();
     let mut statement = connection
         .prepare(
             r#"
@@ -272,42 +264,32 @@ pub fn fingerprint(connection: &Connection, context: &MonthContext) -> Result<St
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         )
         .map_err(|error| format!("Fingerprint konnte nicht berechnet werden: {error}"))?;
-    for row in rows {
-        let (kind, value) =
-            row.map_err(|error| format!("Fingerprint konnte nicht berechnet werden: {error}"))?;
-        hasher.update(kind.as_bytes());
-        hasher.update(value.as_bytes());
-        hasher.update([0x1e]);
-    }
+    let catalog_rows = rows
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("Fingerprint konnte nicht berechnet werden: {error}"))?;
     // Genehmigter Urlaub im Ladefenster: Änderungen lassen Entwürfe veralten.
-    // Ohne Urlaub bleibt der Fingerprint unverändert (ältere Entwürfe).
-    let vacation = super::vacation_repository::approved_days(
+    let vacation: Vec<(String, NaiveDate, bool)> = super::vacation_repository::approved_days(
         connection,
         context.window_start,
         context.window_end,
-    )?;
-    if !vacation.is_empty() {
-        hasher.update(b"V");
-        for day in vacation {
-            hasher.update(format!("{}|{}|{}", day.employee_id, day.date, day.counted).as_bytes());
-            hasher.update([0x1e]);
-        }
-    }
-    // Bank-/Versicherungsfeiertage ändern den Bedarf; ohne sie unverändert.
-    let bank_holidays =
-        super::bank_holidays::between(connection, context.window_start, context.window_end)?;
-    if !bank_holidays.is_empty() {
-        hasher.update(b"K");
-        for day in bank_holidays {
-            hasher.update(day.date.to_string().as_bytes());
-            hasher.update([0x1e]);
-        }
-    }
-    Ok(hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
+    )?
+    .into_iter()
+    .map(|day| (day.employee_id, day.date, day.counted))
+    .collect();
+    // Bank-/Versicherungsfeiertage ändern den Bedarf.
+    let bank_holidays: Vec<NaiveDate> =
+        super::bank_holidays::between(connection, context.window_start, context.window_end)?
+            .into_iter()
+            .map(|day| day.date)
+            .collect();
+    Ok(checksum_v1::base(&checksum_v1::BaseInput {
+        window_start: context.window_start,
+        window_end: context.window_end,
+        shifts: &shifts,
+        catalog_rows: &catalog_rows,
+        vacation: &vacation,
+        bank_holidays: &bank_holidays,
+    }))
 }
 
 pub(super) fn new_id(connection: &Connection) -> Result<String, String> {
@@ -1505,42 +1487,27 @@ pub fn fingerprint_for_model(
     context: &MonthContext,
     model: i64,
 ) -> Result<String, String> {
+    // Berechnung: eingefrorenes Modul `domain::checksum_v1`; hier nur Laden.
     let base = fingerprint(connection, context)?;
     if model == PLANNING_MODEL_TRANSITIONAL {
         // Wirksame Schichttyp-Freigaben: Änderungen lassen Entwürfe veralten.
-        let mut hasher = Sha256::new();
-        hasher.update(base.as_bytes());
         let max_hours = load_planning_settings(connection)?.max_monthly_hours;
-        hasher.update(format!("176h|{max_hours}").as_bytes());
-        hasher.update([0x1e]);
-        for (employee_id, set) in load_allowed_shifts(connection)? {
-            let kinds: Vec<&str> = set.kinds().iter().map(|kind| kind.label()).collect();
-            hasher.update(format!("{employee_id}|{}", kinds.join(",")).as_bytes());
-            hasher.update([0x1e]);
-        }
-        return Ok(hasher
-            .finalize()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect());
+        let allowed: Vec<(String, Vec<String>)> = load_allowed_shifts(connection)?
+            .into_iter()
+            .map(|(employee_id, set)| {
+                let kinds = set.kinds().into_iter().map(|kind| kind.label().to_string());
+                (employee_id, kinds.collect())
+            })
+            .collect();
+        return Ok(checksum_v1::transitional(&base, max_hours, &allowed));
     }
     if model != PLANNING_MODEL_POSITIONS {
         return Ok(base);
     }
-    let mut hasher = Sha256::new();
-    hasher.update(base.as_bytes());
-    // Sollregel (Schritt 8): Regeländerungen lassen Modell-2-Entwürfe veralten.
-    hasher.update(super::targets::POSITION_TARGET_RULE.as_bytes());
-    hasher.update([0x1e]);
-    // Planungseinstellungen: Jede Änderung lässt offene Modell-2-Entwürfe
-    // veralten. Mit Standardwerten (nichts gespeichert) bleibt der Fingerprint
-    // unverändert, damit bestehende Entwürfe nicht ohne Änderung veralten.
+    // Planungseinstellungen: Mit Standardwerten (nichts gespeichert) entfällt
+    // der Abschnitt, damit bestehende Entwürfe nicht ohne Änderung veralten.
     let settings = load_planning_settings(connection)?;
-    if !settings.is_default() {
-        hasher.update(b"S");
-        hasher.update(settings.hash().as_bytes());
-        hasher.update([0x1e]);
-    }
+    let settings_hash = (!settings.is_default()).then(|| settings.hash());
     let mut statement = connection
         .prepare(
             r#"
@@ -1556,29 +1523,22 @@ pub fn fingerprint_for_model(
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })
         .map_err(|error| format!("Fingerprint konnte nicht berechnet werden: {error}"))?;
-    for row in rows {
-        let (kind, value) =
-            row.map_err(|error| format!("Fingerprint konnte nicht berechnet werden: {error}"))?;
-        hasher.update(kind.as_bytes());
-        hasher.update(value.as_bytes());
-        hasher.update([0x1e]);
-    }
-    // Feiertage beeinflussen die Fairness (nur Modell 2); Änderungen der
-    // Feiertagsregion lassen Entwürfe veralten. Ohne Feiertage unverändert.
-    let holidays = super::vacation_repository::load_calendar(connection)?
-        .between(context.window_start, context.window_end);
-    if !holidays.is_empty() {
-        hasher.update(b"H");
-        for holiday in holidays {
-            hasher.update(format!("{}|{}", holiday.date, holiday.key).as_bytes());
-            hasher.update([0x1e]);
-        }
-    }
-    Ok(hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
+    let rows = rows
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("Fingerprint konnte nicht berechnet werden: {error}"))?;
+    // Feiertage beeinflussen die Fairness (nur Modell 2).
+    let holidays: Vec<(NaiveDate, String)> = super::vacation_repository::load_calendar(connection)?
+        .between(context.window_start, context.window_end)
+        .into_iter()
+        .map(|holiday| (holiday.date, holiday.key))
+        .collect();
+    Ok(checksum_v1::positions(&checksum_v1::PositionsInput {
+        base: &base,
+        target_rule: super::targets::POSITION_TARGET_RULE,
+        settings_hash: settings_hash.as_deref(),
+        rows: &rows,
+        holidays: &holidays,
+    }))
 }
 
 /// Fügt positionsbasierte Entwurfsdienste mit Positionsbezug und

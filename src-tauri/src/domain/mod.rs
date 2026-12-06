@@ -13,6 +13,7 @@
 //! - [`scoring`]     Bewertungsfunktion (weiche Ziele)
 //! - [`feasibility`] Machbarkeitsprüfung vor der Generierung
 //! - [`generator`]   Konstruktion + lokale Suche
+//! - [`checksum_v1`] eingefrorene Prüfsumme v1 (nicht ändern)
 //! - [`validate`]    unabhängige Validierung (eigene Regelprüfung)
 //! - [`draft_rules`] / [`release_rules`] / [`vacation_overview`] / [`settings_overview`]
 //!   Regeln zu Entwurf, Freigabe, Urlaub und Einstellungsübersicht
@@ -25,6 +26,7 @@ pub mod calendar;
 // Schritt 4–6 (Berechtigungen, Validierung, Generator) verwendet.
 #[allow(dead_code)]
 pub mod catalog;
+pub mod checksum_v1;
 pub mod distribution;
 pub mod draft_rules;
 pub mod fairness_history;
