@@ -1,5 +1,5 @@
 //! Übersicht der Einstellungsseite ohne Datenbank- oder Tauri-Bezug.
-//! Laden: [`super::settings_repository`].
+//! Laden: [`crate::scheduler::settings_repository`].
 
 use super::catalog::{PlanningCatalog, PositionPermission, Workdays};
 use super::model::PlanEmployee;
@@ -107,7 +107,7 @@ pub fn eligibility_hint(
 }
 
 /// Baut die Übersicht der Einstellungsseite aus den geladenen Daten.
-pub(super) fn build_overview(
+pub(crate) fn build_overview(
     settings: PlanningSettings,
     catalog: &PlanningCatalog,
     permissions: &[PositionPermission],

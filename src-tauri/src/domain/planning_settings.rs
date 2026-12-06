@@ -436,7 +436,7 @@ impl SettingsSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scheduler::catalog::{ShiftDefinition, Workdays};
+    use crate::domain::catalog::{ShiftDefinition, Workdays};
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, day).unwrap()

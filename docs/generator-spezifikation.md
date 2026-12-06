@@ -40,7 +40,7 @@ ausdrücklicher Entscheidung des Auftraggebers zulässig.
 - `individual_day` hat den Standardwert 0 (keine pauschale Tagdienst-Berechtigung).
 - Unbekannte Profile erlauben keine Schicht und werden in der Machbarkeitsprüfung
   gemeldet.
-- Umsetzung: `scheduler/model.rs` → `allowed_shifts()`.
+- Umsetzung: `domain/model.rs` → `allowed_shifts()`.
 
 ## 3. Mitarbeiterausschlüsse
 
@@ -77,7 +77,7 @@ Februar 2027 (20) 160 h. 176 h sind nur ein Orientierungswert (22 Werktage).
   Mitarbeiter keine neuen Dienste; das ist eine Warnung, kein `Invalid`.
 - Eine Unterschreitung des Solls ist nur ein Hinweis. Der Generator erzeugt keine
   Dienste über den Bedarf hinaus.
-- Umsetzung: `scheduler/targets.rs`.
+- Umsetzung: `domain/targets.rs`.
 - **Hinweis (Abschnitt 25):** Diese Wochenstunden-Rechnung gilt unverändert für das Übergangsmodell 3 und das gesperrte Modell 1. Für Modell 2 wird das Stunden-Soll durch Dienst-Zielbereiche ersetzt; Modell 3 und die Wochenstundenfelder sind davon ausgenommen.
 
 ## 5. Harte Planungsregeln
@@ -176,7 +176,7 @@ Schichtmix → Wochenenden → Normal-Wünsche → ungünstige Folgen.
 | Einzelner freier Tag zwischen Diensten | 15 |
 | Sechster Arbeitstag in Folge | 60 |
 
-Umsetzung: `scheduler/scoring.rs`, Gewichte in `Weights`.
+Umsetzung: `domain/scoring.rs`, Gewichte in `Weights`.
 
 ## 8. Algorithmus
 
@@ -282,7 +282,7 @@ aus `shifts` gelesen.
 src-tauri/src/
   database.rs        Basisschema, CRUD-Kommandos
   migrations.rs      Versionierte Migrationen + Sicherung
-  scheduler/
+  domain/            Fachlogik ohne SQL und Tauri
     model.rs         Typen, Schichtdefinitionen, Profile, Konfiguration
     calendar.rs      Monat, Ladefenster, Werktage, ISO-Wochen, Minutenachse
     targets.rs       Monatssoll, Gutschrift, Restsoll, Obergrenze
@@ -291,6 +291,7 @@ src-tauri/src/
     feasibility.rs   Machbarkeitsprüfung
     generator.rs     Konstruktion + lokale Suche, Diagnose offener Stellen
     validate.rs      Unabhängige Validierung (eigener Sequenz-Scan)
+  scheduler/         Datenzugriff und Tauri-Kommandos
     repository.rs    SQLite: Planungsdaten, Fingerprint, Entwürfe, Übernahme
     commands.rs      Tauri-Kommandos (dünne Hülle, Ausführung in spawn_blocking)
     tests.rs             Tests Planung/Validierung
@@ -477,7 +478,7 @@ Tagesbedarf: Mo–Fr 9, Sa/So 8. Planungseinheit: Kalendertag × Position.
 
 | Schritt | Inhalt | Stand |
 |---|---|---|
-| 1 | Datenmodell und Typen (`scheduler/catalog.rs`, `src/types/catalog.ts`), Sperre der Generierung während der Umstellung | erledigt |
+| 1 | Datenmodell und Typen (`domain/catalog.rs`, `src/types/catalog.ts`), Sperre der Generierung während der Umstellung | erledigt |
 | 2 | Migration v2 und Repository | erledigt |
 | 3 | Schicht- und Positionsverwaltung | erledigt |
 | 4 | Mitarbeiterberechtigungen und Berechtigungsmatrix | erledigt |
@@ -635,7 +636,7 @@ die Kommandos in `scheduler/permission_commands.rs`.
 
 ### Positionsbasierte Validierung (Schritt 5)
 
-Modul `scheduler/position_validate.rs` prüft Entwürfe im Planungsmodell 2
+Modul `domain/position_validate.rs` prüft Entwürfe im Planungsmodell 2
 vollständig und unabhängig vom Generator. Jede Zuweisung wird neu gegen den
 aktuellen Datenbankstand aufgelöst (Katalog, Berechtigungen, Mitarbeiter,
 fixierte Dienste, Freiwünsche); manuell veränderte oder manipulierte Entwürfe
@@ -643,7 +644,7 @@ werden genauso geprüft.
 
 Gemeinsam mit der Validierung des Übergangsmodells (Modell 3) genutzt – keine
 doppelte Logik:
-- `scheduler/sequence_rules.rs`: Ruhezeit, Nachtblöcke (max. Nächte, freie
+- `domain/sequence_rules.rs`: Ruhezeit, Nachtblöcke (max. Nächte, freie
   Tage danach), Arbeitstage am Stück, Dienste je ISO-Woche – auf einer
   absoluten Minutenachse mit beliebigen Schichtlängen; Nachtregeln über die
   Eigenschaft der Schicht.
@@ -691,7 +692,7 @@ Modell-2-Entwürfen folgt mit der neuen Oberfläche (Schritt 7).
 
 ### Positionsbasierter Generator (Schritt 6)
 
-Modul `scheduler/position_generator.rs` erzeugt Entwürfe im Planungsmodell 2
+Modul `domain/position_generator.rs` erzeugt Entwürfe im Planungsmodell 2
 vollständig dynamisch aus Katalog und Berechtigungen (keine fest hinterlegten
 Schichten, Positionen, IDs oder Mitarbeiter). Planungseinheit: Kalendertag ×
 Position, je Position so viele Personen wie ihr Bedarf.
@@ -777,7 +778,7 @@ Ende dieses Kapitels).
 
 ### Umsetzung (Schritt 7)
 
-- **Backend:** Modul `scheduler/schedule_view.rs` liefert mit **einem** Aufruf
+- **Backend:** Modul `domain/schedule_view.rs` liefert mit **einem** Aufruf
   (`get_month_schedule_command(year, month)`) alle Daten eines Monats:
   Kalendertage mit Wochentagsart, Zellen je Mitarbeiter und Tag (Position,
   Altdienst, Frei/Urlaub/Krank), Wunschfrei-Markierungen, Besetzung je

@@ -2,7 +2,7 @@
 
 **Beginn:** 06.12.2026
 **Branch:** `backup/phase1-approved`, Ausgangsstand `1a2405b`
-**Status:** in Arbeit. Schritte 1 bis 4 von 7 erledigt. Schritt 4 ist nicht committet. Schritte 1 bis 3 sind lokal committet, nicht gepusht: Vergleichstests mit `7fa24f8`, Aufteilung und Dokumentation mit `b74b59d`.
+**Status:** in Arbeit. Schritte 1 bis 5 von 7 erledigt. Schritte 1 bis 5 sind lokal committet, nicht gepusht: Vergleichstests mit `7fa24f8`, Aufteilung und Dokumentation mit `b74b59d`, Auflösung der Verflechtungen mit `f08dd85`, Fachlogik in `domain` mit dem Commit `refactor: consolidate pure modules into domain layer`.
 
 ## Freigabe
 
@@ -18,7 +18,7 @@ Der technische Stand von K-1 und K-2 hat sich dadurch nicht geändert: Eine Sich
 | 2 | Vergleichstests am unveränderten Code | erledigt |
 | 3 | `bank_holidays` in Regeln und Datenzugriff teilen | erledigt |
 | 4 | Verflechtungen zwischen `repository`, `release`, `vacation_repository`, `settings_repository` auflösen (K4), Datenzugriff hinter Schnittstellen | erledigt |
-| 5 | Fachlogik in `domain`, Test gegen SQL- und Tauri-Bezüge | offen |
+| 5 | Fachlogik in `domain`, Test gegen SQL- und Tauri-Bezüge | erledigt |
 | 6 | Prüfsumme v1 als eingefrorenes Modul, Vergleichstests zur D4-Funktion und zum v1-Kodierer mit Objekteingrenzung | offen |
 | 7 | Abschlussprüfung und Bericht | offen |
 
@@ -135,6 +135,66 @@ Geändert wurden außerdem `repository.rs`, `release.rs`, `vacation_repository.r
 - `sickness.rs`, `catalog_repository.rs` und `database.rs` mischen weiterhin Regeln und SQL; sie gehörten nicht zu diesem Schritt.
 - Die Anwendung wurde nicht gestartet.
 
+## Schritt 5: Fachlogik in `domain`
+
+### Umbau
+
+26 Module ohne SQL, Tauri und Dateizugriff liegen jetzt in [src-tauri/src/domain/](../src-tauri/src/domain/) statt in `scheduler/`: `bank_holiday_rules`, `calendar`, `catalog`, `distribution`, `draft_rules`, `fairness_history`, `feasibility`, `free_days`, `generator`, `holidays`, `model`, `planning_settings`, `position_balance`, `position_generator`, `position_validate`, `quality`, `release_rules`, `rules`, `schedule_view`, `scoring`, `sequence_rules`, `settings_overview`, `targets`, `vacation`, `vacation_overview`, `validate`.
+
+In `scheduler/` bleiben Datenzugriff und Tauri-Kommandos. Eine eigene Bibliothek entsteht erst in Phase 3 (KA11).
+
+Der Inhalt der verschobenen Dateien ist unverändert bis auf:
+
+- `pub(super)` wurde zu `pub(crate)`, weil die Aufrufer jetzt in einem anderen Bereich liegen.
+- Doku-Verweise auf Module in `scheduler` wurden angepasst.
+- In `planning_settings.rs` wurde ein Import im eingebauten Test angepasst.
+
+`scheduler/mod.rs` reicht die verschobenen Module weiter, damit die bisherigen Pfade `scheduler::…` gültig bleiben. `lib.rs` bindet `domain` ein.
+
+### Anpassungen an vorhandenen Tests
+
+Zwei Dateien lesen Quelltext über den Dateipfad. Geändert wurden nur die Pfade, keine Prüfung:
+
+- `tests/ui/planningFairness.test.ts`: Pfad zu `free_days.rs` (eine Zeile)
+- `scheduler/separation_tests.rs`: Pfade der fünf Regelmodule
+
+Die Vergleichstests (`baseline_tests.rs`) sind unverändert.
+
+### Neue Tests
+
+[domain_tests.rs](../src-tauri/src/domain_tests.rs), 2 Tests: Keine Datei in `domain` enthält SQL, Tauri-, Datei-, Netz- oder Prozesszugriffe oder Verweise auf den übrigen Code; neue Dateien werden mitgeprüft. Der zweite Test belegt, dass die Prüfung Verstöße erkennt. Es ist eine Textprüfung, keine Prüfung durch den Compiler.
+
+### Prüfungen
+
+| Prüfung | Ergebnis |
+|---|---|
+| Rust, volle Suite mit `--test-threads=4` | 459 bestanden (457 + 2), 0 Fehler, 8 ausgelassen |
+| 8 Vergleichstests | unveränderte Sollwerte |
+| Echtdaten auf einer Kopie | wie vor Phase 2 (2 bestanden, 1 bekannter Fehler), Ausgabe gleich |
+| Referenztests | 12 von 12 mit Datenbankkopie; ohne Kopie 11 und 1 übersprungen |
+| Oberfläche, Release | 98 und 10 bestanden |
+| `cargo fmt --check`, Entwicklungsbuild ohne Warnung, Frontend-Build | erfolgreich |
+
+### Zeitabhängige Tests
+
+Volle Suite mit 8 Threads, abwechselnd am Stand `f08dd85` (separate Kopie) und am Arbeitsstand, je drei Läufe:
+
+| Lauf | `f08dd85` | Arbeitsstand |
+|---|---|---|
+| 1 | 457 bestanden | 459 bestanden |
+| 2 | 1 Fehler: Wiederholbarkeit | 459 bestanden |
+| 3 | 457 bestanden | 2 Fehler: Wiederholbarkeit, Nachtverteilung |
+
+„Wiederholbarkeit“ ist `generation_is_deterministic_for_same_seed`, „Nachtverteilung“ ist `fifteen_plannable_employees_fill_december_completely` („Nächte je Mitarbeiter 3..6“). Einzeln bestand der Wiederholbarkeitstest an beiden Ständen dreimal von drei. Unter künstlicher CPU-Last (12 Prozesse) scheiterten beide Tests auch am Stand `f08dd85`, mit denselben Meldungen.
+
+Schritt 5 verursacht die Fehler also nicht. Wahrscheinliche Ursache ist das Zeitbudget des Generators von 10 Sekunden; das ist nicht eigens nachgewiesen. Generator, Zeitlimit und Tests wurden nicht geändert.
+
+### Grenzen
+
+- Die Anwendung wurde nicht gestartet, der Release-Build der Anwendung nicht erstellt (Schritt 7).
+
+Die Modulpfade in `docs/generator-spezifikation.md` und der Kommentar in `src/types/catalog.ts` sind nachgezogen; sonst ist an der Oberfläche nichts geändert.
+
 ## Unverändert
 
-Datenbankschema und Migrationen, Oberfläche (`src/`), Konfiguration, CI, Release-Skripte, Update-Funktion. Original- und Entwicklungsdatenbank haben dieselbe SHA-256 wie vor Phase 2. Keine Änderung an Servern, Netz oder RoadPilot.
+Datenbankschema und Migrationen, Oberfläche (`src/`, abgesehen von einem Kommentar), Konfiguration, CI, Release-Skripte, Update-Funktion. Original- und Entwicklungsdatenbank haben dieselbe SHA-256 wie vor Phase 2. Keine Änderung an Servern, Netz oder RoadPilot.

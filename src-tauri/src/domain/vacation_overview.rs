@@ -1,6 +1,6 @@
 //! Regeln der Urlaubsverwaltung für Übersicht, Prüfung und Planung, ohne
 //! Datenbank- oder Tauri-Bezug. Die Urlaubsrechnung selbst steht in
-//! [`super::vacation`]; Laden und Speichern in [`super::vacation_repository`].
+//! [`super::vacation`]; Laden und Speichern in [`crate::scheduler::vacation_repository`].
 
 use super::holidays::{Holiday, HolidayCalendar, HolidayOptions};
 use super::vacation::{
@@ -94,11 +94,11 @@ pub struct ApprovedDay {
 }
 
 /// Urlaub (gleiche Abwesenheit) und „Frei“ (weicht dem Urlaub) sind kein Konflikt.
-pub(super) fn blocks_vacation(entry_label: &str) -> bool {
+pub(crate) fn blocks_vacation(entry_label: &str) -> bool {
     entry_label != "Urlaub" && entry_label != "Frei"
 }
 
-pub(super) fn conflict_text(date: NaiveDate, entry_label: &str) -> String {
+pub(crate) fn conflict_text(date: NaiveDate, entry_label: &str) -> String {
     format!(
         "{}: bereits „{entry_label}“ eingetragen",
         date.format("%d.%m.%Y")
@@ -106,7 +106,7 @@ pub(super) fn conflict_text(date: NaiveDate, entry_label: &str) -> String {
 }
 
 /// Aktive Einträge desselben Mitarbeiters, die sich mit `probe` überschneiden.
-pub(super) fn overlapping_active(
+pub(crate) fn overlapping_active(
     entries: Vec<(VacationEntry, Option<u32>)>,
     probe: &VacationEntry,
     exclude_id: Option<&str>,
@@ -125,7 +125,7 @@ pub(super) fn overlapping_active(
 
 /// Ein Eintrag darf sich nicht überschneiden; genehmigter Urlaub verdrängt nie
 /// stillschweigend Dienste.
-pub(super) fn check_entry(status: VacationStatus, preview: &VacationPreview) -> Result<(), String> {
+pub(crate) fn check_entry(status: VacationStatus, preview: &VacationPreview) -> Result<(), String> {
     if status != VacationStatus::Cancelled {
         if let Some(overlap) = preview.overlaps.first() {
             return Err(format!(
@@ -155,17 +155,17 @@ pub(super) fn check_entry(status: VacationStatus, preview: &VacationPreview) -> 
 }
 
 /// Stammzeile eines Mitarbeiters für die Jahresübersicht.
-pub(super) struct StaffRow {
-    pub(super) id: String,
-    pub(super) name: String,
-    pub(super) active: bool,
-    pub(super) contract_type: String,
+pub(crate) struct StaffRow {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) active: bool,
+    pub(crate) contract_type: String,
 }
 
 /// Berechnet Urlaubseinträge und Konto eines Mitarbeiters. `entitlement` liefert
 /// (Anspruch, Übertrag); Hinweise werden an `issues` angehängt.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn employee_overview(
+pub(crate) fn employee_overview(
     staff: StaffRow,
     weeks: &BTreeMap<String, WorkWeek>,
     entries: &[(VacationEntry, Option<u32>)],
@@ -268,7 +268,7 @@ fn name_of(employees: &[EmployeeVacation], employee_id: &str) -> String {
 }
 
 /// Hinweise auf sich überschneidende Urlaubseinträge.
-pub(super) fn add_overlap_issues(
+pub(crate) fn add_overlap_issues(
     employees: &[EmployeeVacation],
     plain: &[VacationEntry],
     issues: &mut Vec<VacationIssue>,
@@ -294,7 +294,7 @@ pub(super) fn add_overlap_issues(
 }
 
 /// Dienst oder Abwesenheit innerhalb eines genehmigten Urlaubs.
-pub(super) fn conflict_issue(
+pub(crate) fn conflict_issue(
     employees: &[EmployeeVacation],
     entry: &VacationEntry,
     conflict: &str,
@@ -311,7 +311,7 @@ pub(super) fn conflict_issue(
 }
 
 /// Tage genehmigter Einträge im Zeitraum; ohne Arbeitstage keine Tage.
-pub(super) fn approved_days_of(
+pub(crate) fn approved_days_of(
     entries: Vec<(VacationEntry, Option<u32>)>,
     weeks: &BTreeMap<String, WorkWeek>,
     calendar: &HolidayCalendar,
@@ -346,7 +346,7 @@ pub(super) fn approved_days_of(
 }
 
 /// Einzeltage vorgemerkten Urlaubs im Zeitraum.
-pub(super) fn planned_days_of(
+pub(crate) fn planned_days_of(
     entries: Vec<(VacationEntry, Option<u32>)>,
     from: NaiveDate,
     to: NaiveDate,

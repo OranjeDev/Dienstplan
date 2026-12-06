@@ -1,7 +1,7 @@
 //! Regeln der Dienstplanfreigabe ohne Datenbank- oder Tauri-Bezug: Datentypen
 //! der Prüfung, Einstufung der Befunde, Inhaltsprüfsumme und Vergleich mit dem
-//! freigegebenen Stand. Laden und Schreiben: [`super::release`] und
-//! [`super::release_lock`].
+//! freigegebenen Stand. Laden und Schreiben: [`crate::scheduler::release`] und
+//! [`crate::scheduler::release_lock`].
 
 use super::calendar::MonthContext;
 use super::model::{Assignment, ConflictCode, PlanningInput, Severity, Source};
@@ -60,13 +60,13 @@ pub enum ReleaseSource {
 }
 
 impl ReleaseSource {
-    pub(super) fn as_db(self) -> &'static str {
+    pub(crate) fn as_db(self) -> &'static str {
         match self {
             ReleaseSource::Draft => "entwurf",
             ReleaseSource::Plan => "dienstplan",
         }
     }
-    pub(super) fn from_db(value: &str) -> ReleaseSource {
+    pub(crate) fn from_db(value: &str) -> ReleaseSource {
         if value == "dienstplan" {
             ReleaseSource::Plan
         } else {
@@ -101,7 +101,7 @@ pub struct ReleaseCheck {
 }
 
 impl ReleaseCheck {
-    pub(super) fn new(
+    pub(crate) fn new(
         source: ReleaseSource,
         year: i32,
         month: u32,
@@ -134,7 +134,7 @@ impl ReleaseCheck {
         }
     }
 
-    pub(super) fn push(
+    pub(crate) fn push(
         &mut self,
         level: FindingLevel,
         code: &str,
@@ -156,11 +156,11 @@ impl ReleaseCheck {
         }
     }
 
-    pub(super) fn block(&mut self, code: &str, message: impl Into<String>) {
+    pub(crate) fn block(&mut self, code: &str, message: impl Into<String>) {
         self.push(FindingLevel::Blocking, code, message, None, None);
     }
 
-    pub(super) fn finish(mut self, stale: bool) -> ReleaseCheck {
+    pub(crate) fn finish(mut self, stale: bool) -> ReleaseCheck {
         self.can_release = self.blocking.is_empty();
         self.state = if stale {
             "veraltet"
@@ -216,7 +216,7 @@ pub struct ImpactItem {
     pub message: String,
 }
 
-pub(super) const MONTH_NAMES: [&str; 12] = [
+pub(crate) const MONTH_NAMES: [&str; 12] = [
     "Januar",
     "Februar",
     "März",
@@ -231,7 +231,7 @@ pub(super) const MONTH_NAMES: [&str; 12] = [
     "Dezember",
 ];
 
-pub(super) fn month_label(year: i32, month: u32) -> String {
+pub(crate) fn month_label(year: i32, month: u32) -> String {
     format!("{} {year}", MONTH_NAMES[(month.clamp(1, 12) - 1) as usize])
 }
 
@@ -245,13 +245,13 @@ pub fn locked_message(release: &ReleaseRecord) -> String {
     )
 }
 
-pub(super) fn fmt(date: NaiveDate) -> String {
+pub(crate) fn fmt(date: NaiveDate) -> String {
     date.format("%d.%m.%Y").to_string()
 }
 
 /// Einstufung eines Validierungsbefunds: Fehler und offene Pflichtplätze
 /// blockieren, alle anderen Warnungen bleiben Warnungen, Hinweise Informationen.
-pub(super) fn classify(code: ConflictCode, severity: Severity) -> FindingLevel {
+pub(crate) fn classify(code: ConflictCode, severity: Severity) -> FindingLevel {
     match severity {
         Severity::Error => FindingLevel::Blocking,
         Severity::Warning
@@ -269,14 +269,14 @@ pub(super) fn classify(code: ConflictCode, severity: Severity) -> FindingLevel {
     }
 }
 
-pub(super) fn code_name(code: ConflictCode) -> String {
+pub(crate) fn code_name(code: ConflictCode) -> String {
     serde_json::to_value(code)
         .ok()
         .and_then(|value| value.as_str().map(str::to_string))
         .unwrap_or_else(|| format!("{code:?}"))
 }
 
-pub(super) fn take_coverage(check: &mut ReleaseCheck, summary: &Summary) {
+pub(crate) fn take_coverage(check: &mut ReleaseCheck, summary: &Summary) {
     let rate = if summary.required_slots == 0 {
         100.0
     } else {
@@ -292,7 +292,7 @@ pub(super) fn take_coverage(check: &mut ReleaseCheck, summary: &Summary) {
 
 /// Prüfergebnis eines Entwurfs, der nicht mehr offen ist. `of_draft` ist die aus
 /// ihm entstandene Freigabe, falls es eine gibt.
-pub(super) fn closed_draft_check(
+pub(crate) fn closed_draft_check(
     mut check: ReleaseCheck,
     status: &str,
     of_draft: Option<&ReleaseRecord>,
@@ -337,15 +337,15 @@ pub(super) fn closed_draft_check(
 }
 
 /// Angaben für die Hinweise zu Urlaub und Feiertagen.
-pub(super) struct MonthFacts {
-    pub(super) context: MonthContext,
-    pub(super) names: BTreeMap<String, String>,
-    pub(super) holiday_dates: BTreeSet<NaiveDate>,
-    pub(super) duty_dates: Vec<(String, NaiveDate)>,
+pub(crate) struct MonthFacts {
+    pub(crate) context: MonthContext,
+    pub(crate) names: BTreeMap<String, String>,
+    pub(crate) holiday_dates: BTreeSet<NaiveDate>,
+    pub(crate) duty_dates: Vec<(String, NaiveDate)>,
 }
 
 /// Informationen und Hinweise zu Urlaub und Feiertagen des Monats.
-pub(super) fn add_month_context(
+pub(crate) fn add_month_context(
     check: &mut ReleaseCheck,
     context: &MonthContext,
     entries: &[(VacationEntry, Option<u32>)],
@@ -410,7 +410,7 @@ pub(super) fn add_month_context(
     }
 }
 
-pub(super) fn evaluate_positional(
+pub(crate) fn evaluate_positional(
     check: &mut ReleaseCheck,
     input: &PositionPlanningInput,
     assignments: &[PositionAssignment],
@@ -466,7 +466,7 @@ pub(super) fn evaluate_positional(
     })
 }
 
-pub(super) fn evaluate_transitional(
+pub(crate) fn evaluate_transitional(
     check: &mut ReleaseCheck,
     input: &PlanningInput,
     assignments: &[Assignment],
@@ -502,7 +502,7 @@ pub(super) fn evaluate_transitional(
 
 /// Arbeitsdienste des Monats mit Position werden zu Zuweisungen; alles Übrige
 /// bleibt fester Eintrag.
-pub(super) fn split_production_duties(
+pub(crate) fn split_production_duties(
     input: &mut PositionPlanningInput,
     context: &MonthContext,
 ) -> Vec<PositionAssignment> {
@@ -526,15 +526,15 @@ pub(super) fn split_production_duties(
     assignments
 }
 
-pub(super) struct Item {
-    pub(super) employee_id: String,
-    pub(super) employee_name: String,
-    pub(super) date: String,
-    pub(super) label: String,
-    pub(super) position_id: Option<String>,
+pub(crate) struct Item {
+    pub(crate) employee_id: String,
+    pub(crate) employee_name: String,
+    pub(crate) date: String,
+    pub(crate) label: String,
+    pub(crate) position_id: Option<String>,
 }
 
-pub(super) fn content_hash(items: &[Item]) -> String {
+pub(crate) fn content_hash(items: &[Item]) -> String {
     let mut lines: Vec<String> = items
         .iter()
         .map(|i| {
@@ -561,17 +561,17 @@ pub(super) fn content_hash(items: &[Item]) -> String {
 }
 
 /// Aktueller Stand zu einem freigegebenen Dienst (vom Datenzugriff geliefert).
-pub(super) struct ItemFacts {
+pub(crate) struct ItemFacts {
     /// Berechtigungswert der Position; `None` ohne Position oder ohne Zeile.
-    pub(super) allowed: Option<i64>,
+    pub(crate) allowed: Option<i64>,
     /// `active` des Mitarbeiters; `None`, wenn er gelöscht ist.
-    pub(super) active: Option<i64>,
+    pub(crate) active: Option<i64>,
     /// Genehmigter Urlaub am Diensttag.
-    pub(super) vacation: bool,
+    pub(crate) vacation: bool,
 }
 
 /// Vergleicht den freigegebenen Stand mit dem aktuellen Dienstplan.
-pub(super) fn compare_with_release(
+pub(crate) fn compare_with_release(
     snapshot: &[Item],
     current: &[Item],
     mut lookup: impl FnMut(&Item, Option<NaiveDate>) -> Result<ItemFacts, String>,

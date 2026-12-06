@@ -1,5 +1,8 @@
 mod database;
 mod database_startup;
+mod domain;
+#[cfg(test)]
+mod domain_tests;
 mod export;
 mod migrations;
 mod scheduler;

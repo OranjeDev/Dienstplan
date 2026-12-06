@@ -5,7 +5,7 @@
 //! und die Wochenendpaarung (Sa/So) richten sich weiter nach dem Kalender.
 //! Fällt ein Tag auf einen gesetzlichen Feiertag, hat dieser Vorrang.
 //!
-//! Laden und Speichern: [`super::bank_holidays`].
+//! Laden und Speichern: [`crate::scheduler::bank_holidays`].
 
 use super::holidays::HolidayCalendar;
 use super::vacation::SpecialDay;

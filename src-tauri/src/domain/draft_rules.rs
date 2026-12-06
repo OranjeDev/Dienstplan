@@ -1,6 +1,6 @@
 //! Regeln rund um Entwürfe ohne Datenbank- oder Tauri-Bezug: Datentypen,
 //! Prüfberichte, Übernahmebedingungen und der Vorrang genehmigten Urlaubs.
-//! Laden und Speichern: [`super::repository`].
+//! Laden und Speichern: [`crate::scheduler::repository`].
 
 use super::distribution::DistributionReport;
 use super::feasibility::FeasibilityReport;
@@ -123,7 +123,7 @@ pub struct ApplyResult {
 /// gleiche Regeln wie in Modell 2 – bestehende Produktiveinträge haben Vorrang
 /// (kein Dienst wird überschrieben, keine Doppelgutschrift), ein „Frei“ weicht.
 /// Gezählte Tage geben 8 h Gutschrift, die übrigen Tage der Spanne nicht.
-pub(super) fn add_approved_vacation_transitional(
+pub(crate) fn add_approved_vacation_transitional(
     days: Vec<ApprovedDay>,
     fixed: &mut Vec<FixedEntry>,
 ) {
@@ -156,7 +156,7 @@ pub(super) fn add_approved_vacation_transitional(
 /// gutgeschrieben und kein Dienst überschrieben. Gezählte Arbeitstage werden
 /// zu „Urlaub“ (8 h Gutschrift), die übrigen Tage der Spanne blockieren die
 /// Planung ohne Gutschrift.
-pub(super) fn add_approved_vacation(days: Vec<ApprovedDay>, fixed: &mut Vec<PositionFixedEntry>) {
+pub(crate) fn add_approved_vacation(days: Vec<ApprovedDay>, fixed: &mut Vec<PositionFixedEntry>) {
     for day in days {
         // Bestehende Produktiveinträge haben Vorrang (kein Dienst wird
         // überschrieben, nichts doppelt gutgeschrieben) – nur ein „Frei“
@@ -186,7 +186,7 @@ pub(super) fn add_approved_vacation(days: Vec<ApprovedDay>, fixed: &mut Vec<Posi
 
 /// Genehmigter Urlaub erscheint im Entwurf als feste Abwesenheit (gleiche
 /// Vorrangregel wie bei der Planung: Produktiveinträge gehen vor, „Frei“ weicht).
-pub(super) fn add_vacation_cells(days: Vec<ApprovedDay>, cells: &mut Vec<FixedCell>) {
+pub(crate) fn add_vacation_cells(days: Vec<ApprovedDay>, cells: &mut Vec<FixedCell>) {
     for day in days {
         match cells
             .iter()
@@ -207,7 +207,7 @@ pub(super) fn add_vacation_cells(days: Vec<ApprovedDay>, cells: &mut Vec<FixedCe
     }
 }
 
-pub(super) fn rejected(
+pub(crate) fn rejected(
     outcome: ApplyOutcome,
     message: impl Into<String>,
     report: Option<PlanReport>,
@@ -221,7 +221,7 @@ pub(super) fn rejected(
 }
 
 /// Ungültig → abgelehnt; unvollständig ohne Bestätigung → abgelehnt.
-pub(super) fn check_applicable(
+pub(crate) fn check_applicable(
     report: &PlanReport,
     acknowledged_incomplete: bool,
 ) -> Option<ApplyResult> {
@@ -243,14 +243,14 @@ pub(super) fn check_applicable(
     }
 }
 
-pub(super) fn fill_summary(summary: &mut DraftSummary, report: &DraftReport) {
+pub(crate) fn fill_summary(summary: &mut DraftSummary, report: &DraftReport) {
     summary.plan_status = Some(report.plan.status);
     summary.open_slots = report.plan.summary.open_slots;
     summary.errors = report.plan.summary.errors;
     summary.draft_slots = report.plan.summary.draft_slots;
 }
 
-pub(super) fn draft_employees(input: &PlanningInput) -> Vec<DraftEmployee> {
+pub(crate) fn draft_employees(input: &PlanningInput) -> Vec<DraftEmployee> {
     let mut employees: Vec<DraftEmployee> = input
         .employees
         .iter()
@@ -268,7 +268,7 @@ pub(super) fn draft_employees(input: &PlanningInput) -> Vec<DraftEmployee> {
     employees
 }
 
-pub(super) fn build_report(
+pub(crate) fn build_report(
     input: &PlanningInput,
     assignments: &[Assignment],
     feasibility: Option<FeasibilityReport>,
@@ -306,7 +306,7 @@ pub fn build_position_report(
 
 /// Zusammenfassung im bisherigen Berichtsformat (Status, Kennzahlen,
 /// Stunden, Wünsche, Konflikte); die Schichttypen-Besetzung entfällt.
-pub(super) fn to_plan_report(report: &PositionPlanReport) -> PlanReport {
+pub(crate) fn to_plan_report(report: &PositionPlanReport) -> PlanReport {
     PlanReport {
         status: report.status,
         year: report.year,
@@ -340,12 +340,12 @@ pub(super) fn to_plan_report(report: &PositionPlanReport) -> PlanReport {
 }
 
 /// Feldname des Einstellungsschnappschusses in `schedule_drafts.config_json`.
-pub(super) const SETTINGS_SNAPSHOT_FIELD: &str = "planningSettings";
+pub(crate) const SETTINGS_SNAPSHOT_FIELD: &str = "planningSettings";
 
 /// `config_json` eines Modell-2-Entwurfs: Generatorkonfiguration wie bisher
 /// plus Einstellungsschnappschuss (zusätzliches Feld, keine Schemaänderung;
 /// ältere Leser ignorieren es).
-pub(super) fn position_config_json(
+pub(crate) fn position_config_json(
     config: &PlannerConfig,
     settings: &PlanningSettings,
 ) -> Result<String, String> {
@@ -362,13 +362,13 @@ pub(super) fn position_config_json(
     serde_json::to_string(&value).map_err(|error| format!("Konfiguration: {error}"))
 }
 
-pub(super) fn read_settings_snapshot(config_json: &str) -> Option<SettingsSnapshot> {
+pub(crate) fn read_settings_snapshot(config_json: &str) -> Option<SettingsSnapshot> {
     let value: serde_json::Value = serde_json::from_str(config_json).ok()?;
     serde_json::from_value(value.get(SETTINGS_SNAPSHOT_FIELD)?.clone()).ok()
 }
 
 /// Schlüssel eines harten Fehlers (zum Vergleich vorher/nachher).
-pub(super) fn error_keys(
+pub(crate) fn error_keys(
     report: &PositionPlanReport,
 ) -> BTreeMap<(u32, Option<String>, Option<NaiveDate>), String> {
     report

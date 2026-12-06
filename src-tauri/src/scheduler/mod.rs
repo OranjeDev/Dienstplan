@@ -23,55 +23,37 @@
 //! - [`planning_settings`] Planungseinstellungen Modell 2 (Zielbereiche, Obergrenze, Besetzung)
 //! - [`settings_repository`] / [`settings_commands`] SQLite und Tauri-Kommandos der Einstellungsseite
 //!
-//! Die Planungsmodule (`model` bis `validate`) enthalten keine Tauri- oder
-//! SQLite-Abhängigkeiten und sind vollständig per `cargo test` prüfbar.
+//! Die Fachlogik ohne Tauri- und SQLite-Abhängigkeiten liegt in
+//! `crate::domain`; hier stehen Datenzugriff und Tauri-Kommandos.
+
+// Reine Fachlogik liegt in `crate::domain`. Die Weiterreichung hält die
+// bisherigen Pfade `scheduler::…` gültig.
+pub use crate::domain::{
+    bank_holiday_rules, calendar, catalog, draft_rules, fairness_history, feasibility, generator,
+    holidays, model, planning_settings, position_generator, position_validate, quality,
+    release_rules, schedule_view, settings_overview, targets, vacation, vacation_overview,
+    validate,
+};
+#[cfg(test)]
+pub use crate::domain::{distribution, free_days, position_balance};
 
 pub mod bank_holiday_commands;
-pub mod bank_holiday_rules;
 pub mod bank_holidays;
-pub mod calendar;
-// Phase 6: Teile des Katalogs (Bedarf je Tag, Berechtigungen) werden erst ab
-// Schritt 4–6 (Berechtigungen, Validierung, Generator) verwendet.
-#[allow(dead_code)]
-pub mod catalog;
 pub mod catalog_commands;
 #[allow(dead_code)]
 pub mod catalog_repository;
 pub mod commands;
-pub mod distribution;
-pub mod draft_rules;
 pub mod employee_repository;
-pub mod fairness_history;
-pub mod feasibility;
-pub mod free_days;
-pub mod generator;
-pub mod holidays;
-pub mod model;
 pub mod permission_commands;
-pub mod planning_settings;
-pub mod position_balance;
-pub mod position_generator;
-pub mod position_validate;
-pub mod quality;
 pub mod release;
 pub mod release_commands;
 pub mod release_lock;
-pub mod release_rules;
 pub mod repository;
-pub mod rules;
-pub mod schedule_view;
-pub mod scoring;
-pub mod sequence_rules;
 pub mod settings_commands;
-pub mod settings_overview;
 pub mod settings_repository;
 pub mod sickness;
-pub mod targets;
-pub mod vacation;
 pub mod vacation_commands;
-pub mod vacation_overview;
 pub mod vacation_repository;
-pub mod validate;
 
 /// Testhilfe: alle vorhandenen Mitarbeiter für alle Positionen freigeben.
 #[cfg(test)]

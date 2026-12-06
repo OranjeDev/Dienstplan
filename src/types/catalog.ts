@@ -1,5 +1,5 @@
 // Phase 6: Schicht- und Positionskatalog.
-// Spiegel von src-tauri/src/scheduler/catalog.rs (serde camelCase).
+// Spiegel von src-tauri/src/domain/catalog.rs (serde camelCase).
 
 /** Arbeitstage als Bitmaske: Bit 0 = Montag … Bit 6 = Sonntag. */
 export type Workdays = number

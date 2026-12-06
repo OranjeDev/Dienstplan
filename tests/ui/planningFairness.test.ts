@@ -14,7 +14,7 @@ import {
 } from "../../src/lib/planningFairness.ts"
 
 test("Status freier Tage nutzt dieselben Texte wie das Backend", () => {
-  const backend = readFileSync("src-tauri/src/scheduler/free_days.rs", "utf8")
+  const backend = readFileSync("src-tauri/src/domain/free_days.rs", "utf8")
   for (const status of [FREE_STATUS_BELOW, FREE_STATUS_WITHIN, FREE_STATUS_ABOVE]) {
     assert.ok(backend.includes(`"${status}"`), status)
   }

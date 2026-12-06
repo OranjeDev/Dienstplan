@@ -19,11 +19,20 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Regelmodule: kein SQL, kein Tauri, kein Datenzugriff.
 const RULE_MODULES: [(&str, &str); 5] = [
-    ("bank_holiday_rules", include_str!("bank_holiday_rules.rs")),
-    ("draft_rules", include_str!("draft_rules.rs")),
-    ("release_rules", include_str!("release_rules.rs")),
-    ("settings_overview", include_str!("settings_overview.rs")),
-    ("vacation_overview", include_str!("vacation_overview.rs")),
+    (
+        "bank_holiday_rules",
+        include_str!("../domain/bank_holiday_rules.rs"),
+    ),
+    ("draft_rules", include_str!("../domain/draft_rules.rs")),
+    ("release_rules", include_str!("../domain/release_rules.rs")),
+    (
+        "settings_overview",
+        include_str!("../domain/settings_overview.rs"),
+    ),
+    (
+        "vacation_overview",
+        include_str!("../domain/vacation_overview.rs"),
+    ),
 ];
 
 /// Module mit Datenzugriff; zwischen ihnen darf es keinen Zyklus geben.
