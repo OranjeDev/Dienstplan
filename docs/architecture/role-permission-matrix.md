@@ -142,6 +142,8 @@ Die zeitliche Sperre ist entschieden (B11). **Archivmonate** (nach Fristablauf) 
 | Priorität „Fest“ wählen | E | ✔ | ✔ | ✔ | – | entschieden (F9) |
 | Urlaub gemeinsamer Mitarbeiter entscheiden | F | ✔ | nur Stammobjekt | nur Stammobjekt | – | entschieden (F2) |
 
+**Archivmonate:** Urlaubseinträge, Anträge und Wünsche, die einen archivierten Monat berühren, kann keine Rolle ändern (`MONTH_ARCHIVED`, Bericht B.5 KA6). Das Löschen nach Fristablauf und die Pseudonymisierung sind keine Befugnis der Anwendung (KA15).
+
 ## 8. Entscheidungen in eigener Sache (K9)
 
 Wer zugleich DV oder OL und Mitarbeiter ist, könnte ohne Regel den eigenen Urlaub oder Wunsch genehmigen, die eigenen Einsatzberechtigungen ändern, sich selbst einplanen und den eigenen Plan freigeben.

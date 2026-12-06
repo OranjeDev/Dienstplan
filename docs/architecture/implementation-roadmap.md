@@ -24,6 +24,8 @@ Status: an den [Entscheidungsbericht](phase-2-decision-record.md) angepasst (05.
 
 **Nicht freigegeben und nicht begonnen.**
 
+**Vorher:** ausdrückliche Freigabe und die kritischen Voraussetzungen K-1 bis K-3 ([Bericht](phase-2-decision-record.md) F.1).
+
 **Inhalt:** zuerst Vergleichstests am unveränderten Code mit erfundenen Daten (Prüfsummen, Prüfberichte, Monatsansicht, Generator bei festem Startwert); dann `bank_holidays` teilen, die Verflechtungen zwischen `repository`, `release`, `vacation_repository` und `settings_repository` auflösen (K4), Datenzugriff hinter Schnittstellen legen, Fachlogik in einem Bereich `domain` zusammenführen, Prüfsummen v1 als eingefrorenes Modul.
 
 `domain` bleibt in Phase 2 **innerhalb** von `src-tauri` (Bericht B.5 KA11); eine eigene Bibliothek folgt in Phase 3. Ein Cargo-Arbeitsbereich würde `Cargo.lock` und `target` verschieben und die Pfade in `release.yml` und `check-release.mjs` brechen. Einzelheiten: [Abschlussprüfung](../phase-1-final-review.md) Abschnitt 5.
@@ -128,6 +130,7 @@ Alle Zahlen zu Last und Zeiten sind Abnahmekriterien dieses Plans, noch nicht ge
 | T3-11 | Prüfung von 100 000 Protokolleinträgen | vollständig in < 60 s |
 | T3-12 | Prüfsummen-Fälle 1–7 und v1/v2 gegen PostgreSQL, `pg_dump`-Rückspielung; zählende Zuordnung über Zeiträume | wie Referenz; v1 bytegleich |
 | T3-13 | Wiederöffnung in der Datenbank: Übergänge von `archived_at`/`reopened_at`, Rücknahme einer inhaltsgelöschten Freigabe, Löschrolle bei offener Wiederöffnung | nur die Übergänge aus KA14 möglich; Rücknahme nur mit Grund; Löschrolle ändert bei offener Wiederöffnung nichts; mit `productive_content_deleted_at` keine Wiederöffnung, Feld nicht leerbar |
+| T3-14 | Löschlauf mit Testfristen nach Bericht B.5 KA15: Dienste, Wünsche (auch verschobener Wunscheintrag), Urlaub über Monats-, Jahres- und Objektgrenzen, Pseudonymisierung; Versuche außerhalb der Bedingungen; Zeitraum mit leerem `created_by` durch die Anwendungsrolle | nur zulässige Löschungen; betroffene Monate gekennzeichnet und nicht mehr zu öffnen; ohne Frist wird nichts gelöscht; alle Verstöße abgewiesen |
 
 ### Phase 4 (API und Rechte)
 

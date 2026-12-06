@@ -1,6 +1,6 @@
 # Entscheidungsbericht: Architektur- und Fachentscheidungen (D1–D6, F1–F18, B1–B16)
 
-**Stand:** 05.12.2026, **zweite Prüfung** (Ä1–Ä5), **Abschlussprüfung** (Ä6–Ä17) und die Entscheidungen des Projektverantwortlichen zu R1 und R2 (B5) samt fünf bestätigten Festlegungen eingearbeitet (Abschnitte A.4 und A.5); **konsolidierter Abschluss** (Ä18–Ä27, Abschnitte A.6 und B.5); **Eigentümerentscheidungen** zu B11, D1, D6 und B6/B9 (Ä28–Ä32, Abschnitt A.7); **letzte Korrekturrunde** (Ä33–Ä35, Abschnitt A.8)
+**Stand:** 05.12.2026, **zweite Prüfung** (Ä1–Ä5), **Abschlussprüfung** (Ä6–Ä17) und die Entscheidungen des Projektverantwortlichen zu R1 und R2 (B5) samt fünf bestätigten Festlegungen eingearbeitet (Abschnitte A.4 und A.5); **konsolidierter Abschluss** (Ä18–Ä27, Abschnitte A.6 und B.5); **Eigentümerentscheidungen** zu B11, D1, D6 und B6/B9 (Ä28–Ä32, Abschnitt A.7); **letzte Korrekturrunde** (Ä33–Ä35, Abschnitt A.8); **letzte Abschlussprüfung** vom 06.12.2026 (Ä36–Ä41, Abschnitt A.9)
 **Grundlage:** Gesamtauftrag „Verbindliche Architektur- und Fachentscheidungen für Dienstplan“, Auftrag „Zweite Prüfung und Korrektur des Phase-2-Decision-Records“ sowie Auftrag „Abschließende Prüfung und eigenständige Entscheidung des Phase-2-Decision-Records“. Hinzu kommen die gezielte Abschlussklärung und die Entscheidungen zu R1 und R2. Der Projektverantwortliche hat ausdrücklich beauftragt und befugt, die Entscheidungen eigenständig und verbindlich zu treffen.
 **Status:** Entscheidungen **verbindlich**. Ausgenommen sind die in Abschnitt F als **blockiert** gekennzeichneten Teile. Die Fassung mit den Eigentümerentscheidungen (A.7) wartet auf die Prüfung und ausdrückliche Freigabe durch den Projektverantwortlichen.
 **Umfang:** Dieses Dokument trifft Entscheidungen und hält sie fest. Es setzt nichts um: Es wurde kein Code geändert, keine Migration erstellt und keine Phase begonnen. **Phase 2 ist nicht begonnen und bleibt gesperrt.**
@@ -122,13 +122,15 @@ Alle Entscheidungen wurden nach dem Entwurf gegeneinander, gegen K1–K11 und ge
 | G46 | D6 Regel 4b gegen gelöschte Freigabepositionen | **Korrigiert** durch Archivmonate (Ä20) |
 | G47 | Protokollkette gegen SERIALIZABLE mit drei Wiederholungen | **Korrigiert** (Ä18); Verhalten noch nicht getestet |
 | G48 | B5/F1 („ohne Objektnamen“) gegen sichtbare Handelnde im Protokoll des betroffenen Objekts | **Korrigiert** (Ä23) |
-| G49 | Bestandsdokumente unter `docs/architecture/` | An diesen Stand angepasst (E.4). Nicht angepasst: `docs/phase-1-handover.md` (nicht Teil des Auftrags) |
+| G49 | Bestandsdokumente unter `docs/architecture/` | An diesen Stand angepasst (E.4), einschließlich `docs/phase-1-handover.md` (Ä41) |
 | G50 | Wiederöffnung (B11) gegen KA6, KA8, KA9 und die Bedingungen zu geleerten Entwurfsfeldern | **Angeglichen** durch KA13 (Ä28) |
 | G51 | CK „Rücknahmegrund gesetzt“ gegen das Leeren von `withdraw_reason` (KA6) | **Widerspruch korrigiert** (Ä32) |
-| G52 | F14 Nr. 13 (Löschregeln) gegen KA5 (kein Löschrecht für produktive Einträge, Wünsche, Urlaub) | **Offen bis zu den Löschfristen** (Blockade 3, KA13). Bis dahin wird nichts gelöscht |
+| G52 | F14 Nr. 13 (Löschregeln) gegen KA5 (kein Löschrecht für produktive Einträge, Wünsche, Urlaub) | **Geschlossen** durch das Lösch- und Aufbewahrungskonzept KA15 (Ä36). Offen bleiben nur die Fristdauern und die rechtliche Prüfung (Blockade 3); bis dahin wird nichts gelöscht |
 | G53 | B6/B9-Sichtbarkeit gegen KA7 (DV sah bisher dieselbe Liste wie SA und OL) | **Angeglichen** (Ä31) |
+| G54 | Archivsperre (KA6) nannte Urlaubsdaten nicht | **Lücke geschlossen** (Ä37) |
+| G55 | Zeitraum ohne `valid_from` mit leerem `created_by` auch durch die Anwendungsrolle möglich | **Lücke geschlossen** (Ä38) |
 
-Nach diesem Stand ist mir innerhalb dieses Berichts und der Dokumente unter `docs/architecture/` kein offener Widerspruch bekannt; offen ist die in G52 genannte Lücke beim Löschweg. Bei Abweichungen ist dieser Bericht maßgeblich. Technische Aussagen zu Docker, Firewall, `tmpfs`, Objektsperre und Datenbankverhalten sind am Entwurf geprüft, **nicht** an einem System erprobt.
+Nach diesem Stand ist mir innerhalb dieses Berichts und der Dokumente unter `docs/architecture/` kein offener Widerspruch bekannt; die frühere Lücke beim Löschweg (G52) ist geschlossen. Bei Abweichungen ist dieser Bericht maßgeblich. Technische Aussagen zu Docker, Firewall, `tmpfs`, Objektsperre und Datenbankverhalten sind am Entwurf geprüft, **nicht** an einem System erprobt.
 
 ### A.4 Änderungen der zweiten Prüfung
 
@@ -207,6 +209,48 @@ Die Eigentümerentscheidungen zu B11, D1, D6 und B6/B9 sowie K3, R1 und R2 sind 
 | Ä33 | B11, KA13 | Ein Monat, dessen produktive Inhalte gelöscht wurden, ist dauerhaft gesperrt; es gibt keinen Wiederherstellungsprozess. Eine Zustandsmaschine für Monate (KA14) |
 | Ä34 | KA11 (Importkorrektur) | SA folgt aus F3 und D6 Regel 4e; Datenbankbedingungen für `corrects_period_id`, Historie und Löschung |
 | Ä35 | KA7 | Sichtbarkeit für den DV je Zustand des Hinweises und je Weg festgelegt |
+
+---
+
+### A.9 Letzte Abschlussprüfung (06.12.2026)
+
+K1–K11, K3, R1, R2 und die Eigentümerentscheidungen zu B11, D1, D6 und B6/B9 sind **unverändert**. Die folgenden Entscheidungen wurden im Auftrag des Projektverantwortlichen eigenständig getroffen.
+
+#### Ä36 – Aufbewahrung und Löschung (schließt G52)
+- **Entscheidung:** Vollständiges Löschkonzept in B.5 KA15, einschließlich produktiver Einträge, Wünsche, Urlaubsdaten und der Pseudonymisierung ausgeschiedener Personen. Ohne eingetragene Frist löscht keine Regel.
+- **Begründung:** F14 Nr. 13 verlangt Löschregeln. Der Weg ist eine technische Frage und vor dem SQL festzulegen; nur die Dauer ist eine rechtliche.
+- **Dokumente:** dieser Bericht (KA5, KA13–KA15, Blockade 3), [database-schema.md](database-schema.md), [security-concept.md](security-concept.md), [concurrency-design.md](concurrency-design.md), [implementation-roadmap.md](implementation-roadmap.md).
+- **Umsetzung:** Rechte und Trigger für `dienstplan_retention` im SQL vor Phase 3 (M4, M6, M8), Test T3-14; der Löschlauf selbst erst ab Phase 8.
+
+#### Ä37 – Archivsperre für Urlaubsdaten
+- **Entscheidung:** Anlegen, Ändern, Stornieren und Genehmigen von Urlaubseinträgen und -anträgen wird mit `MONTH_ARCHIVED` abgewiesen, wenn der alte oder neue Zeitraum einen Tag eines Monats berührt, der in einem Objekt mit Zuordnung der Person archiviert ist. Dasselbe gilt für neue Generatoraufträge in Archivmonaten.
+- **Begründung:** Urlaubsdaten sind global und produktive Inhalte (KA13). Ohne Sperre hätte sich ein archivierter oder unvollständiger Monat nachträglich verändern lassen.
+- **Dokumente:** dieser Bericht (KA6), [database-schema.md](database-schema.md), [role-permission-matrix.md](role-permission-matrix.md).
+- **Umsetzung:** Phase 4, Prüfung in den Schreibwegen; T4-07 deckt jeden Weg ab. Eine Korrektur verlangt die Wiederöffnung aller betroffenen Monate.
+
+#### Ä38 – Schutz der Importausnahme
+- **Entscheidung:** Für `dienstplan_app` weist ein Trigger Zuordnungszeiträume mit leerem `created_by` ab. Leer darf es nur beim Import (Rolle `dienstplan_owner`) sein.
+- **Begründung:** Die Bedingung `valid_from IS NOT NULL OR created_by IS NULL OR corrects_period_id IS NOT NULL` wäre sonst durch die Anwendung umgehbar.
+- **Dokumente:** dieser Bericht (KA11), [database-schema.md](database-schema.md).
+- **Umsetzung:** Trigger in M2; Teil von T3-08.
+
+#### Ä39 – Lebenszyklus in den Begriffen des Auftrags
+- **Entscheidung:** Entwurf, Freigegeben, Archiviert, Wiedereröffnet und Erneut freigegeben werden auf die Zustände aus KA14 abgebildet. Es entsteht kein neuer Zustand.
+- **Begründung:** KA14 ist vollständig; ein zweites Begriffssystem würde Widersprüche erzeugen.
+- **Dokumente:** dieser Bericht (KA14).
+- **Umsetzung:** Anzeigetexte in Phase 5; keine Änderung am Schema.
+
+#### Ä40 – Bewertung der Schreibsperre (D6)
+- **Entscheidung:** Das Verfahren bleibt. Bewertung, Umsetzungshinweise und eine Rangfolge für den Fehlerfall stehen in KA2. D6 ist nicht geändert.
+- **Begründung:** Es entspricht dem dokumentierten Verhalten von PostgreSQL; nachgewiesen ist es erst durch T3-01, T3-09 und T3-10.
+- **Dokumente:** dieser Bericht (KA2), [concurrency-design.md](concurrency-design.md).
+- **Umsetzung:** unverändert Pflichtprüfung am Beginn von Phase 3.
+
+#### Ä41 – Eingangskontrolle und Einstufung der Voraussetzungen
+- **Entscheidung:** Die offenen Voraussetzungen sind in Abschnitt F.1 nach Dringlichkeit eingestuft. Kritisch sind nur drei. Befunde und Maßnahmen stehen im [Übergabedokument](../phase-1-handover.md) Abschnitt 9.
+- **Begründung:** Der einzige echte Datenbestand liegt unverschlüsselt auf dem Entwicklungsrechner; seine Sicherung außerhalb dieses Rechners ist nicht nachgewiesen. Alles Übrige lässt sich später sicher erledigen.
+- **Dokumente:** dieser Bericht (F.1), [phase-1-handover.md](../phase-1-handover.md), [implementation-roadmap.md](implementation-roadmap.md).
+- **Umsetzung:** Jede Maßnahme, die Dateien oder Systemeinstellungen ändert, braucht einen eigenen Auftrag.
 
 ---
 
@@ -1172,6 +1216,8 @@ Dieser Abschnitt schließt die Fragen S1–S12 aus [database-schema.md](database
 - *Begründung:* Unter SERIALIZABLE entsteht der Snapshot mit der ersten Abfrage, auch wenn diese selbst auf eine Sperre wartet. `LOCK TABLE` erzeugt keinen Snapshot. Die Sperre endet mit der Transaktion. Alle protokollierten Schreibvorgänge laufen damit nacheinander; für den erwarteten Umfang ist das angemessen (**Annahme**, durch Lasttests zu belegen).
 - *Verworfen:* transaktionsweite Advisory- oder Zeilensperren (lösen das Snapshot-Problem nicht); sitzungsweite Advisory-Sperren (bleiben nach Rollback bestehen und können in den Verbindungspool zurückgelangen); Sperre im API-Prozess (API und Worker sind getrennt); nachträgliches Verketten (ungeschütztes Zeitfenster, zusätzliche Rolle).
 - **Pflichtprüfung vor der Implementierung** (Ä30): Phase 3 beginnt mit einem Versuchsaufbau auf einer Wegwerfdatenbank: Verhalten der Sperre (T3-01), Lasttest (T3-09) und Fehlerfälle (T3-10). Besteht einer nicht, wird eine alternative Sperrstrategie beschlossen, **bevor** Schema und Schreibwege implementiert werden. T4-02 wiederholt Last und Fehlerfälle mit den echten Schreibwegen; besteht er nicht, gilt dasselbe für die weitere Umsetzung.
+- **Bewertung der Tragfähigkeit** (Ä40): Die PostgreSQL-Dokumentation zu `LOCK` verlangt unter REPEATABLE READ und SERIALIZABLE genau dies, nämlich die Sperre vor der ersten Abfrage oder Änderung zu nehmen. Das Verfahren ist damit auf dem Papier tragfähig, aber **nicht erprobt**. Zu beachten: Der Datenbanktreiber darf vor der Sperre keine Abfrage absetzen. `LOCK … IN EXCLUSIVE MODE` setzt ein Änderungsrecht auf die Tabelle voraus, auch für `dienstplan_retention`. Lesende Zugriffe und `pg_dump` werden nicht blockiert. Nach einem Zeitlimit beendete Verbindungen muss der Verbindungspool verwerfen. `SELECT pg_advisory_xact_lock(…)` ist **kein** Ersatz, weil der Aufruf selbst den Snapshot erzeugt.
+- **Rangfolge, falls die Pflichtprüfung scheitert** (Vorschlag für die dann nötige Entscheidung, keine Änderung von D6): (1) Scheitert T3-01: sitzungsweite Advisory-Sperre **vor** `BEGIN` auf eigenen Schreibverbindungen, die nach jedem Fehler verworfen werden. (2) Scheitern nur die Lastwerte: zuerst Transaktionen verkürzen, dann eine Sperre je Protokollkette in fester Reihenfolge. (3) Erst danach ein nachträgliches Verketten, das wegen des ungeschützten Zeitfensters eine ausdrückliche Entscheidung des Projektverantwortlichen braucht.
 
 #### KA3 – Schutz vor Umgehung
 
@@ -1196,7 +1242,7 @@ Dieser Abschnitt schließt die Fragen S1–S12 aus [database-schema.md](database
 | Rolle | Rechte an Protokoll, Freigaben und Hinweisen |
 |---|---|
 | `dienstplan_app` | `audit_log`: nur `SELECT`, `INSERT`. `audit_chains`: `SELECT`, `INSERT`, Fortschreiben. `audit_write_lock`: `UPDATE`-Recht allein zum Sperren, ein Trigger verbietet Zeilen. `absence_notices`: `SELECT`, `INSERT` (nur offen), Bestätigen; kein `DELETE`. Freigabepositionen und -ereignisse: `SELECT`, `INSERT`. `schedule_months`: `archived_at` und `reopened_*` nur in den beiden Übergängen aus KA13 (Trigger) |
-| `dienstplan_retention` | Nur nach Fristablauf und nur in diese Richtung: Inhalte in `audit_log` leeren und Löschvermerke einfügen; Kettenköpfe fortschreiben und die Schreibsperre nehmen; bestätigte `absence_notices` löschen; Positionen und Ereignisse ganzer Freigabemonate löschen und Kopfdaten nach KA6 leeren; `schedule_months.archived_at` setzen (nicht bei offener Wiederöffnung, KA13) und `productive_content_deleted_at` setzen (nur zusammen mit einer solchen Löschung); `report_json`, `base_fingerprint` und Entwurfsdienste archivierter Monate sowie Fehlertexte der Generatoraufträge, Importberichte, `login_events` und `security_events` leeren bzw. löschen |
+| `dienstplan_retention` | Nur nach Fristablauf und nur in diese Richtung: Inhalte in `audit_log` leeren und Löschvermerke einfügen; Kettenköpfe fortschreiben und die Schreibsperre nehmen; bestätigte `absence_notices` löschen; Positionen und Ereignisse ganzer Freigabemonate löschen und Kopfdaten nach KA6 leeren; `schedule_months.archived_at` setzen (nicht bei offener Wiederöffnung, KA13) und `productive_content_deleted_at` setzen (nur zusammen mit einer solchen Löschung); `report_json`, `base_fingerprint` und Entwurfsdienste archivierter Monate sowie Fehlertexte der Generatoraufträge, Importberichte, `login_events` und `security_events` leeren bzw. löschen; Einträge in `shifts`, `free_requests`, `vacation_requests` und `vacation_entries` löschen, fehlende Monatszeilen archiviert anlegen und ausgeschiedene Personen pseudonymisieren, jeweils nur nach KA15 |
 | `dienstplan_owner` | Eigentümer, Migrationen, Import und die Wiederherstellungsprozedur (KA9). Nicht von der laufenden Anwendung benutzt. Kann alle Schutzmaßnahmen abschalten |
 | `dienstplan_backup` | nur Lesen, auch für neue Tabellen |
 
@@ -1208,7 +1254,7 @@ Der Löschlauf ist ein eigener, einmaliger Prozess im Sicherungscontainer (kein 
 - *Rückschluss:* `content_hash` und `fingerprint` sind ungesalzen. Wer die Datenbank und einen Aushang kennt, kann je „abwesend“ zwischen Urlaub und Krank durchprobieren; das ist auch bei einigen Dutzend unbekannten Feldern machbar.
 - **Entscheidung:** Beim Löschen eines Freigabemonats werden außer Positionen und Ereignissen auch `check_json`, `content_hash`, `fingerprint` und `withdraw_reason` der Kopfzeile geleert. Es bleiben die übrigen Kopfdaten, `seal`, `seal_key_id`, `seal_kind` und `content_deleted_at` („Inhalt gelöscht“). Mit dem Siegelschlüssel lässt sich eine vorgelegte Kopie weiterhin prüfen.
 - Jede Freigabe trägt ein Siegel. Importierte Freigaben erhalten ein ausdrücklich so bezeichnetes **Importsiegel** (`seal_kind = 'import'`), das nur Unverändertheit seit dem Import belegt.
-- **Archivmonat** (KF4): Der Löschlauf setzt `schedule_months.archived_at`. In einem Archivmonat weist der Server jede Änderung an Diensten, Entwürfen, Wünschen, Freigaben und Hinweisen sowie jede Zuordnungsänderung ab, die dort die Gültigkeit eines Tages ändert (`MONTH_ARCHIVED`). Damit entfällt nach der Löschung keine Schutzwirkung unbemerkt. Geändert wird ein Archivmonat nur nach kontrollierter Wiederöffnung (B11, KA13).
+- **Archivmonat** (KF4): Der Löschlauf setzt `schedule_months.archived_at`. In einem Archivmonat weist der Server jede Änderung an Diensten, Entwürfen, Wünschen, Freigaben und Hinweisen sowie jede Zuordnungsänderung ab, die dort die Gültigkeit eines Tages ändert (`MONTH_ARCHIVED`). Ebenso abgewiesen werden neue Generatoraufträge sowie jedes Anlegen, Ändern, Stornieren und Genehmigen von Urlaubseinträgen und -anträgen, deren alter oder neuer Zeitraum einen Tag eines Monats berührt, der in einem Objekt mit Zuordnung der Person archiviert ist (Ä37). Damit entfällt nach der Löschung keine Schutzwirkung unbemerkt. Geändert wird ein Archivmonat nur nach kontrollierter Wiederöffnung (B11, KA13).
 - Ein Monat wird **nicht** archiviert, solange für ihn ein offener Abwesenheitshinweis besteht (KA8). Für einen Archivmonat entsteht kein neuer Hinweis.
 - Der tägliche Prüflauf rechnet gelöschte Freigaben nicht nach, sondern prüft: Felder leer (`withdraw_reason` darf aus einer Rücknahme nach der Löschung stammen), Siegel vorhanden, Löschvermerk vorhanden.
 
@@ -1269,9 +1315,9 @@ Der Löschlauf ist ein eigener, einmaliger Prozess im Sicherungscontainer (kein 
 - **S7:** `ended_by`, `revoked_by`, `created_by`: `text`, Fremdschlüssel auf `users`. `ended_at`/`ended_by` und `revoked_at`/`revoked_by` sind jeweils gemeinsam leer oder gesetzt; `created_by` ist nur beim Import leer. Zusätzlich `row_version`, `updated_at`.
 - **KF3:** Ein importierter Zeitraum hat kein `valid_from`; eine Korrektur nach D1 Nr. 7 hätte eines verlangt. **Entscheidung** (Ä25, Ä29): Ein leeres `valid_from` darf ausschließlich bei einer **dokumentierten Importkorrektur** übernommen werden. Nur der SA; in **einer** Transaktion wird ein Zeitraum mit leerem `valid_from` storniert (Pflichtgrund) und genau ein Ersatz angelegt, der mit `corrects_period_id` auf ihn verweist. Protokollaktion `assignment_period.import_correction`. Der Trigger erlaubt leeres `valid_from` nur, wenn der verwiesene Zeitraum zur selben Zuordnung gehört, selbst leeres `valid_from` hat und in dieser Transaktion storniert wurde. Ein solcher Zeitraum stammt damit immer aus dem Import oder einer früheren Importkorrektur. Alle anderen neuen Zeiträume brauchen ein `valid_from`.
   - **Berechtigung:** Der SA folgt aus F3 und D6 Regel 4e (Anlegen und Stornieren nur SA); es ist keine zusätzliche Einschränkung.
-  - **Bedingungen** (Ä34): `corrects_period_id` wird nur beim Anlegen gesetzt und ist unveränderlich. Sie verweist auf einen Zeitraum **derselben** Zuordnung (zusammengesetzter Fremdschlüssel), und je Zeitraum gibt es höchstens einen Ersatz. Wer `corrects_period_id` trägt, hat leeres `valid_from`. Ein bestehendes `valid_from` wird nie nachträglich geleert.
+  - **Bedingungen** (Ä34): `corrects_period_id` wird nur beim Anlegen gesetzt und ist unveränderlich. Sie verweist auf einen Zeitraum **derselben** Zuordnung (zusammengesetzter Fremdschlüssel), und je Zeitraum gibt es höchstens einen Ersatz. Wer `corrects_period_id` trägt, hat leeres `valid_from`. Ein bestehendes `valid_from` wird nie nachträglich geleert. Die Anwendungsrolle kann keinen Zeitraum mit leerem `created_by` anlegen (Trigger, Ä38).
   - **Historie:** Ersetzter Zeitraum und Ersatz bleiben bestehen. Verweis und Stornogrund dokumentieren die Korrektur auch dann, wenn der Inhalt des Protokolleintrags nach Fristablauf gelöscht ist.
-  - **Löschung und Aufbewahrung:** Für Zeiträume ist kein Löschweg festgelegt. Ein späterer darf eine Korrekturkette nur als Ganzes entfernen; der Fremdschlüssel löscht nicht mit und leert nicht (`ON DELETE RESTRICT`).
+  - **Löschung und Aufbewahrung:** Zeiträume werden nicht gelöscht (KA15). Sollte die rechtliche Prüfung später eine Löschung verlangen, darf sie eine Korrekturkette nur als Ganzes entfernen; der Fremdschlüssel löscht nicht mit und leert nicht (`ON DELETE RESTRICT`).
 - **S8:** Die Rolle MA folgt aus `users.employee_id`. Eigene Daten und eigene frühere Freigaben sind unabhängig von Zeiträumen lesbar (B11). Wählbar sind Objekte mit einem nicht stornierten Zeitraum, der heute oder künftig gilt. Ein Wunsch verlangt Gültigkeit am Wunschtag, ein Urlaubsantrag mindestens einen heute oder künftig gültigen Zeitraum.
 - **S9:** `users.totp_last_step bigint`. `recovery_codes`: `id text` PK, `user_id`, `code_hash bytea` (SHA-256), `used_at?`, `created_at`; UQ `(user_id, code_hash)`; Codes mit mindestens 80 Bit Zufall. Neu erzeugen ersetzt alle.
 - **S10:** Bei „Krank“ sind `note = ''`, `position_id`, `snapshot_code`, `snapshot_start_min`, `snapshot_duration_min`, `snapshot_night_rules` leer. Verstößt eine Quellzeile dagegen, bricht der Import ab.
@@ -1321,8 +1367,8 @@ Ist der Monat nicht archiviert, wird abgewiesen (`MONTH_NOT_ARCHIVED`).
 **Historie:** Die Wiederöffnung löscht nichts. Frühere Freigaben bleiben mit Version, Kopfdaten und Siegel erhalten; die neue Freigabe zählt weiter und verweist auf die vorige. Was der Löschlauf bereits gelöscht hat, kehrt nicht zurück: Dort besteht die Historie aus Kopfdaten und Siegel.
 
 **Grenzen:**
-- Für produktive Inhalte ist noch **kein** Löschweg festgelegt (G52). Er wird zusammen mit den Fristen vor Phase 8 entschieden und muss die Sperre nach Datenlöschung einhalten.
-- Ab wann die Frist für Daten läuft, die nach einer Wiederöffnung entstehen, legt Blockade 3 mit den Fristen fest. Bis dahin wird nichts gelöscht.
+- Den Löschweg für produktive Inhalte regelt KA15; er hält die Sperre nach Datenlöschung ein.
+- Eine Wiederöffnung verlängert keine Frist (KA15). Ob nach einer Korrektur eine Nachlauffrist gelten soll, bestätigt die rechtliche Prüfung (Blockade 3).
 - Eine nach dem Sicherungsstand erfolgte Wiederöffnung geht bei einer Wiederherstellung verloren und ist zu wiederholen.
 
 #### KA14 – Monatszustände (Ä33)
@@ -1357,9 +1403,55 @@ SA, OL und DV lesen ihr Objekt in allen Zuständen (B11), gelöschte Inhalte aus
 | wiedergeöffnet → archiviert | neue Freigabe ohne offenen Hinweis | SA, OL | Freigabeereignis und `schedule_month.rearchive` |
 | wiedergeöffnet → wiedergeöffnet und freigegeben | neue Freigabe bei offenem Hinweis | SA, OL | Freigabeereignis |
 | wiedergeöffnet und freigegeben → wiedergeöffnet | Rücknahme mit Grund | SA, OL | Freigabeereignis und Änderungsprotokoll |
-| archiviert → gesperrt (unvollständig) | Löschung produktiver Inhalte | Löschlauf (Weg noch festzulegen) | Löschvermerk |
+| archiviert → gesperrt (unvollständig) | Löschung produktiver Inhalte | Löschlauf (KA15) | Löschjournal und Löschvermerk |
 
 **Offene Hinweise (R2):** Nur die Bestätigung erledigt sie. Ein offener Hinweis an einem Tag mit Arbeitsdienst blockiert die Freigabe; einer ohne Arbeitsdienst blockiert sie nicht, verhindert aber die Archivierung. Bestätigt wird in einem nicht freigegebenen Zustand. Aus „wiedergeöffnet und freigegeben“ führt der Weg über Rücknahme, Bestätigung und neue Freigabe; eine Bestätigung allein archiviert nicht. In archivierten Monaten entsteht kein Hinweis und besteht keiner offen.
+
+**Lebenszyklus in den Begriffen des Auftrags** (Ä39). Der Generator-Entwurf in `schedule_drafts` ist kein Monatszustand.
+
+| Begriff | Zustand | Wer löst aus | Pflichtgrund | Protokoll | MA sehen | Historie |
+|---|---|---|---|---|---|---|
+| Entwurf | offen | Ausgangszustand; nach Rücknahme | Rücknahme: ja; Änderungen nach B11 | je Änderung | nichts | Änderungsprotokoll, frühere Fassungen |
+| Freigegeben | freigegeben | SA, OL | nein | Freigabeereignis, Änderungsprotokoll | eigene Dienste | Fassung mit Siegel |
+| Archiviert | archiviert | Löschlauf (Fristablauf) | nein, Regelkennung | `retention.month_archive` | eigene Dienste, soweit nicht gelöscht | alle Fassungen |
+| Wiedereröffnet | wiedergeöffnet | SA, OL | **ja** | `schedule_month.reopen` | nichts | frühere Fassungen bleiben; die gültige wird mit Grund zurückgezogen |
+| Erneut freigegeben | archiviert, bei offenem Hinweis wiedergeöffnet und freigegeben | SA, OL | nein | Freigabeereignis, ggf. `schedule_month.rearchive` | eigene Dienste der neuen Fassung | neue Version verweist auf die vorige |
+
+#### KA15 – Aufbewahrung und Löschung (Ä36)
+
+**Grundsätze**
+- Dieses Konzept legt **keine Fristdauer** fest und behauptet keine gesetzliche. Die Dauern sind eine externe Voraussetzung (Blockade 3). Eine Regel ohne eingetragene Frist löscht nichts.
+- Die Fristen sind Konfiguration des Löschlaufs, in der Anwendung nicht änderbar; jede Änderung wird mit Person und Datum festgehalten.
+- Gelöscht wird nur durch `dienstplan_retention`, nach KA9 mit vorher abgelegtem Journal, unter der Schreibsperre, in kleinen Transaktionen (je Objekt und Monat, je Urlaubseintrag, je Person).
+- Pseudonymisierungen stehen wie Löschungen im Löschjournal und werden nach einer Rückspielung erneut ausgeführt.
+- Gelöschtes wird nicht nachgebildet. Unvollständiges wird als solches angezeigt, nie als leer.
+- Benutzer löschen weiterhin nur, was die Anwendung heute erlaubt (B4); Urlaub wird storniert, nicht gelöscht (B3).
+
+**Fristbeginn:** Ende des Kalendermonats, zu dem die Daten gehören: Dienste und Freigaben nach dem Planmonat, Wünsche nach dem Wunschtag, Urlaub nach dem letzten Tag, bestätigte Hinweise nach KA8, Protokolleinträge nach ihrem Zeitpunkt. Eine Wiederöffnung verlängert die Frist nicht. In offen wiedergeöffneten Monaten wird nichts gelöscht; bleibt eine Wiederöffnung stehen, meldet der Löschlauf sie als Hindernis.
+
+| Daten | Löscheinheit und Bedingungen | Danach bleibt | Monat gesperrt (unvollständig) |
+|---|---|---|---|
+| Dienstplaneinträge einschließlich Frei, Urlaub, Krank | ganzer Monat eines Objekts; archiviert, keine offene Wiederöffnung, kein offener Hinweis, auch der Folgemonat des Objekts archiviert (Ladefenster; hat er keine Zeile, legt der Lauf sie nach dessen Fristablauf archiviert an) | Monatszeile mit `archived_at` und `productive_content_deleted_at` | ja |
+| Mitarbeiterwünsche | mit dem Monat des Wunschtags, nach den Diensten; verweist noch ein Dienst eines anderen Monats auf den Wunsch, erst mit diesem | wie oben | ja |
+| Urlaubseinträge und -anträge | Antrag und Eintrag gemeinsam; jeder berührte Monat in jedem Objekt mit Zuordnung der Person ist archiviert oder hat keine Zeile (dann legt der Lauf sie archiviert an), nirgends offene Wiederöffnung oder offener Hinweis; nie für das laufende oder vorige Kalenderjahr (technische Untergrenze für die Urlaubsrechnung, keine Aufbewahrungsfrist) | Monatszeilen; die Urlaubsübersicht eines betroffenen Jahres zeigt „unvollständig – Inhalte gelöscht“ und berechnet keinen Rest | ja, jeder berührte Monat |
+| Abwesenheitshinweise | nur bestätigte (KA8); offene nie | Protokollgerüst | nein |
+| Freigaben | Positionen und Ereignisse ganzer archivierter Monate (KA6) | Kopfdaten ohne Inhaltsfelder, Siegel | nein |
+| Entwürfe und Generatoraufträge archivierter Monate | Entwurfsdienste, Berichte, Fingerabdruck, Fehlertexte | Entwurfskopf und Konfiguration (ohne Personenbezug; mit dem SQL zu bestätigen); Titel wird durch einen festen Text ersetzt | nein |
+| Änderungsprotokoll | Inhalte je Eintrag (KA1, KA4) | Gerüst und Löschvermerk | nein |
+| Anmelde- und Sicherheitsereignisse, Importberichte | je Eintrag | Kopf des Importlaufs | nein |
+| Sitzungen, Codes, Drosselung, Idempotenz | Aufräumen nach Ablauf durch die Anwendung | – | nein |
+| Zuordnungen, Zuordnungszeiträume, Importkorrekturen | werden **nicht** gelöscht | vollständige Kette; Stornogründe werden bei der Pseudonymisierung durch einen festen Text ersetzt | – |
+| Stammdaten und Konten ausgeschiedener Personen | **Pseudonymisieren** statt löschen: erst wenn zur Person keine Dienste, Wünsche, Urlaubsdaten, Entwurfsdienste, Freigabepositionen und offenen Hinweise mehr bestehen, sie deaktiviert ist und kein heutiger oder künftiger Zeitraum gilt. Name, Personalnummer, Kontaktdaten, Notizen, Ausschlussgrund, Benutzername und Anmeldedaten werden ersetzt bzw. geleert | technische ID und Verweise | – |
+| Sicherungen | Ablauf je Bucket (F18); das Löschjournal wirkt bei Rückspielungen | – | – |
+| Exporte, Ausdrucke, lokale SQLite-Datenbank und ihre Sicherungen | außerhalb des Löschlaufs: organisatorisch nach denselben Fristen | – | – |
+
+**Für die Nachvollziehbarkeit bleiben:** Monatszeilen mit ihren Zeitpunkten, Freigabekopfdaten mit Siegel, Protokollgerüst mit Löschvermerken, Zeitraumketten und das externe Löschjournal (so lange wie die älteste Sicherung).
+
+**Schutz in der Datenbank:** Trigger erlauben `dienstplan_retention` das Löschen produktiver Inhalte nur, wenn die betroffenen Monate archiviert, nicht offen wiedergeöffnet und in derselben Transaktion gekennzeichnet sind.
+
+**Folgen, bewusst in Kauf genommen:** Gelöschte Monate fehlen im Fairness-Rückblick des Generators (bis 36 Monate); er weist auf Lücken hin. Nie bestätigte Hinweise und nie abgeschlossene Wiederöffnungen verhindern die Löschung, bis jemand handelt.
+
+**Extern zu prüfen** (Blockade 3): alle Fristdauern, auch abweichende für Gesundheitsangaben; Fristbeginn und Nachlauf; ob Pseudonymisierung genügt; ob Zuordnungsdaten und das Protokollgerüst dauerhaft bleiben dürfen; Umgang mit nie bestätigten Hinweisen.
 
 ## C. Abhängigkeitsübersicht
 
@@ -1584,7 +1676,7 @@ Die Importreihenfolge in [migration-strategy.md](migration-strategy.md) Schritt 
 
 ### E.4 Vorarbeiten (Dokumentation, jeweils mit eigener Freigabe)
 
-**Stand des konsolidierten Abschlusses:** Die Dokumente unter `docs/architecture/` sind angepasst. Offen ist nur `docs/phase-1-handover.md` (Abschnitte 2 und 8), das nicht zu den freigegebenen Dateien gehörte. Die ursprüngliche Liste:
+**Stand der letzten Abschlussprüfung:** Die Dokumente unter `docs/architecture/` und `docs/phase-1-handover.md` sind angepasst. Die ursprüngliche Liste ist damit erledigt:
 - [checksum-design.md](checksum-design.md) 4.1.1, 4.1.2, 4.2, 4.4 und 4.5: Verweis auf D1–D6 (Zeiträume, „aktiv“ = nicht storniert) und F17 (`origin`), P3 (Notiz nicht mehr planungswirksam im Server), löschfähige Protokollkette
 - [database-schema.md](database-schema.md): Abschnitte 4, 5 (Zeitraumtabelle, UQ Stammobjekt), 8 (`origin`), 9, 10 (`audit_log`), 11 nach D.1/D.2
 - [concurrency-design.md](concurrency-design.md): Abschnitt 3 Nr. 4 (Generator und Anzeige werten im Server `origin` aus, nicht die Notiz), Abschnitte 4 und 5 (SERIALIZABLE für alle Schreibwege, Idempotenz nach B.4), Abschnitt 6 (Wunschstatus)
@@ -1605,11 +1697,27 @@ Blockiert ist jeweils **nur** der genannte Teil. Die übrigen Entscheidungen der
 |---|---|---|---|---|
 | 1 | F10, Zertifikate (auch F11) | **DNS-Anbieter von `bosch.bz`** und ob ein auf das Nötige begrenzter API-Zugang (Token) für DNS-Einträge bzw. eine Delegation von `_acme-challenge` eingerichtet werden darf. Ohne das ist keine automatische Zertifikatsausstellung für einen nur über VPN erreichbaren Dienst möglich. | Projektverantwortlicher (Inhaber der Domain) | Phase 7 |
 | 2 | F10, Zugangsliste | **Personen und Geräte**, die VPN-Zugang erhalten (Anzahl, Gerätearten), und wer neue Geräte freigibt | Projektverantwortlicher | Phase 7 |
-| 3 | F14, Datenschutz (in der zweiten Prüfung vervollständigt) | Nachweis **aller** folgenden Punkte (F14 Nr. 3): (1) **Verantwortliche Stelle** (Arbeitgeber/Gesellschaft); (2) **Rechtsgrundlage** für Beschäftigtendaten und für die Gesundheitsangabe „krank“; (3) **Auftragsverarbeitung**: Vertrag mit dem Hoster (Hetzner) **und** mit dem Anbieter des Sicherungsziels (F18); (4) **Verzeichnis der Verarbeitungstätigkeiten**; (5) Prüfung, ob eine **Datenschutz-Folgenabschätzung** nötig ist, und ggf. deren Durchführung; (6) Dokumentation der **technischen und organisatorischen Maßnahmen**; (7) ob ein **Betriebsrat** besteht und beteiligt werden muss, ggf. dessen Zustimmung; (8) ob ein **Datenschutzbeauftragter** zu benennen bzw. benannt ist; (9) **Löschfristen** für Pläne, Krankeinträge, Änderungsprotokolle, Exporte und Sicherungen; (10) **Information der Beschäftigten** (Informationspflichten); (11) **Verfahren bei Datenschutzverletzungen** einschließlich Meldewegen und Fristen; (12) schriftliche Anweisung zu Freitextfeldern (F14 Nr. 5); dazu aus B.5: Zulässigkeit des dauerhaften Protokollgerüsts, Bewertung des Rückschlusses aus Abwesenheitshinweisen, Fristdauer für bestätigte Hinweise, Umgang mit nie bestätigten Hinweisen, Löschweg und Frist für produktive Einträge, Wünsche und Urlaub, Fristbeginn nach einer Wiederöffnung (KA13) | Projektverantwortlicher, ggf. mit Rechtsberatung | Phase 8 (echte Daten); Löschfristen auch für B11, F18 und das Löschjournal |
+| 3 | F14, Datenschutz (in der zweiten Prüfung vervollständigt) | Nachweis **aller** folgenden Punkte (F14 Nr. 3): (1) **Verantwortliche Stelle** (Arbeitgeber/Gesellschaft); (2) **Rechtsgrundlage** für Beschäftigtendaten und für die Gesundheitsangabe „krank“; (3) **Auftragsverarbeitung**: Vertrag mit dem Hoster (Hetzner) **und** mit dem Anbieter des Sicherungsziels (F18); (4) **Verzeichnis der Verarbeitungstätigkeiten**; (5) Prüfung, ob eine **Datenschutz-Folgenabschätzung** nötig ist, und ggf. deren Durchführung; (6) Dokumentation der **technischen und organisatorischen Maßnahmen**; (7) ob ein **Betriebsrat** besteht und beteiligt werden muss, ggf. dessen Zustimmung; (8) ob ein **Datenschutzbeauftragter** zu benennen bzw. benannt ist; (9) **Löschfristen** für Pläne, Krankeinträge, Änderungsprotokolle, Exporte und Sicherungen; (10) **Information der Beschäftigten** (Informationspflichten); (11) **Verfahren bei Datenschutzverletzungen** einschließlich Meldewegen und Fristen; (12) schriftliche Anweisung zu Freitextfeldern (F14 Nr. 5); dazu aus B.5: Zulässigkeit des dauerhaften Protokollgerüsts, Bewertung des Rückschlusses aus Abwesenheitshinweisen, Fristdauer für bestätigte Hinweise, Umgang mit nie bestätigten Hinweisen, die Fristdauern je Regel aus KA15 und die dort unter „Extern zu prüfen“ genannten Punkte | Projektverantwortlicher, ggf. mit Rechtsberatung | Phase 8 (echte Daten); Löschfristen auch für B11, F18 und das Löschjournal |
 | 4 | F15, Import | **Name und Kürzel des Objekts**; Bestätigung, dass **keine weitere Dienstplan-Datenbank** auf anderen Rechnern gepflegt wird; ob die Namen in `src/data/employees.seed.json` **echte Personen** sind (F14 Nr. 11) | Projektverantwortlicher | Phase 8 (für Probeläufe in Phase 6 genügen Platzhalter) |
 | 5 | F18, Sicherungen (in beiden Nachprüfungen vervollständigt) | (1) **Anbieter und Konto des Sicherungsziels**, getrennt vom Server-Konto, mit bestätigter **Objektsperre im Compliance-Modus** und Versionierung; (2) **Zugangsdaten**: Ablagezugang für den Server, Lesezugang für Prüfung und Wiederherstellung, Verwaltungszugang mit zweitem Faktor; (3) **verwahrende Person und Vertretung** für den privaten Schlüssel mit **zwei räumlich getrennten Verwahrorten**; (4) **Wiederherstellungsrechner** für die manuellen Proben; (5) **Warnziel** (Empfänger und Kanal; kein Mailversand eingerichtet); (6) **System für die Altersprüfung außerhalb des Servers**; dazu ein Bucket für die Anker der Protokollketten (B.5 KA10); das Ziel muss außerdem **getrennte Buckets mit eigener Standard-Sperrfrist** und getrennte Rechte für Ablage und Sperrfristen unterstützen; (7) wer von den Verwahrern Zugang zum **DNS-Konto** für die Wiederherstellung hat | Projektverantwortlicher | Phase 7 |
 
 Zusätzlich (keine Blockade einer Entscheidung, aber Voraussetzung für Phase 7): eine **lesende Bestandsaufnahme auf dem Server** zur Kollisionsprüfung. Sie umfasst freien UDP-Port, Namen von Containern, Netzen und Volumes, freie Adressbereiche für die vier Dienstplan-Netze, das vorhandene Host-Firewall-Werkzeug und seine Regeln, die externe Netzschnittstelle, die Resolver des Hosts, verfügbaren Arbeitsspeicher (monatliche Probe, F18) sowie die Verfügbarkeit des WireGuard-Kernelmoduls. Sie braucht eine eigene Freigabe.
+
+### F.1 Einstufung aller offenen Voraussetzungen (Ä41)
+
+Stufen: **Kritisch** vor jeder weiteren Entwicklung · **Hoch** vor externem Testbetrieb (Phase 7) · **Mittel** vor Produktivbetrieb (Phase 8) · **Niedrig** spätere Verbesserung.
+
+| Stufe | Voraussetzung |
+|---|---|
+| Kritisch | K-1: geprüfte, verschlüsselte Sicherung des heutigen Bestands auf einem Datenträger außerhalb dieses PCs |
+| Kritisch | K-2: Verwahrung der Passphrase samt Vertretung festgelegt und ein Entschlüsselungsversuch damit bestanden |
+| Kritisch | K-3: Arbeitsregel „keine Release-Starts, Entwicklung nur über das Startskript“; Prüfwert der Originaldatenbank mit dem gesicherten Referenzstand verglichen |
+| Hoch | Laufwerksverschlüsselung geklärt; unverschlüsselte Kopien und Exporte bereinigt; temporäre Datenbankdateien geprüft und gezielt entfernt; Release-EXE und Installer entfernt |
+| Hoch | Blockaden 1, 2 und 5 (DNS, VPN-Personen und -Geräte, Sicherungsziel, Zugänge, Verwahrende, Wiederherstellungsrechner, Warnweg, externe Altersprüfung); freigegebene lesende Bestandsaufnahme auf dem Server |
+| Mittel | Blockade 3 (Recht, Datenschutz, Fristen); Blockade 4 (Objektname und -kennung, keine zweite Datenbank, Seed-Namen bzw. deren Ersatz) |
+| Niedrig | Tests räumen ihre temporären Verzeichnisse selbst auf; Release-Builds technisch gegen versehentlichen Zugriff absichern; ältere Sicherungen testweise zurückspielen |
+
+Für die **Freigabe von Phase 2** fehlen die ausdrückliche Freigabe des Projektverantwortlichen und K-1 bis K-3. Eine Fachentscheidung wird nicht benötigt (K5).
 
 ---
 

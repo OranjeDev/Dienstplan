@@ -93,7 +93,7 @@ React-Inline-Stile und die PDF-Erzeugung sind dagegen zu testen; Lockerungen nur
 | Freigabeverlauf | unveränderlich, jede Freigabe und Rücknahme |
 | Betriebsprotokoll | technische Meldungen **ohne** Namen, Inhalte, Cookies oder Codes |
 
-Protokolle sind für die Anwendung nur ergänzbar. Löschen darf nach Fristablauf nur `dienstplan_retention` (Bericht B.5 KA5). Die Aufbewahrungsfristen sind blockiert (Blockade 3); bis dahin wird nichts gelöscht.
+Protokolle sind für die Anwendung nur ergänzbar. Löschen darf nach Fristablauf nur `dienstplan_retention` (Bericht B.5 KA5). Die Aufbewahrungsfristen sind blockiert (Blockade 3); bis dahin wird nichts gelöscht. Das vollständige Lösch- und Aufbewahrungskonzept für alle Datenarten steht im Bericht B.5 KA15.
 
 **Gesundheitsdaten (F14):** Schon „krank“ ist ein Gesundheitsdatum. Kein Freitext bei Krankeinträgen, Exportform „Aushang“ ohne Abwesenheitsart, Betriebs- und Datenbankprotokolle ohne Namen, Arten und Inhalte, neutrale Abwesenheitshinweise: vollständig für SA und OL, nur Text, Name und Tag offener Hinweise für den DV, keine für MA; den Auslöser sieht im Protokoll nur der SA (Bericht B.5 KA7).
 
@@ -137,6 +137,8 @@ Session-Cookies werden ohne `Domain`-Attribut gesetzt.
 **Blockiert** bis zum Nachweis durch den Verantwortlichen: alle Punkte aus Bericht Abschnitt F, Blockade 3. Bis dahin nur erfundene Daten. Es wird keine Datenschutzkonformität behauptet (F14). Dies ist keine Rechtsberatung.
 
 Außerdem: Die versionierte Datei `src/data/employees.seed.json` enthält Namen. Sie darf nie in Server-Abbilder oder öffentliche Ablagen gelangen (`.dockerignore` als Positivliste). Vor Phase 8 wird sie ersetzt oder entfernt, es sei denn, die Namen sind bestätigt erfunden (F14 Nr. 11).
+
+**Entwicklungsrechner:** Der heutige echte Bestand liegt dort. Befunde und priorisierte Maßnahmen: [Übergabedokument](../phase-1-handover.md) Abschnitt 9, Einstufung im Bericht F.1.
 
 ## 11. Vor dem ersten internen Einsatz mit echten Daten
 

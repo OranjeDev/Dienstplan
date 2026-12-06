@@ -3,7 +3,8 @@
 **Stichtag:** 05.12.2026  
 **Repository:** Privates Repository  
 **Arbeitsbranch:** `backup/phase1-approved`  
-**Status:** Phase 1 abgeschlossen, Phase 2 nicht freigegeben
+**Status:** Phase 1 abgeschlossen, Phase 2 nicht freigegeben  
+**Nachtrag:** 06.12.2026 (Abschnitte 2, 8, 9 und 11). Die übrigen Abschnitte geben den Stand vom 05.12.2026 wieder.
 
 ## 1. Git- und Repository-Stand
 
@@ -45,9 +46,7 @@ K3 ist verbindlich beschlossen:
 
 **Nur aktive und im jeweiligen Planungszeitraum gültige Objektzuordnungen fließen in die Prüfsumme ein.**
 
-Die Detailfragen D1–D6 bleiben offen ([checksum-design.md](architecture/checksum-design.md), Abschnitt 4.1.2).
-
-F1–F18 und B1–B16 wurden nicht abschließend entschieden.
+D1–D6, F1–F18 und B1–B16 sind inzwischen entschieden. Maßgeblich ist der [Entscheidungsbericht](architecture/phase-2-decision-record.md).
 
 ## 3. Sicherungen
 
@@ -189,27 +188,49 @@ Unter `%TEMP%` wurden rund 2.069 Ordner mit etwa 2.100 Datenbankdateien und insg
 
 Die Inhalte wurden nicht geprüft. Es ist daher nicht belegt, welche Daten diese Dateien enthalten.
 
-## 8. Offene Architekturentscheidungen
+## 8. Stand der Architekturentscheidungen
 
-| Bereich | Offene Punkte |
-|---|---|
-| Prüfsummendesign | D1–D6 |
-| Architektur und Infrastruktur | F1–F18 |
-| Rollen und Berechtigungen | B1–B16 |
-
-Diese Punkte müssen entsprechend ihrer Relevanz vor den späteren Implementierungsphasen geklärt werden.
+Alle 40 Punkte (D1–D6, F1–F18, B1–B16) sind entschieden. Offen sind nur Angaben, die der Projektverantwortliche oder eine rechtliche Prüfung liefern muss ([Entscheidungsbericht](architecture/phase-2-decision-record.md), Abschnitt F, Einstufung F.1). Die Architektur- und Dokumentationsprüfung wurde am 06.12.2026 abgeschlossen. Das ist keine Freigabe von Phase 2.
 
 ## 9. Eingangskontrolle vor Phase 2
 
-Vor einer späteren Freigabe von Phase 2 sollen folgende Bereiche geprüft werden:
+Durchgeführt am 05.12.2026, ausschließlich lesend. Datenbanken wurden nicht geöffnet, Inhalte temporärer Dateien nicht geprüft.
 
-1. Datenschutz und Sicherungen: Laufwerksverschlüsselung, externe Sicherung, Passphrase-Verwahrung und temporäre Personendaten.
-2. Entwicklungsumgebung: Datenbankpfade, Release-Schutz und dauerhafte Umgebungsvariablen.
-3. Git und Projektstand: Branches, Commits, offene Änderungen und Referenztests.
-4. Architektur: O6, K3-Detailfragen und relevante Abhängigkeiten.
-5. Wiederherstellbarkeit: gegebenenfalls Wiederherstellung auf einem zweiten Rechner.
+### Befunde
 
-Die Eingangskontrolle ist noch nicht durchgeführt.
+| Bereich | Befund | Bewertung |
+|---|---|---|
+| Start der Anwendung am 05.12. gegen 21:32 | Ein Entwicklungsbuild wurde neu erzeugt und das Browserprofil der Produktivkennung beschrieben, also nicht über das Startskript. Welche Datenbank geöffnet wurde, ist nicht belegbar. Original- und Entwicklungsdatenbank trugen weiter den Änderungsstand vom 02.12. | Kein Hinweis auf eine Änderung. Abschluss über K-3 |
+| Trennung Original/Entwicklung | Startskript schützt; `DIENSTPLAN_DB_PATH` ist gesetzt | nur organisatorisch gesichert |
+| Release-EXE und Installer | vorhanden; sie öffnen immer die Originaldatenbank. Keine Installation, Verknüpfung oder Autostart gefunden | Risiko eines versehentlichen Starts |
+| Personendaten unverschlüsselt | Original, Entwicklungskopie, Phase-0-Kopien im Projektordner, zwei Exporte im Download-Ordner | offen |
+| Laufwerksverschlüsselung | ohne Administratorrechte nicht prüfbar; Anzeichen sprechen für „nicht aktiv“ | als unverschlüsselt behandeln |
+| Sicherungen | drei verschlüsselte Archive auf D:, Prüfsummen stimmen; D: steckt im selben PC | keine externe Kopie |
+| Passphrase | Verwahrort, Vertretung und Verantwortliche nicht festgelegt | Sicherungen sind ohne sie wertlos |
+| Temporäre Dateien | rund 2.100 Datenbankdateien, etwa 755 MB, ganz überwiegend aus Testläufen | Inhalt nicht geprüft |
+| Seed-Datei | Namen im Stand und in der Historie des privaten Repositorys | Echtheit nicht bestätigt |
+
+### Maßnahmen in dieser Reihenfolge
+
+**Keine Datei wird gelöscht, bevor ihre Bedeutung geklärt ist und eine geprüfte Sicherung vorliegt.** Jede Maßnahme, die Dateien oder Systemeinstellungen ändert, braucht einen eigenen Auftrag.
+
+**Sofort, vor weiterer Entwicklung (kritisch)**
+1. K-1: aktuelle verschlüsselte Sicherung auf einen externen Datenträger, getrennt vom PC aufbewahren, Prüfsumme und Entschlüsselung prüfen.
+2. K-2: Passphrase getrennt von den Datenträgern verwahren, Vertretung benennen.
+3. K-3: Keine Release-EXE und keinen Installer starten; entwickeln nur über das Startskript; `DIENSTPLAN_TEST_DB` nicht setzen. Prüfwert der Originaldatenbank mit dem Referenzstand der Sicherung vergleichen (nur die Datei lesen). Stimmt er, ist der Vorgang vom 05.12. ohne Datenänderung abgeschlossen; weicht er ab, vor allem Weiteren den Unterschied an Kopien klären.
+
+**Vor externem Testbetrieb (hoch)**
+4. Verschlüsselungsstatus mit Administratorrechten prüfen; nach K-1 die Laufwerke verschlüsseln und den Wiederherstellungsschlüssel getrennt verwahren. Das betrifft den ganzen PC.
+5. Exporte und Phase-0-Kopien nach Klärung löschen oder verschlüsselt ablegen.
+6. Temporäre Verzeichnisse stichprobenartig prüfen, dann gezielt nur die des Dienstplans löschen, nie den ganzen Temp-Ordner.
+7. Release-EXE und Installer entfernen (neu erzeugbar).
+8. Blockaden 1, 2 und 5 sowie die lesende Bestandsaufnahme auf dem Server.
+
+**Vor Produktivbetrieb (mittel)**
+9. Blockaden 3 und 4, Seed-Datei bestätigen oder ersetzen, Wiederherstellung unmittelbar vor dem Start (F18).
+
+**Später (niedrig)**
+10. Tests räumen selbst auf; Release-Builds technisch absichern; ältere Sicherungen testweise zurückspielen.
 
 ## 10. Freigabestatus
 
@@ -227,16 +248,10 @@ Es liegt keine Freigabe für Serveränderungen, Datenbankmigrationen, Codeimplem
 
 ## 11. Nächster geplanter Schritt
 
-Vorbereitung der Eingangskontrolle für Phase 2:
-
-- Sicherheits- und Datenschutzrisiken prüfen.
-- Entwicklungsumgebung absichern.
-- Git-Projektstand kontrollieren.
-- Relevante Architekturentscheidungen priorisieren.
-- Umfang und Abnahmekriterien für Phase 2 festlegen.
+K-1 bis K-3 erledigen. Danach entscheidet der Projektverantwortliche über die Freigabe von Phase 2; Umfang und Abnahmekriterien stehen im [Fahrplan](architecture/implementation-roadmap.md).
 
 Die tatsächliche Ausführung von Phase 2 benötigt eine separate ausdrückliche Freigabe des Projektverantwortlichen.
 
 ---
 
-**Ende des Übergabedokuments – 05.12.2026**
+**Ende des Übergabedokuments – Stand 06.12.2026**

@@ -58,8 +58,9 @@ Protokollierte Schreibvorgänge laufen damit nacheinander. Wird das Sperr-Zeitli
 | Krankmeldung, Bestätigung eines Hinweises | auch Monatszeilen betroffener anderer Objekte |
 | Wiederöffnung eines Archivmonats | Monatszeile; Rücknahme, Statuswechsel und Protokoll in einer Transaktion (Bericht B.5 KA13) |
 | Importkorrektur eines Zeitraums | Stornierung und Ersatz in einer Transaktion (Bericht B.5 KA11) |
+| Löschlauf | Schreibsperre und Monatszeilen; je Objekt und Monat, Urlaubseintrag oder Person eine Transaktion (Bericht B.5 KA15) |
 
-Das Verhalten der Sperre ist **noch nicht getestet**. Technische Prüfung und Lasttest (T3-01, T3-09, T3-10) sind vor der Implementierung Pflicht; bestehen sie nicht, wird vorher eine alternative Sperrstrategie beschlossen.
+Das Verhalten der Sperre ist **noch nicht getestet**. Technische Prüfung und Lasttest (T3-01, T3-09, T3-10) sind vor der Implementierung Pflicht; bestehen sie nicht, wird vorher eine alternative Sperrstrategie beschlossen. Bewertung, Umsetzungshinweise und Rangfolge für den Fehlerfall: Bericht B.5 KA2.
 
 Fachliche Bedingungen, die über eine Zeile hinausgehen (Höchststunden, Ruhezeit über Objekte hinweg), werden unter der Mitarbeitersperre geprüft.
 

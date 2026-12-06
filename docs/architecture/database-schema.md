@@ -10,7 +10,7 @@ Status: Konzept aus Phase 1, an den [Entscheidungsbericht](phase-2-decision-reco
 - **Kalendertage `date`, Zeitpunkte `timestamptz`** (UTC), Ja/Nein `boolean`. Die Prüfsumme v1 braucht `1`/`0`; das erledigt der Kodierer im Programm, nicht die Datenbank (siehe [checksum-design.md](checksum-design.md)). „Heute“ und Kalendertage von Zuordnungen gelten in der Zeitzone des Objekts.
 - **Keine Sortierung der Datenbank in Prüfsummen.** Sortiert wird im Programm binär.
 - **Objekttrennung in den Schlüsseln:** Objektbezogene Tabellen tragen `site_id`; Verweise sind zusammengesetzt (`(position_id, site_id)`), damit ein Dienst nie auf eine fremde Position zeigen kann.
-- **Nichts Fachliches wird hart gelöscht.** Stammdaten werden deaktiviert, Zuordnungszeiträume beendet oder storniert. Fremdschlüssel sind `ON DELETE RESTRICT`, außer wo angegeben. Davon getrennt ist das Löschen nach Ablauf der Löschfristen (F14; Abschnitte 9 und 10). Produktive Dienste und Entwürfe werden nach den Regeln der Anwendung gelöscht (B4).
+- **Nichts Fachliches wird hart gelöscht.** Stammdaten werden deaktiviert, Zuordnungszeiträume beendet oder storniert. Fremdschlüssel sind `ON DELETE RESTRICT`, außer wo angegeben. Davon getrennt ist das Löschen nach Ablauf der Löschfristen (F14; Abschnitte 9 und 10). Produktive Dienste und Entwürfe werden nach den Regeln der Anwendung gelöscht (B4). Nach Fristablauf gilt für alle Datenarten das Konzept im Bericht B.5 KA15.
 - **`row_version bigint NOT NULL DEFAULT 1`** in allen änderbaren Tabellen (unten „+V“); `created_at`, `updated_at timestamptz NOT NULL DEFAULT now()` (unten „+Z“).
 - **Alle datenändernden Transaktionen laufen in SERIALIZABLE** mit fester Sperrreihenfolge (D6 Regel 5; Abschnitt 11).
 - **Freitextfelder** haben eine Längenbegrenzung und dürfen keine Gesundheitsangaben enthalten (F14 Nr. 5). Höchstlängen in Zeichen (Prüfbedingung `char_length`): Notizen an Diensten, Wünschen, Anträgen, Urlaub, Entscheidungsnotizen, Begründungen, Stornogründe 500; interne Mitarbeiternotiz und Ausschlussgrund 2000; Entwurfstitel 200; Vor- und Nachname je 100; Objekt-, Positions-, Schichtname 200; Kürzel 20; E-Mail 254; Telefon 40.
@@ -212,6 +212,8 @@ Schutzregeln, in der schreibenden Transaktion geprüft:
 
 **Import:** je Person, auch bei inaktiven, eine Zuordnung mit genau einem Zeitraum, bei dem `valid_from`, `valid_to`, `ended_at` und `revoked_at` leer sind.
 
+**Leeres `created_by`** ist nur beim Import erlaubt: Ein Trigger weist es für `dienstplan_app` ab (Bericht B.5 KA11). Zeiträume werden nicht gelöscht (KA15).
+
 ### `employee_work_week`
 `employee_id` PK FK · `weekdays` smallint CK 1–127 · +V, +Z
 
@@ -223,7 +225,7 @@ Falls Bestandswerte feiner als eine Nachkommastelle sind, wird der Import abgebr
 
 ### `vacation_entries` (wie bisher, global je Mitarbeiter)
 `id` text PK · `employee_id` FK · `start_date`, `end_date` date CK `end_date >= start_date` · `status` CK `vorgemerkt`, `genehmigt`, `storniert` · `note` text · `counted_days?` int · +V, +Z · IX `(employee_id, start_date)`
-Urlaubseinträge werden storniert, nicht gelöscht (B3).
+Benutzer stornieren Urlaubseinträge, sie löschen sie nicht (B3). Nach Fristablauf löscht nur `dienstplan_retention` (Bericht B.5 KA15). Berührt ein Zeitraum einen archivierten Monat eines Objekts mit Zuordnung der Person, wird jede Änderung abgewiesen (`MONTH_ARCHIVED`, KA6).
 Ausschlussbedingung (`btree_gist`): keine überlappenden Zeiträume je Mitarbeiter, solange nicht storniert.
 
 ### `vacation_requests` (neu, Antrag eines Mitarbeiters)
@@ -283,7 +285,7 @@ FK `(position_id, site_id)` → `positions` · FK `(employee_id, site_id)` → `
 ### `schedule_months` (neu: Anker für Sperren und Versionen)
 `site_id` FK · `plan_year` int · `plan_month` smallint CK 1–12 · `version` bigint · `updated_at` · `archived_at?`, `reopened_at?` timestamptz · `reopened_by_user_id?` FK `users` · CK `reopened_at`/`reopened_by_user_id` gemeinsam · `productive_content_deleted_at?` timestamptz, CK nur mit `archived_at` · PK `(site_id, plan_year, plan_month)`
 
-Monatszeilen werden **nie gelöscht**. Erstmals setzt `archived_at` nur `dienstplan_retention`; in einem Archivmonat weist der Server Änderungen ab (`MONTH_ARCHIVED`, Bericht B.5 KA6). **Wiederöffnung** (KA13): Die Anwendung darf `archived_at` nur leeren, wenn sie zugleich `reopened_at` und `reopened_by_user_id` setzt, und es nur in der Transaktion einer neuen Freigabe eines wiedergeöffneten Monats wieder setzen (Trigger). Bei offener Wiederöffnung (`archived_at` leer, `reopened_at` gesetzt) setzt `dienstplan_retention` nichts. `productive_content_deleted_at` setzt nur `dienstplan_retention` bei der Löschung produktiver Inhalte; es wird nie geleert, und ein so gekennzeichneter Monat kann nicht wieder geöffnet werden (Trigger, `MONTH_CONTENT_DELETED`). Zustände und Übergänge: Bericht B.5 KA14. Eine fehlende Zeile wird mit `INSERT … ON CONFLICT DO NOTHING` angelegt und danach mit `SELECT … FOR UPDATE` gesperrt (Abschnitt 11).
+Monatszeilen werden **nie gelöscht**. Erstmals setzt `archived_at` nur `dienstplan_retention` (er legt dafür fehlende Zeilen an, KA15); in einem Archivmonat weist der Server Änderungen ab (`MONTH_ARCHIVED`, Bericht B.5 KA6). **Wiederöffnung** (KA13): Die Anwendung darf `archived_at` nur leeren, wenn sie zugleich `reopened_at` und `reopened_by_user_id` setzt, und es nur in der Transaktion einer neuen Freigabe eines wiedergeöffneten Monats wieder setzen (Trigger). Bei offener Wiederöffnung (`archived_at` leer, `reopened_at` gesetzt) setzt `dienstplan_retention` nichts. `productive_content_deleted_at` setzt nur `dienstplan_retention` bei der Löschung produktiver Inhalte; es wird nie geleert, und ein so gekennzeichneter Monat kann nicht wieder geöffnet werden (Trigger, `MONTH_CONTENT_DELETED`). Zustände und Übergänge: Bericht B.5 KA14. Eine fehlende Zeile wird mit `INSERT … ON CONFLICT DO NOTHING` angelegt und danach mit `SELECT … FOR UPDATE` gesperrt (Abschnitt 11).
 
 ### `shifts` (produktive Einträge einschließlich Frei, Urlaub, Krank)
 | Spalte | Typ | |
@@ -389,7 +391,7 @@ CK: Solange `content_deleted_at` leer ist, sind `salt` und die Pflichtinhalte ge
 
 Keine Passwörter, Hashes von Passwörtern oder Sitzungswerte. Krankheitsangaben nur als Tatsache, ohne Freitext; die alte Notiz eines Eintrags, der „Krank“ wird, steht nicht in `before`. Einträge zu Krankmeldungen sind Gesundheitsdaten; Zugriff nur nach B9.
 
-Die Löschfristen selbst sind **blockiert** (Bericht Abschnitt F, Blockade 3). Bis dahin wird nichts gelöscht. Das **Löschjournal** ist keine Tabelle: Es liegt außerhalb der Datenbank (F14 Nr. 9, B.5 KA9).
+Welche Daten wie gelöscht werden, regelt der Bericht B.5 KA15. Die Löschfristen selbst sind **blockiert** (Bericht Abschnitt F, Blockade 3). Bis dahin wird nichts gelöscht. Das **Löschjournal** ist keine Tabelle: Es liegt außerhalb der Datenbank (F14 Nr. 9, B.5 KA9).
 
 ### `audit_chains` (neu)
 `chain_key` text PK (`site:<site_id>` oder `global`) · `head_seq` bigint · `head_hash` bytea. Anlage zusammen mit dem Objekt; Fortschreiben nur um genau den eingefügten Eintrag (Trigger).
@@ -422,7 +424,7 @@ Der Dienstplan hat eine **eigene PostgreSQL-17-Instanz** im eigenen Compose-Proj
 | `dienstplan_owner` | besitzt das Schema, führt Migrationen, Import und die Wiederherstellungsprozedur aus; nicht von der laufenden API benutzt |
 | `dienstplan_app` | nur `SELECT/INSERT/UPDATE/DELETE` wo nötig; Einschränkungen siehe unten |
 | `dienstplan_backup` | nur Lesen, auf **alle** Tabellen und Sequenzen, auch künftige (Vorgaberechte; F18) |
-| `dienstplan_retention` | nur nach Fristablauf, eng begrenzt (Bericht B.5 KA5): Protokollinhalte leeren und Löschvermerke einfügen, Kettenköpfe fortschreiben, bestätigte Abwesenheitshinweise löschen, Freigabemonate löschen und archivieren, Berichte und Fehlertexte archivierter Monate leeren, alte Anmelde- und Sicherheitsereignisse löschen. Von der Anwendung nicht verwendet; jeder Lauf wird protokolliert |
+| `dienstplan_retention` | nur nach Fristablauf, eng begrenzt (Bericht B.5 KA5): Protokollinhalte leeren und Löschvermerke einfügen, Kettenköpfe fortschreiben, bestätigte Abwesenheitshinweise löschen, Freigabemonate löschen und archivieren, Berichte und Fehlertexte archivierter Monate leeren, alte Anmelde- und Sicherheitsereignisse löschen; produktive Dienste, Wünsche und Urlaubsdaten löschen und ausgeschiedene Personen pseudonymisieren (KA15, mit Triggern); `UPDATE`-Recht auf `audit_write_lock` zum Sperren. Von der Anwendung nicht verwendet; jeder Lauf wird protokolliert |
 
 Einschränkungen für `dienstplan_app`:
 
