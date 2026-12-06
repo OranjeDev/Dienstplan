@@ -4,7 +4,41 @@
 **Repository:** Privates Repository  
 **Arbeitsbranch:** `backup/phase1-approved`  
 **Status:** Phase 1 abgeschlossen, Phase 2 nicht freigegeben  
-**Nachtrag:** 06.12.2026 (Abschnitte 2, 8, 9 und 11). Die übrigen Abschnitte geben den Stand vom 05.12.2026 wieder.
+**Nachtrag:** 06.12.2026. Der aktuelle Stand steht im folgenden Abschnitt und in den Abschnitten 2, 8, 10 und 11. Die Abschnitte 1, 3 bis 7 und die Befunde in Abschnitt 9 geben den Stand vom 05.12.2026 wieder.
+
+## Aktueller Stand (06.12.2026)
+
+| Punkt | Stand |
+|---|---|
+| Architektur- und Dokumentationsprüfung | abgeschlossen |
+| Phase 2 | **gesperrt** |
+| K-1 Sicherung | neue lokale Vollsicherung auf D: erstellt und geprüft; **externe Kopie auf ein NAS offen**. K-1 ist nicht abgeschlossen |
+| K-2 Passphrase | Entschlüsselung getestet; **Verwahrung und Vertretung offen** (nach Angabe des Projektverantwortlichen nur im Gedächtnis, keine Vertretung) |
+| K-3 Datenbankvergleich | abgeschlossen: Originaldatenbank bytegleich mit dem geprüften Sicherungsstand |
+
+### Sicherung vom 06.12.2026, 01:14
+
+- Datei: `D:\Dienstplan-Backups\dienstplan-vollsicherung-20261206-011421.tar.gz.gpg`
+- Größe: 7.827.943 Byte
+- SHA-256: `28eebfc8cdae18406ef36371f3c5737badaae95a0789602ae02b43931fe15e93`
+- Entschlüsselt und geprüft: 471 Dateien stimmen mit dem Verzeichnis überein; Datenbankintegrität ok, keine Fremdschlüsselfehler, Version 7; Git-Prüfung ok bei HEAD `958a8ab`.
+- Protokoll: `D:\Dienstplan-Backups\protokoll-20261206-011421.txt`
+- Die Sicherung enthält die Inhalte der sieben Architektur- und Übergabedokumente, aber **noch nicht** den später erstellten Commit `cb5130f` und nicht diese Aktualisierung.
+- D: ist ein eigenes Laufwerk im selben PC. Die Sicherung schützt nicht gegen Verlust des PCs.
+
+Zusätzlich wurde am 06.12.2026 das Archiv `dienstplan-vollsicherung-20261205-034758.tar.gz.gpg` ausschließlich im Arbeitsspeicher entschlüsselt: 450 von 450 Dateien identisch, Datenbankintegrität ok.
+
+### Datenbankvergleich (K-3)
+
+- SHA-256 der Originaldatenbank: `3488f3d8d01abdfb24607752a35b1443dcd15c7946902285cea7587a00f4255c`
+- Derselbe Wert wurde am 05.12.2026 um 00:45 festgehalten, also vor dem Start gegen 21:32, und steht auch in den geprüften Archiven. Die Originaldatenbank wurde durch diesen Start nicht verändert.
+- Für die Zeit vor dem 05.12.2026, 00:45, liegt kein Prüfwert vor.
+- Die Arbeitsregel gilt weiter: keine Release-EXE und keinen Installer starten, entwickeln nur über das Startskript.
+
+### Git
+
+- Die sieben Architektur- und Übergabedokumente wurden mit Commit `cb5130fea9d261a79003c3a94e27e45c689afe25` auf `backup/phase1-approved` übernommen.
+- Der Commit wurde nicht gepusht.
 
 ## 1. Git- und Repository-Stand
 
@@ -194,7 +228,7 @@ Alle 40 Punkte (D1–D6, F1–F18, B1–B16) sind entschieden. Offen sind nur An
 
 ## 9. Eingangskontrolle vor Phase 2
 
-Durchgeführt am 05.12.2026, ausschließlich lesend. Datenbanken wurden nicht geöffnet, Inhalte temporärer Dateien nicht geprüft.
+Durchgeführt am 05.12.2026, ausschließlich lesend. Datenbanken wurden nicht geöffnet, Inhalte temporärer Dateien nicht geprüft. Befunde und Maßnahmenliste zeigen den Stand dieser Kontrolle; was bei K-1 bis K-3 inzwischen erledigt ist, steht unter „Aktueller Stand“.
 
 ### Befunde
 
@@ -242,13 +276,15 @@ Durchgeführt am 05.12.2026, ausschließlich lesend. Datenbanken wurden nicht ge
 
 **Lauf A:** Bewusst ausgelassen.
 
+**Architektur- und Dokumentationsprüfung:** Abgeschlossen am 06.12.2026.
+
 **Phase 2:** Nicht begonnen und ausdrücklich gesperrt.
 
 Es liegt keine Freigabe für Serveränderungen, Datenbankmigrationen, Codeimplementierungen, Veröffentlichungen oder Änderungen an `main` vor.
 
 ## 11. Nächster geplanter Schritt
 
-K-1 bis K-3 erledigen. Danach entscheidet der Projektverantwortliche über die Freigabe von Phase 2; Umfang und Abnahmekriterien stehen im [Fahrplan](architecture/implementation-roadmap.md).
+Offen sind die externe Kopie auf ein NAS (K-1) sowie die Verwahrung der Passphrase und eine Vertretung (K-2). Danach entscheidet der Projektverantwortliche über die Freigabe von Phase 2; Umfang und Abnahmekriterien stehen im [Fahrplan](architecture/implementation-roadmap.md).
 
 Die tatsächliche Ausführung von Phase 2 benötigt eine separate ausdrückliche Freigabe des Projektverantwortlichen.
 
