@@ -3,7 +3,7 @@
 **Stichtag:** 05.12.2026  
 **Repository:** Privates Repository  
 **Arbeitsbranch:** `backup/phase1-approved`  
-**Status:** Phase 1 abgeschlossen; Phase 2 am 06.12.2026 freigegeben und begonnen ([Arbeitsbericht](phase-2-report.md))  
+**Status:** Phase 1 abgeschlossen; Phase 2 am 06.12.2026 freigegeben, am 07.12.2026 abgeschlossen ([Arbeitsbericht](phase-2-report.md)); Phase 3 nicht freigegeben  
 **Nachtrag:** 06.12.2026. Der aktuelle Stand steht im folgenden Abschnitt und in den Abschnitten 2, 8, 10 und 11. Die Abschnitte 1, 3 bis 7 und die Befunde in Abschnitt 9 geben den Stand vom 05.12.2026 wieder.
 
 ## Aktueller Stand (06.12.2026)
@@ -11,7 +11,7 @@
 | Punkt | Stand |
 |---|---|
 | Architektur- und Dokumentationsprüfung | abgeschlossen |
-| Phase 2 | **freigegeben am 06.12.2026**, in Arbeit ([Arbeitsbericht](phase-2-report.md)). K-1 und K-2 gelten durch Entscheidung des Projektverantwortlichen als erledigt; die folgenden Zeilen beschreiben den technischen Stand |
+| Phase 2 | **freigegeben am 06.12.2026, abgeschlossen am 07.12.2026** ([Arbeitsbericht](phase-2-report.md)). K-1 und K-2 gelten durch Entscheidung des Projektverantwortlichen als erledigt; die folgenden Zeilen beschreiben den technischen Stand |
 | K-1 Sicherung | neue lokale Vollsicherung auf D: erstellt und geprüft; **externe Kopie auf ein NAS offen**. K-1 ist nicht abgeschlossen |
 | K-2 Passphrase | Entschlüsselung getestet; **Verwahrung und Vertretung offen** (nach Angabe des Projektverantwortlichen nur im Gedächtnis, keine Vertretung) |
 | K-3 Datenbankvergleich | abgeschlossen: Originaldatenbank bytegleich mit dem geprüften Sicherungsstand |
@@ -284,7 +284,7 @@ Freigegeben ist die Codeimplementierung von Phase 2. Commits brauchen jeweils ei
 
 ## 11. Nächster geplanter Schritt
 
-Phase 2 läuft; nächster Schritt laut [Arbeitsbericht](phase-2-report.md). Umfang und Abnahmekriterien stehen im [Fahrplan](architecture/implementation-roadmap.md).
+Phase 2 ist abgeschlossen ([Arbeitsbericht](phase-2-report.md), „Abschluss von Phase 2“). Phase 3 beginnt erst nach ausdrücklicher Freigabe; der Weg dorthin steht im Fahrplan. Umfang und Abnahmekriterien stehen im [Fahrplan](architecture/implementation-roadmap.md).
 
 Technisch weiterhin offen, aber vom Projektverantwortlichen für den Beginn akzeptiert: die externe Kopie auf ein NAS (K-1) sowie die Verwahrung der Passphrase und eine Vertretung (K-2).
 

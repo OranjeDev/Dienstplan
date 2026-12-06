@@ -11,7 +11,7 @@ Status: an den [Entscheidungsbericht](phase-2-decision-record.md) angepasst (05.
 |---|---|---|
 | 0 | Sicherung und Bestandsaufnahme | **erledigt** |
 | 1 | Architekturkonzept | **abgeschlossen** |
-| 2 | Fundament und Absicherung des Verhaltens | 1, ausdrückliche Freigabe (keine Fachentscheidung nötig, K5) |
+| 2 | Fundament und Absicherung des Verhaltens | **abgeschlossen am 07.12.2026** (Voraussetzung war 1, ausdrückliche Freigabe, keine Fachentscheidung, K5) |
 | 3 | PostgreSQL und Mehrstandort-Datenzugriff | 2; Fachentscheidungen liegen vor (F, B, D1–D6, B.5); vollständiges SQL und v2-Spezifikation zur Prüfung |
 | 4 | API, Anmeldung, Rechte, Audit, Gleichzeitigkeit | 3; Entscheidungen liegen vor |
 | 5 | Weboberfläche für die Planung | 4 |
@@ -22,7 +22,7 @@ Status: an den [Entscheidungsbericht](phase-2-decision-record.md) angepasst (05.
 
 ## Phase 2 – Fundament
 
-**Freigegeben am 06.12.2026, in Arbeit.** Stand: [Arbeitsbericht Phase 2](../phase-2-report.md).
+**Freigegeben am 06.12.2026, abgeschlossen am 07.12.2026.** Ergebnis und offene Punkte: [Arbeitsbericht Phase 2](../phase-2-report.md), Abschnitt „Abschluss von Phase 2“. Das ist keine Freigabe für Phase 3 oder den Produktivbetrieb.
 
 **Vorher:** ausdrückliche Freigabe und die kritischen Voraussetzungen K-1 bis K-3 ([Bericht](phase-2-decision-record.md) F.1).
 
@@ -33,11 +33,13 @@ Status: an den [Entscheidungsbericht](phase-2-decision-record.md) angepasst (05.
 Der frühere erste Arbeitsschritt „Stand der Update-Funktion committen“ ist erledigt (Branch `backup/phase1-approved`).
 
 **Abnahme**
-- Alle bisherigen Tests (442 Rust, 98 Oberfläche, 10 Release) bestehen unverändert
+- Alle bisherigen Tests (442 Rust, 98 Oberfläche, 10 Release) bestehen unverändert. *Ergebnis: 469 Rust (442 plus 27 neue), 98 Oberfläche, 10 Release; die zwei lastabhängigen Generatortests wurden durch eine Anpassung der Testkonfiguration (Zeitlimit nicht wirksam) stabilisiert.*
 - Die lokale Anwendung verhält sich wie vorher; Update-Funktion unverändert
 - v1-Vergleichswerte aus [reference-tests/](reference-tests/) bestehen als Rust-Tests
 - Januar-Entwurf einer Datenbankkopie bleibt gültig
 - Kein SQL mehr in `domain`
+
+**Ergebnis der Abnahme (07.12.2026):** erfüllt. Offen und Phase 3 zugeordnet: Vergleichstests zur D4-Funktion, T3-01, T3-09, T3-10. Betriebsvoraussetzungen (K-1, K-2, Verschlüsselung, Bereinigung) bleiben Voraussetzungen für den Produktivbetrieb.
 
 ## Phase 3 – PostgreSQL
 

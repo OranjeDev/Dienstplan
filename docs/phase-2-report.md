@@ -2,7 +2,7 @@
 
 **Beginn:** 06.12.2026
 **Branch:** `backup/phase1-approved`, Ausgangsstand `1a2405b`
-**Status:** in Arbeit; Phase 2 ist **teilweise abgeschlossen**. 6 von 7 Schritten bearbeitet; Schritt 7 (Abschlussprüfung) ist durchgeführt, ihr Ergebnis steht im Abschnitt „Schritt 7“. Schritt 6 ist committet (`115059a`, Details im Folgedurchgang von Schritt 7); der Dokumentations-Commit dieses Berichts folgt. Schritte 1 bis 5 sind lokal committet, nicht gepusht: Vergleichstests mit `7fa24f8`, Aufteilung und Dokumentation mit `b74b59d`, Auflösung der Verflechtungen mit `f08dd85`, Fachlogik in `domain` mit dem Commit `refactor: consolidate pure modules into domain layer`.
+**Status:** **Phase 2 abgeschlossen** (07.12.2026), siehe „Abschluss von Phase 2“. Alle sieben Schritte sind erledigt und committet; der Stand wird mit dem Abschluss-Push auf `origin/backup/phase1-approved` gesichert. Offene Punkte gehören zu Phase 3 oder zur Freigabe für den Produktivbetrieb.
 
 ## Freigabe
 
@@ -19,8 +19,90 @@ Der technische Stand von K-1 und K-2 hat sich dadurch nicht geändert: Eine Sich
 | 3 | `bank_holidays` in Regeln und Datenzugriff teilen | erledigt |
 | 4 | Verflechtungen zwischen `repository`, `release`, `vacation_repository`, `settings_repository` auflösen (K4), Datenzugriff hinter Schnittstellen | erledigt |
 | 5 | Fachlogik in `domain`, Test gegen SQL- und Tauri-Bezüge | erledigt |
-| 6 | Prüfsumme v1 als eingefrorenes Modul, committet mit `115059a`. D4-Vergleichstests auf Phase 3 verschoben | erledigt |
-| 7 | Abschlussprüfung und Bericht | Prüfung durchgeführt; Ergebnis: teilweise abgeschlossen (siehe Schritt 7) |
+| 6 | Prüfsumme v1 als eingefrorenes Modul, committet mit `115059a`. D4-Vergleichstests sind Phase 3 | erledigt |
+| 7 | Abschlussprüfung und Bericht | erledigt (Folgedurchgang, Teststabilisierung `2489ef7`, Abschluss) |
+
+## Abschluss von Phase 2
+
+**Ergebnis: Phase 2 ist abgeschlossen** (Stand 07.12.2026). Verbleibende Punkte sind ausdrücklich Phase 3 oder der Freigabe für den Produktivbetrieb zugeordnet. Das ist **keine** Freigabe für Phase 3 und **keine** Freigabe für den Produktivbetrieb.
+
+### 1. Was wurde in Phase 2 implementiert?
+
+| Schritt | Ergebnis | Commit |
+|---|---|---|
+| 1 | Ausgangsmessung (Code unverändert) | – |
+| 2 | 8 Vergleichstests am unveränderten Code (`baseline_tests.rs`) | `7fa24f8` |
+| 3 | `bank_holidays` in Regeln (`domain`) und Datenzugriff geteilt | `b74b59d` |
+| 4 | Verflechtungen aufgelöst (`release_lock.rs`, `employee_repository.rs`, vier Regelmodule), 7 Tests | `f08dd85` |
+| 5 | 26 Fachlogik-Module in `domain`, 2 Grenztests | `790b10e` |
+| 6 | Prüfsumme v1 als eingefrorenes Modul `domain/checksum_v1.rs`, 10 Tests | `115059a` |
+| 7 | Abschlussprüfung, Datenprüfung mit Kopie, Betriebsprüfung, Stabilisierung der Tests | `2489ef7`, Dokumentation siehe unten |
+
+Das Verhalten der Anwendung ist unverändert. SQL-Texte, Migrationen, Schema, Abhängigkeiten, CI und Oberfläche wurden gegenüber dem Stand `1a2405b` nicht geändert (Textvergleich der SQL-Zeilen; in `src/` nur ein Kommentar).
+
+### 2. Was wurde tatsächlich getestet?
+
+Stand `2489ef7`, Entwicklungsbuild:
+
+| Prüfung | Ergebnis |
+|---|---|
+| Rust, volle Suite, 8 Threads | 469 bestanden, 0 Fehler, 8 ausgelassen (140 s) |
+| Rust, volle Suite, 4 Threads | 469 bestanden, 0 Fehler, 8 ausgelassen (213 s) |
+| Die vier zuvor lastabhängigen Tests unter 24 Rechenprozessen | 6 von 6 Läufen bestanden (zuvor etwa jeder zweite Lauf mit Fehler) |
+| Vergleichs- und Prüfsummentests (`baseline_tests`, `checksum_v1`) | 18 von 18 |
+| Oberfläche | 98 von 98 |
+| Release | 10 von 10 |
+| Referenztests (Node) mit Datenbankkopie | 12 von 12 (ohne Kopie 11, 1 übersprungen) |
+| `cargo fmt --check`, Entwicklungsbuild ohne Warnung, Frontend-Build | erfolgreich |
+| Echtdaten auf einer Kopie (Debug-Konfiguration) | `real_data_comparison` und `real_data_free_days` bestanden; `migration_of_a_real_copy_keeps_everything` mit dem bekannten Fehler (siehe 4) |
+
+Bei 2 Threads bestand die volle Suite schon vor der Korrektur (469 von 469, 370 s). Nicht erneut gemessen wurde die Suite nach der Korrektur bei 2 Threads und in der Release-Konfiguration.
+
+### 3. Was ist technisch abgeschlossen?
+
+- Schritte 1–6 im Code, committet und getestet; der Gesamtbestand ist 469 Tests (442 vor Phase 2).
+- Die v1-Referenzwerte sind unverändert. Quellen: `baseline_tests.rs` (sechs Werte), `checksum_v1_tests.rs` (Werte eines zweiten Bestands, mit dem Code vor dem Umbau erzeugt) und die Referenztests.
+- **Teststabilität** (Diagnose und Korrektur): Die Generatorsuche bricht nach `time_budget_ms` (Standard 10 s) ab, geprüft alle 500 Iterationen. Unter Last entstanden dadurch andere Pläne (nachgewiesen für `fifteen_plannable_employees_fill_december_completely` und `generation_is_deterministic_for_same_seed`, mit einer Diagnoseausgabe in einer Wegwerfkopie). Korrigiert wurde **nur die Testkonfiguration** (Commit `2489ef7`): In `scheduler/tests.rs` (`input()`) und im Test `baseline_profile_reproduces_the_previous_results_exactly` ist das Zeitlimit jetzt 600 000 ms statt 10 000 beziehungsweise 60 000 ms; derselbe Weg wie schon in `baseline_tests.rs`. Assertions, Seeds und Iterationszahlen sind unverändert. Der Generator selbst, sein Zeitlimit und alle Regeln blieben unverändert.
+- Datenprüfung (06./07.12.2026): Original- und Entwicklungsdatenbank wurden nur als Datei gelesen (SHA-256 beider `3488f3d8d01abdfb24607752a35b1443dcd15c7946902285cea7587a00f4255c`, gleich dem Referenzwert; Änderungsstand 02.12.2026 04:44:45). Die Tests liefen auf einer Kopie im Scratchpad. Die Phase-0-Kopie hat einen anderen Hash, stimmt aber mit ihrer eigenen Prüfsummendatei überein; die Gleichheit ihres Inhalts wurde nicht geprüft.
+
+### 4. Bekannte Einschränkungen
+
+- **Wanduhrabhängigkeit im Programm:** Das Zeitlimit bleibt im Programm als Schutz gegen sehr lange Läufe bestehen (10 s). Es greift in der Praxis nur bei langsamen oder stark ausgelasteten Rechnern; dann kann derselbe Startwert einen anderen Plan liefern. In den Tests ist das Limit jetzt nicht wirksam. Eine Änderung am Programm (Limit entfernen oder iterationsbasiert machen) wurde bewusst nicht vorgenommen, weil sie das Verhalten der Anwendung ändert. Das gehört in eine eigene Entscheidung (Phase 3).
+- **Tests, die das Limit nicht ausschalten:** Mehrere weitere Tests nutzen ein Limit von 60 000 ms. Sie sind in keinem Lauf aufgefallen, lassen sich aber bei extremer Last nicht ausschließen.
+- `migration_of_a_real_copy_keeps_everything` scheitert weiter an der abschließenden Prüfung, dass `app_settings` leer sei (Ist 4 Zeilen). Der Bestand enthält inzwischen Einstellungen; die acht verglichenen Tabellen sind identisch. Der Test wurde nicht geändert, weil keine eindeutig notwendige und sichere Korrektur innerhalb von Phase 2 vorlag. Er ist ein ignorierter Test mit manuellem Aufruf und läuft nicht in der Suite.
+- „Datenzugriff hinter Schnittstellen“ (Roadmap) wurde nicht mit Rust-Traits umgesetzt; die Trennung besteht über Module (Schritt 4). Austauschbare Datenzugriffe entstehen mit PostgreSQL in Phase 3.
+- `repository.rs` bleibt groß; `sickness.rs`, `catalog_repository.rs` und `database.rs` mischen weiterhin Regeln und SQL.
+- Die Anwendung wurde in Phase 2 nicht gestartet; ein Release-Build wurde nicht erzeugt.
+- Der Dokumentationsstand der Sicherungen war falsch: Auf D: liegen **fünf** verschlüsselte Archive (nicht drei), siehe Bereich C.
+
+### 5. Arbeiten für Phase 3 (nicht Teil von Phase 2)
+
+- Vergleichstests zur D4-Funktion (zählende Zuordnung); die Funktion existiert noch nicht.
+- Pflichtnachweise T3-01, T3-09 und T3-10 der Schreibsperre auf einem Versuchsaufbau, vor Schema und Schreibwegen.
+- Prüfsumme v2 als eigenes Modul (`checksum_v2`); `checksum_v1.rs` bleibt eingefroren.
+- PostgreSQL, Migrationen, Datenzugriff je Objekt, eigene Bibliothek für `domain`.
+- Entscheidung über das Zeitlimit des Generators im Programm (siehe 4).
+
+### 6. Voraussetzungen vor einem Produktivbetrieb
+
+Einordnung der Betriebsvoraussetzungen aus der Eingangskontrolle. Keine davon ist erledigt; keine hindert den Abschluss der Entwicklungsphase 2.
+
+| Punkt | Stand | Einordnung |
+|---|---|---|
+| K-1 externe Sicherung | Nur lokal auf D: (eigene Festplatte im selben PC); kein getrenntes Ziel | Eigentümerentscheidung; Voraussetzung für den Produktivbetrieb |
+| K-2 Passphrase und Vertretung | Nur im Gedächtnis, keine Vertretung (Angabe des Projektverantwortlichen) | Eigentümerentscheidung; Voraussetzung für den Produktivbetrieb |
+| Laufwerksverschlüsselung | C: und D: melden laut Shell „aus“; ohne Administratorrechte nicht bestätigt | Eigentümerentscheidung, Administratorprüfung nötig |
+| Phase-2-Stand ohne Sicherung | Das neueste Archiv enthält den Stand `1a2405b`; die Phase-2-Commits sind mit dem Abschluss-Push auf dem Remote, aber in keinem Archiv | Eigentümerentscheidung (neue Sicherung) |
+| Phase-0-Kopien, Exporte, Temp-Reste (3 298 Ordner, 1 182 MB), Release-EXE und Installer | Unverschlüsselte Personendaten bzw. Risiko eines versehentlichen Starts gegen die Originaldatenbank | Eigentümerentscheidung; nichts wurde gelöscht |
+| App-Start 05.12.2026 gegen 21:32 und Profilschreibzugriff 06.12.2026 gegen 04:19 (WebView-Profil der Produktivkennung) | Nicht rekonstruierbar; beide Datenbanken sind hashgleich zum Referenzwert | Technisch blockiert (ohne Administratorrechte keine weiteren Belege); Eigentümer kann den Vorgang klären |
+| Seed-Datei `src/data/employees.seed.json` | Namen im Stand und in der Historie des privaten Repositorys; Echtheit nicht bestätigt | Eigentümerentscheidung; vor Phase 8 |
+| Datenschutz allgemein | Offene Punkte der Übergabe, Abschnitt 7 | Eigentümerentscheidung |
+
+Verbleibendes Risiko in einem Satz: Ohne externe Sicherung, Passphrase-Vertretung und Verschlüsselung sind die Daten bei Verlust oder Diebstahl des PCs gefährdet; das gilt vor jedem Echtbetrieb, nicht für die Fertigstellung der Entwicklungsphase.
+
+### Git-Stand
+
+Branch `backup/phase1-approved`. Neue Commits dieses Abschlusses: `2489ef7` (Testkonfiguration) und der Dokumentations-Commit mit diesem Bericht und der Roadmap (Hash über `git log -1 -- docs/phase-2-report.md`). Der Abschluss-Push geht ausschließlich auf `origin/backup/phase1-approved`; Stand prüfbar mit `git rev-parse origin/backup/phase1-approved`. `main`, `origin/main` und `origin/wip/phase3-generator` blieben unverändert.
 
 ## Schritt 1: Ausgangsmessung (Code unverändert)
 
@@ -187,7 +269,7 @@ Volle Suite mit 8 Threads, abwechselnd am Stand `f08dd85` (separate Kopie) und a
 
 „Wiederholbarkeit“ ist `generation_is_deterministic_for_same_seed`, „Nachtverteilung“ ist `fifteen_plannable_employees_fill_december_completely` („Nächte je Mitarbeiter 3..6“). Einzeln bestand der Wiederholbarkeitstest an beiden Ständen dreimal von drei. Unter künstlicher CPU-Last (12 Prozesse) scheiterten beide Tests auch am Stand `f08dd85`, mit denselben Meldungen.
 
-Schritt 5 verursacht die Fehler also nicht. Wahrscheinliche Ursache ist das Zeitbudget des Generators von 10 Sekunden; das ist nicht eigens nachgewiesen. Generator, Zeitlimit und Tests wurden nicht geändert.
+(Behoben im Abschluss von Phase 2, Commit `2489ef7`; die Ursache ist dort belegt.) Schritt 5 verursacht die Fehler also nicht. Wahrscheinliche Ursache ist das Zeitbudget des Generators von 10 Sekunden; das ist nicht eigens nachgewiesen. Generator, Zeitlimit und Tests wurden nicht geändert.
 
 ### Grenzen
 
@@ -281,6 +363,8 @@ Zeitabhängige Tests: In diesem Durchgang bestand die volle Suite beim ersten La
 
 ## Schritt 7: Abschlussprüfung
 
+> Dieser Abschnitt und der Folgedurchgang halten den Stand vom 06./07.12.2026 fest und bleiben als Verlauf erhalten. Die aktuelle Bewertung steht in „Abschluss von Phase 2“ am Anfang des Berichts; Aussagen wie „nicht committet“ oder „nicht behoben“ sind dort überholt.
+
 Nur lesende Prüfung, ohne Änderungen an Code, Tests oder Datenbanken. Sie ist **keine Freigabe** für Phase 3 oder den Produktionsbetrieb.
 
 **Gesamtstand: Phase 2 ist teilweise abgeschlossen.** 6 von 7 Schritten sind bearbeitet.
@@ -304,9 +388,9 @@ Branch `backup/phase1-approved`, HEAD `790b10e44d19868cd81a6a8393db0995dd7f30d6`
 
 SQL-Texte, Migrationen, Abhängigkeiten und CI sind gegenüber `1a2405b` unverändert (Textvergleich der SQL-Zeilen; eine Konstante wurde nur verschoben).
 
-### Zeitabhängige Tests (weiter offen)
+### Zeitabhängige Tests (Stand 06.12.2026; behoben im Abschluss, siehe „Abschluss von Phase 2“)
 
-Dieselben zwei Tests wie in Schritt 5 sind im vollständigen Testlauf erneut fehlgeschlagen. In Einzelwiederholungen bestanden beide. **Die Ursache ist ungeklärt.** Das Zeitbudget des Generators von 10 Sekunden ist nur eine Vermutung und nicht nachgewiesen. Während des Laufs liefen weitere Prozesse; der Lauf war mit 493 s deutlich langsamer als der frühere (229 s). Der Fehler ist damit nicht sauber isoliert. Generator, Zeitlimit und Tests wurden nicht geändert. Der Fehler gilt als nicht behoben.
+Dieselben zwei Tests wie in Schritt 5 sind im vollständigen Testlauf erneut fehlgeschlagen. In Einzelwiederholungen bestanden beide. **Die Ursache ist ungeklärt.** Das Zeitbudget des Generators von 10 Sekunden ist nur eine Vermutung und nicht nachgewiesen. Während des Laufs liefen weitere Prozesse; der Lauf war mit 493 s deutlich langsamer als der frühere (229 s). Der Fehler ist damit nicht sauber isoliert. Generator, Zeitlimit und Tests wurden nicht geändert. Der Fehler galt zu diesem Zeitpunkt als nicht behoben. Die Ursache wurde im Folgedurchgang nachgewiesen und mit Commit `2489ef7` in den Tests beseitigt.
 
 ### Offen
 
@@ -358,10 +442,10 @@ Frühere Läufe: Schritt 6 mit 4 Threads 469 bestanden (229 s); Abschlussprüfun
 
 Folgerungen, keine davon umgesetzt:
 
-- Bis zur Klärung ist `--test-threads=2` die belastbare Konfiguration für die volle Suite.
+- Bis zur Klärung war `--test-threads=2` die belastbare Konfiguration (überholt: nach `2489ef7` bestehen 8 und 4 Threads).
 - Die acht Tests in `baseline_tests.rs` sind iterationsbegrenzt und bestanden in allen Läufen.
 - Die Abhängigkeit von der Wanduhr betrifft auch das Programm: Auf einem langsamen oder ausgelasteten Rechner kann derselbe Startwert einen anderen Plan liefern.
-- Mögliche Korrektur (Entscheidung offen): Zeitbudget in den Testkonfigurationen nicht wirksam machen oder die Tests iterationsbegrenzt auslegen. Das ändert Tests oder Konfiguration und braucht eine eigene Freigabe.
+- Mögliche Korrektur: Zeitbudget in den Testkonfigurationen nicht wirksam machen. Sie wurde im Abschluss umgesetzt (`2489ef7`); die Programmkonfiguration blieb unverändert.
 
 Weitere Prüfungen am Stand `115059a`: `cargo fmt --check` erfolgreich; Entwicklungsbuild ohne Warnung; Frontend-Build erfolgreich; Oberfläche 98 von 98; Release 10 von 10; 27 Tests der Vergleichs-, Trennungs-, Grenz- und Prüfsummentests bestanden.
 
@@ -414,19 +498,19 @@ Ausgeführt in der Debug-Konfiguration statt mit `--release` wie in den Kommenta
 |---|---|---|
 | 1–5 | Schritte 1–5 | technisch erledigt, committet; technisch geprüft |
 | 6 | Prüfsumme v1 eingefroren | technisch erledigt, committet (`115059a`); technisch geprüft |
-| – | Dokumentations-Commit dieses Berichts | offen (folgt unmittelbar) |
-| – | Volle Suite stabil | **offen**: nur bei 2 Threads bestanden; Ursache für zwei Tests nachgewiesen, für zwei weitere nicht |
+| – | Dokumentations-Commit dieses Berichts | erledigt (`a487710`) |
+| – | Volle Suite stabil | erledigt mit `2489ef7`: 469 von 469 bei 8 und bei 4 Threads |
 | – | Datenprüfung mit Kopie | technisch geprüft; ein bekannter Fehler bleibt bestehen |
 | – | Commit-Freigaben `f08dd85`, `790b10e`, `115059a` | `115059a` durch den Gesamtauftrag freigegeben; für die beiden anderen ist der Nachweis im Repository nicht dokumentiert (das schließt eine Freigabe nicht aus) |
-| – | D4-Vergleichstests | offen, Phase 3 |
-| – | T3-01, T3-09, T3-10 | offen, Phase-3-Nachweise |
+| – | D4-Vergleichstests | Phase 3 |
+| – | T3-01, T3-09, T3-10 | Phase-3-Nachweise |
 | K-1 | externe Sicherung | Eigentümerentscheidung, offen |
 | K-2 | Passphrase, Vertretung | Eigentümerentscheidung, offen |
 | – | Laufwerksverschlüsselung | offen, nicht aktiv laut Shell, Administratorprüfung nötig |
 | – | Start 05.12. 21:32 und 06.12. 04:19 | offen, nicht rekonstruierbar |
 | – | Dokumentation der Sicherungen | Abweichung: fünf statt drei Archive; Nachtrag nötig |
 
-Bewertung: **teilweise abgeschlossen.**
+Bewertung zum Zeitpunkt des Folgedurchgangs: teilweise abgeschlossen. Danach: siehe „Abschluss von Phase 2“ (abgeschlossen).
 
 ## Unverändert
 
