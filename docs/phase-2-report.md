@@ -2,7 +2,7 @@
 
 **Beginn:** 06.12.2026
 **Branch:** `backup/phase1-approved`, Ausgangsstand `1a2405b`
-**Status:** in Arbeit. Schritte 1 bis 5 von 7 erledigt. Schritte 1 bis 5 sind lokal committet, nicht gepusht: Vergleichstests mit `7fa24f8`, Aufteilung und Dokumentation mit `b74b59d`, Auflösung der Verflechtungen mit `f08dd85`, Fachlogik in `domain` mit dem Commit `refactor: consolidate pure modules into domain layer`.
+**Status:** in Arbeit; Phase 2 ist **teilweise abgeschlossen**. 6 von 7 Schritten bearbeitet; Schritt 7 (Abschlussprüfung) ist durchgeführt, ihr Ergebnis steht im Abschnitt „Schritt 7“. Schritt 6 ist committet (`115059a`, Details im Folgedurchgang von Schritt 7); der Dokumentations-Commit dieses Berichts folgt. Schritte 1 bis 5 sind lokal committet, nicht gepusht: Vergleichstests mit `7fa24f8`, Aufteilung und Dokumentation mit `b74b59d`, Auflösung der Verflechtungen mit `f08dd85`, Fachlogik in `domain` mit dem Commit `refactor: consolidate pure modules into domain layer`.
 
 ## Freigabe
 
@@ -19,8 +19,8 @@ Der technische Stand von K-1 und K-2 hat sich dadurch nicht geändert: Eine Sich
 | 3 | `bank_holidays` in Regeln und Datenzugriff teilen | erledigt |
 | 4 | Verflechtungen zwischen `repository`, `release`, `vacation_repository`, `settings_repository` auflösen (K4), Datenzugriff hinter Schnittstellen | erledigt |
 | 5 | Fachlogik in `domain`, Test gegen SQL- und Tauri-Bezüge | erledigt |
-| 6 | Prüfsumme v1 als eingefrorenes Modul, Vergleichstests zur D4-Funktion und zum v1-Kodierer mit Objekteingrenzung | offen |
-| 7 | Abschlussprüfung und Bericht | offen |
+| 6 | Prüfsumme v1 als eingefrorenes Modul, committet mit `115059a`. D4-Vergleichstests auf Phase 3 verschoben | erledigt |
+| 7 | Abschlussprüfung und Bericht | Prüfung durchgeführt; Ergebnis: teilweise abgeschlossen (siehe Schritt 7) |
 
 ## Schritt 1: Ausgangsmessung (Code unverändert)
 
@@ -57,7 +57,7 @@ Grenzen:
 
 - `generate_draft` und `generate_position_draft` brechen auch nach Zeit ab. Ihr Speicherweg hat deshalb keinen festen Sollwert; ihn prüfen nur die vorhandenen Verhaltenstests. Die Vergleichstests rufen die Generatoren iterationsbegrenzt auf.
 - Die Wiederholbarkeit ist nur auf diesem Rechner belegt.
-- Die Vergleichstests zur D4-Funktion folgen in Schritt 6, weil es die Funktion noch nicht gibt.
+- Die Vergleichstests zur D4-Funktion fehlen, weil es die zählende Zuordnungsfunktion noch nicht gibt. Sie sind **auf Phase 3 verschoben** (Schritt 6 enthält sie nicht, siehe dort).
 
 ## Schritt 3: `bank_holidays` geteilt
 
@@ -195,6 +195,239 @@ Schritt 5 verursacht die Fehler also nicht. Wahrscheinliche Ursache ist das Zeit
 
 Die Modulpfade in `docs/generator-spezifikation.md` und der Kommentar in `src/types/catalog.ts` sind nachgezogen; sonst ist an der Oberfläche nichts geändert.
 
+## Schritt 6: Prüfsumme v1 eingefroren
+
+### Wo v1 liegt
+
+[src-tauri/src/domain/checksum_v1.rs](../src-tauri/src/domain/checksum_v1.rs). Der Modulkopf nennt es als eingefroren und verbietet Änderungen. Das Modul enthält kein SQL; `domain_tests` prüft das weiter.
+
+Vorher stand der Aufbau der Byte-Folge in `scheduler/repository.rs`, vermischt mit den Abfragen.
+
+### Schnittstelle
+
+| Funktion | Modell | Eingabe |
+|---|---|---|
+| `checksum_v1::base(&BaseInput)` | Basis (Modell 1, Grundlage der anderen) | Fenster, Dienste, Zeilen `P`/`S`/`O`, genehmigter Urlaub, Bank-/Versicherungsfeiertage |
+| `checksum_v1::transitional(base, max_monthly_hours, allowed_kinds)` | Modell 3 | Basis, Stundenobergrenze, erlaubte Schichttypen je Mitarbeiter |
+| `checksum_v1::positions(&PositionsInput)` | Modell 2 | Basis, Sollregel-Kennung, Einstellungs-Hash (oder `None`), Zeilen `B`/`M`, Feiertage |
+| `checksum_v1::ALGORITHM_VERSION` | – | `1` (Wert für `fingerprint_algorithm`, ab Phase 3) |
+
+`repository::fingerprint` und `repository::fingerprint_for_model` behalten Signatur und Verhalten. Sie laden mit den **unveränderten** SQL-Abfragen und rufen das Modul auf. Eingegrenzt wird weiterhin im Datenzugriff; das Modul rechnet nur mit den übergebenen Daten.
+
+### Was eingefroren ist
+
+- Reihenfolge der Abschnitte, Trennzeichen `0x1F` und `0x1E`, Abschnittsbuchstaben `V`, `K`, `S`, `H`, Formate der Zeilen, `176h|…` in Modell 3
+- Weglassen leerer Abschnitte `V`, `K`, `H` und `S` (bei Standardeinstellungen)
+- Binäre Sortierung der Zeilen nach Art und Text (jetzt zusätzlich im Modul, vorher nur in SQL; bei UTF-8 gleich)
+- Schreibweise `true`/`false` in `V`, kleingeschriebenes Hex, SHA-256
+- Die bekannten Befunde P1–P8, also auch das nicht maskierte `|` (P4). Fehlerbehebungen gehören in v2.
+
+Nicht Teil des Moduls: `content_hash` (`release_rules.rs`) und `PlanningSettings::hash` (`planning_settings.rs`). Beide liegen schon in `domain` und sind durch die Vergleichstests festgehalten. Die Sollregel-Kennung `POSITION_TARGET_RULE` bleibt in `targets.rs` und wird als Wert übergeben.
+
+### Geprüfte Referenzwerte
+
+Alle Werte stimmen mit dem Stand vor dem Umbau überein; die Vergleichstests in `baseline_tests.rs` sind unverändert.
+
+| Quelle | Werte |
+|---|---|
+| `baseline_tests.rs` Vergleichsbestand | `base` 931e4e09…0755, `positions` b4b4a690…dc79, `transitional` 49a702dc…3222 |
+| `baseline_tests.rs` Architekturdaten (auch in `checksum-reference.test.mjs`) | `plain` 6546d7af…5b22, `full` 4bb38ea7…da7a, `fullPlusSiteB` 9926098c…fc5f |
+| `checksum_v1_tests.rs`, zweiter Bestand, Standardeinstellungen | 51c9bedb…5816, b3ee9ddf…8e19, 334a7610…dfcd |
+| `checksum_v1_tests.rs`, zweiter Bestand, Stundenobergrenze 190,5 | 51c9bedb…5816, 4a5f4b99…1ff6, 89a822d5…0a36 |
+
+Die Werte des zweiten Bestands wurden mit `repository.rs` aus Commit 790b10e erzeugt (vorübergehend zurückgesetzt) und mit dem neuen Code reproduziert. Danach wurde die neue Fassung wiederhergestellt.
+
+### Neue Tests
+
+[checksum_v1_tests.rs](../src-tauri/src/scheduler/checksum_v1_tests.rs), 10 Tests:
+
+1. Byte-Folge einer importierten Zeilenmenge gegen eine Byte-für-Byte-Umsetzung der Spezifikation im Test und einen festen Wert
+2. Abschnitte `V`/`K` entfallen vollständig, wenn leer
+3. Modelle 2 und 3 gegen die Spezifikation
+4. Reproduzierbarkeit; jede relevante Eingabe und das Fenster ändern den Wert
+5. Zeilen `P`/`S`/`O` werden unabhängig von der Eingabereihenfolge sortiert
+6. Befund P4 bleibt Teil von v1
+7. `ALGORITHM_VERSION == 1`
+8. Referenzwerte auf der Datenbank (Standard und abweichende Einstellungen, alle drei Modelle)
+9. Gleiche Eingabe, gleiche Prüfsumme (zwei getrennte Datenbanken)
+10. Eingrenzung: neue Dienste und Berechtigungen wirken wie bisher (Berechtigungen nur in Modell 2); Namen und Dienste vor dem Ladefenster bleiben ohne Wirkung (P3)
+
+Vorhandene Tests wurden nicht geändert.
+
+### Grenzen für v2 (Phase 3)
+
+- v2 entsteht als **neues Modul** (`checksum_v2`). `checksum_v1.rs` wird weder erweitert noch korrigiert noch auf gemeinsame Hilfen umgebaut, die v2 braucht.
+- Gespeicherte Werte mit `fingerprint_algorithm = 1` werden nur mit v1 geprüft. Es gibt keine stille Umstellung; die Wahl des Verfahrens richtet sich nach der gespeicherten Version.
+- Ändert sich ein Quelltext, den v1 aufruft (`POSITION_TARGET_RULE`, `PlanningSettings::hash`, Schichttyp-Bezeichnungen), ändern sich auch v1-Werte. Auch diese Eingaben sind faktisch eingefroren. Für den Einstellungs-Hash gilt Befund P6.
+- Die Eingrenzung nach Objekt und Zuordnungszeitraum (D1–D5) geschieht beim Laden, nicht im Modul. Der Test dazu ist `fullPlusSiteB`; für die Eingrenzung nach Zeiträumen gibt es keinen Test, weil die Funktion noch nicht existiert.
+
+### Grenzen
+
+- Die D4-Funktion (zählende Zuordnung) gibt es noch nicht; sie gehört nach Anweisung nicht zu diesem Schritt. Ihre Vergleichstests aus der Roadmap-Zeile folgen mit ihr in Phase 3.
+- Die Sortierung im Modul ersetzt nicht das SQL-`ORDER BY`; beide bleiben bestehen.
+- Die Anwendung wurde nicht gestartet; Datenbanken wurden nicht angefasst.
+
+### Prüfungen
+
+| Prüfung | Ergebnis | Schritt 5 |
+|---|---|---|
+| Rust, volle Suite mit `--test-threads=4` | 469 bestanden, 0 Fehler, 8 ausgelassen | 459 |
+| 8 Vergleichstests (`baseline_tests.rs`) | bestanden, Sollwerte unverändert | 8 |
+| Referenztests (Node) | 11 bestanden, 1 übersprungen (keine Datenbankkopie), 0 Fehler | 11 und 1 übersprungen ohne Kopie |
+| Oberfläche, Release | 98 und 10 bestanden | 98 und 10 |
+| `cargo fmt --check`, Entwicklungsbuild ohne Warnung, Frontend-Build | erfolgreich | erfolgreich |
+
+Zeitabhängige Tests: In diesem Durchgang bestand die volle Suite beim ersten Lauf. Generator und Zeitlimits wurden nicht geändert; die Instabilität aus Schritt 5 ist damit nicht behoben, nur nicht aufgetreten. Im späteren Lauf der Abschlussprüfung trat sie erneut auf (siehe Schritt 7).
+
+## Schritt 7: Abschlussprüfung
+
+Nur lesende Prüfung, ohne Änderungen an Code, Tests oder Datenbanken. Sie ist **keine Freigabe** für Phase 3 oder den Produktionsbetrieb.
+
+**Gesamtstand: Phase 2 ist teilweise abgeschlossen.** 6 von 7 Schritten sind bearbeitet.
+
+### Git-Zustand bei der Prüfung
+
+Branch `backup/phase1-approved`, HEAD `790b10e44d19868cd81a6a8393db0995dd7f30d6`; `main` und `origin/main` stehen unverändert bei `8431873`. Der lokale Branch ist 6 Commits vor `origin/backup/phase1-approved` (`958a8ab`). **Schritt 6 ist nicht committet:** vier geänderte Dateien (`docs/phase-2-report.md`, `domain/mod.rs`, `scheduler/mod.rs`, `scheduler/repository.rs`) und zwei neue (`domain/checksum_v1.rs`, `scheduler/checksum_v1_tests.rs`).
+
+### Ergebnisse der Prüfung
+
+| Prüfung | Ergebnis |
+|---|---|
+| Rust, volle Suite mit `--test-threads=4` | 467 bestanden, **2 Fehler**, 8 ausgelassen (493 s) |
+| Die beiden fehlgeschlagenen Tests | `fifteen_plannable_employees_fill_december_completely`, `generation_is_deterministic_for_same_seed` |
+| Beide Tests einzeln, zwei Wiederholungen | bestanden |
+| 8 Vergleichstests | 8 von 8 |
+| Trennungs-, Grenz- und Prüfsummentests | 19 von 19 |
+| Oberfläche, Release | 98 und 10 bestanden |
+| Referenztests (Node) | 11 bestanden, 1 übersprungen (keine Datenbankkopie) |
+| `cargo fmt --check`, Entwicklungsbuild, Frontend-Build | erfolgreich |
+
+SQL-Texte, Migrationen, Abhängigkeiten und CI sind gegenüber `1a2405b` unverändert (Textvergleich der SQL-Zeilen; eine Konstante wurde nur verschoben).
+
+### Zeitabhängige Tests (weiter offen)
+
+Dieselben zwei Tests wie in Schritt 5 sind im vollständigen Testlauf erneut fehlgeschlagen. In Einzelwiederholungen bestanden beide. **Die Ursache ist ungeklärt.** Das Zeitbudget des Generators von 10 Sekunden ist nur eine Vermutung und nicht nachgewiesen. Während des Laufs liefen weitere Prozesse; der Lauf war mit 493 s deutlich langsamer als der frühere (229 s). Der Fehler ist damit nicht sauber isoliert. Generator, Zeitlimit und Tests wurden nicht geändert. Der Fehler gilt als nicht behoben.
+
+### Offen
+
+- **Schritt 6:** lokal vorhanden, nicht committet und nirgends gesichert.
+- **D4-Vergleichstests:** auf Phase 3 verschoben, weil die zählende Zuordnungsfunktion fehlt.
+- **Datenbankprüfungen (erledigt im Folgedurchgang, 07.12.2026):** Die Tests mit Datenbankkopie (Januar-Entwurf, 12 von 12 Referenztests, Echtdaten-Tests) und der erneute Vergleich der SHA-256 beider Datenbanken wurden in dieser Prüfung nicht durchgeführt. Die Aussage im Abschnitt „Unverändert“ zur SHA-256 stammte aus früheren Schritten und wurde in Schritt 7 nicht erneut belegt. *Stand 07.12.2026: durch den Folgedurchgang erledigt.*
+- **T3-01, T3-09, T3-10:** Nachweise der Schreibsperre in Phase 3, nicht begonnen.
+- **Betriebsvoraussetzungen aus der Eingangskontrolle** (siehe [Übergabe](phase-1-handover.md), Abschnitt 9): keine externe Sicherung (K-1), Verwahrung und Vertretung der Passphrase ungeklärt (K-2), Verschlüsselungsstatus der Datenträger ungeklärt, unverschlüsselte Personendaten in Kopien und Exporten, ungeklärter Start der Anwendung am 05.12.2026 gegen 21:32 (welche Datenbank geöffnet wurde, ist nicht belegbar).
+- **Commit-Freigaben:** Die Übergabe nennt zwei genehmigte Commits für die Schritte 1 bis 3; für `f08dd85` und `790b10e` ist der Nachweis einer Freigabe in den Dokumenten nicht festgehalten. Das schließt nicht aus, dass sie erteilt wurde.
+
+## Schritt 7, Folgedurchgang (06.–07.12.2026)
+
+Ausgeführt auf Grundlage des Gesamtauftrags „Phase 2 selbstständig abschließen“ mit den Bereichen A (Code, Git, Teststabilität), B (Datenprüfung mit Kopie) und C (Betriebsvoraussetzungen). Keine Freigabe für Phase 3 oder den Produktivbetrieb.
+
+**Gesamtstatus: Phase 2 ist teilweise abgeschlossen.** Alle sechs technischen Schritte sind im Code umgesetzt und committet. Offen bleiben die zeitabhängigen Tests, der Dokumentations-Commit, die D4-Vergleichstests (Phase 3) und die Betriebsvoraussetzungen.
+
+### Git
+
+| | Vorher | Nachher |
+|---|---|---|
+| HEAD | `790b10e44d19868cd81a6a8393db0995dd7f30d6` | `115059a9514a46ead96bb7a32d8a3c6923206079` (Code), danach Dokumentations-Commit (sein Hash kann nicht in dieser Datei stehen: `git log -1`) |
+| Arbeitsverzeichnis | 4 geändert, 2 neu (Schritt 6) | nur `docs/phase-2-report.md` bis zum Dokumentations-Commit |
+| `origin/backup/phase1-approved` | `958a8ab` | unverändert |
+| `main`, `origin/main` | `8431873` | unverändert |
+| `origin/wip/phase3-generator` | `e9895a3` | unverändert |
+
+Code-Commit `115059a`: „refactor: freeze checksum v1 as separate domain module“, 5 Dateien (`domain/checksum_v1.rs`, `scheduler/checksum_v1_tests.rs`, `domain/mod.rs`, `scheduler/mod.rs`, `scheduler/repository.rs`), 631 Zeilen neu, 96 entfernt. Vorher bestanden Formatprüfung, Build und 27 Tests (`checksum_v1`, `baseline_tests`, `separation`, `domain_tests`). Es ist keine Git-Identität konfiguriert; der Commit nutzt für diesen einen Aufruf dieselbe Identität wie die bisherigen Commits, die Konfiguration wurde nicht geändert. Kein Push.
+
+### Bereich A: Teststabilität
+
+Vollständige Rust-Suite, nacheinander ohne Fremdlast (nur Hintergrund-Lesezugriffe), Stand `115059a`:
+
+| Lauf | Threads | Ergebnis | Laufzeit | Fehlgeschlagen |
+|---|---|---|---|---|
+| 1 | 8 | 465 bestanden, 4 Fehler, 8 ausgelassen | 486 s | `fifteen_plannable_employees_fill_december_completely`, `generation_is_deterministic_for_same_seed`, `soft_wishes_are_fulfilled_when_staff_allows`, `baseline_profile_reproduces_the_previous_results_exactly` |
+| 2 | 4 | 467 bestanden, 2 Fehler, 8 ausgelassen | 669 s | die zwei bekannten (`fifteen_…`, `generation_is_…`) |
+| 3 | 2 | **469 bestanden, 0 Fehler**, 8 ausgelassen | 370 s | – |
+
+Frühere Läufe: Schritt 6 mit 4 Threads 469 bestanden (229 s); Abschlussprüfung 06.12. mit 4 Threads 467 bestanden, 2 Fehler (493 s). Jeweils eine Messreihe je Thread-Zahl, statistisch nicht belastbar. Die Reihenfolge der Fehler (8 → 4, 4 → 2, 2 → 0) passt zur Lastthese.
+
+**Diagnose** (Generator, Zeitlimits und Tests wurden nicht verändert):
+
+| Einstufung | Befund |
+|---|---|
+| **Nachgewiesen** | `improve()` in `domain/generator.rs` bricht ab, sobald die Wanduhr `time_budget_ms` (Standard 10 s) überschreitet; geprüft alle 500 Iterationen (Zeile 289). Ergebnis und Iterationszahl hängen dann von der Last ab. In einer Wegwerfkopie im Scratchpad (Quelltext des Repositorys unverändert) mit einer Diagnoseausgabe und 24 Rechenprozessen auf 8 Kernen fiel jeder Fehlschlag von `fifteen_…` und `generation_is_…` mit einem Zeitabbruch bei Iteration 15 000–18 000 von 20 000 zusammen; Läufe ohne Abbruch bestanden. Ohne Last braucht `fifteen_…` 9,4–10,7 s Gesamtlaufzeit, der Abstand zur Grenze ist also klein. |
+| **Plausible Hypothese** | `soft_wishes_are_fulfilled_when_staff_allows` (gleiche Standardkonfiguration; im instrumentierten Lauf unter Last gab es einen Zeitabbruch bei Iteration 7 500, der Test bestand aber). Ein Zeitabbruch führt also nicht immer zum Fehlschlag. |
+| **Nicht eindeutig erklärbar** | `baseline_profile_reproduces_the_previous_results_exactly` (`balance_tests.rs`, Positionsgenerator, Budget 60 s, Prüfsumme des Plans): fehlgeschlagen im Lauf mit 8 Threads und einmal unter 24 Rechenprozessen (116 s); in einem instrumentierten Wiederholungslauf unter gleicher Last bestanden er ohne Zeitabbruch. Der Mechanismus ist für diesen Test nicht bestätigt. |
+| **Nicht reproduziert** | Fehlschläge bei 2 Threads oder ohne Last. |
+
+Folgerungen, keine davon umgesetzt:
+
+- Bis zur Klärung ist `--test-threads=2` die belastbare Konfiguration für die volle Suite.
+- Die acht Tests in `baseline_tests.rs` sind iterationsbegrenzt und bestanden in allen Läufen.
+- Die Abhängigkeit von der Wanduhr betrifft auch das Programm: Auf einem langsamen oder ausgelasteten Rechner kann derselbe Startwert einen anderen Plan liefern.
+- Mögliche Korrektur (Entscheidung offen): Zeitbudget in den Testkonfigurationen nicht wirksam machen oder die Tests iterationsbegrenzt auslegen. Das ändert Tests oder Konfiguration und braucht eine eigene Freigabe.
+
+Weitere Prüfungen am Stand `115059a`: `cargo fmt --check` erfolgreich; Entwicklungsbuild ohne Warnung; Frontend-Build erfolgreich; Oberfläche 98 von 98; Release 10 von 10; 27 Tests der Vergleichs-, Trennungs-, Grenz- und Prüfsummentests bestanden.
+
+### Bereich B: Datenprüfung (06./07.12.2026)
+
+| Prüfung | Ergebnis |
+|---|---|
+| SHA-256 Originaldatenbank (nur lesender Dateizugriff, Datenbank nicht geöffnet) | `3488f3d8d01abdfb24607752a35b1443dcd15c7946902285cea7587a00f4255c`, gleich dem Referenzwert |
+| SHA-256 Entwicklungsdatenbank | gleicher Wert; beide 1 261 568 Byte, Änderungsstand 02.12.2026 04:44:45; zweimal gemessen (Beginn und Ende des Durchgangs), unverändert |
+| Arbeitskopie | `dienstplan-dev.db` nach `…\scratchpad\dbcopy\dev-copy.db` kopiert (außerhalb des Projekts), Hash gleich; nach allen Tests erneut gleich (die Tests öffnen eine weitere Kopie, nicht die Arbeitskopie) |
+| Referenztests (Node) mit `REFERENCE_DB` = Kopie | **12 von 12**, darunter „Fall 6: gespeicherter Januar-Entwurf“ |
+| `migration_of_a_real_copy_keeps_everything` (Kopie) | 8 Tabellen IDENTISCH; scheitert an der abschließenden Prüfung `app_settings` = 0 (Ist 4). **Bekannter Fehler**, gleiche Ursache wie in Schritt 1 |
+| `real_data_comparison` (Kopie) | bestanden |
+| `real_data_free_days_and_min_hours` (Kopie) | bestanden |
+| Phase-0-Kopie `backups/phase-0/dienstplan-v7-20261205-004534.db` | Hash `9bc51b98…8b02` stimmt mit der eigenen `SHA256SUMS` überein, weicht aber von der Originaldatenbank ab (gleiche Größe). Die Datei ist demnach eine andere Bytefolge (vermutlich logische Kopie); die Gleichheit des Inhalts wurde hier nicht geprüft |
+
+Ausgeführt in der Debug-Konfiguration statt mit `--release` wie in den Kommentaren der Tests, weil die beiden Tests nur ausgeben und prüfen. Vergleich mit dem Stand vor Phase 2: Ergebnisse stimmen mit den Angaben in Schritt 1 überein (12 von 12, 2 bestanden, 1 bekannter Fehler). Gespeicherte Ausgaben oder Kennzahlen von damals gibt es im Repository nicht, ein Vergleich der Zahlenwerte war deshalb nicht möglich; neue Fehler traten nicht auf.
+
+### Bereich C: Betriebsvoraussetzungen (nur geprüft, nichts verändert)
+
+| Punkt | Befund |
+|---|---|
+| Laufwerksverschlüsselung | Ohne Administratorrechte nur die Shell-Eigenschaft abfragbar: C: und D: melden Schutzstatus 0 (aus). `manage-bde` und `Get-BitLockerVolume` verweigern den Zugriff. Einstufung: **„nicht aktiv“ laut Shell, nicht administrativ bestätigt** |
+| Laufwerke | C: NVMe-SSD (465 GB), D: eigene SATA-Festplatte (932 GB), beide im selben PC |
+| Sicherungen | **Fünf** statt der dokumentierten drei Archive auf D: (`…20261205-015910`, `…033141`, `…034758`, `…20261206-011421`, `…012141`). Alle Prüfsummen gleich den `.sha256`-Dateien. Das fünfte (06.12. 01:22) wird in keinem Bericht außer seinem Protokoll erwähnt. Es enthält den Stand `1a2405b`, **keine** Phase-2-Commits. Es gibt Protokolle für drei der fünf |
+| Stand der Phase-2-Arbeit | Commits `7fa24f8` bis `115059a` liegen nur lokal auf C: und in keiner Sicherung, nicht auf dem Remote |
+| Passphrase | Nicht berührt. Verwahrung und Vertretung weiterhin nur durch die Angabe des Projektverantwortlichen belegt (im Gedächtnis, keine Vertretung) |
+| Unverschlüsselte Datenbestände | Original und Entwicklungsdatenbank (je 1,2 MB), Phase-0-Ordner (5,7 MB), zwei Exporte vom 02.12. in den Downloads (Excel und PDF; der PDF-Dateiname enthält einen Personennamen), Release-EXE (`target/release/dienstplan.exe`, 05.12. 01:04), Installer (`target/release/bundle/nsis/…setup.exe`, 03.12.), Seed-Datei `src/data/employees.seed.json` (versioniert, seit `5f52335` in der Historie), Temp-Reste |
+| Temp-Reste | Jetzt 3 298 Ordner `dienstplan-*`, 1 182 MB (Eingangskontrolle: rund 2 100 und 755 MB). Der Zuwachs stammt aus Testläufen, auch aus diesem Durchgang. Inhalte nicht geprüft, nichts gelöscht |
+| Start am 05.12.2026 gegen 21:32 | Weiterhin **ungeklärt**. Gesichert: Die `GrShaderCache` des WebView-Profils der Produktivkennung (`de.dienstplan.app`) trägt 05.12. 21:32:22; beide Datenbanken sind unverändert. Prefetch und Ereignisprotokoll ohne Administratorrechte nicht lesbar |
+| **Neuer Befund** | Das Profil der Produktivkennung wurde auch am **06.12.2026 um 04:19** beschrieben (239 Dateien mit diesem Datum; `Last Version` 04:19:03). Das ist nach dem 21:32-Start und knapp nach dem Commit `790b10e` (04:18). Welche Anwendung und welche Datenbank beteiligt waren, ist nicht ermittelbar; die frühere Aussage „Anwendung wurde nicht gestartet“ in den Schritt-Berichten bezieht sich auf die Arbeit der Schritte, nicht auf diesen Zeitpunkt. Die Datenbanken sind unverändert, ein lesender Start wäre damit möglich. Ungeklärt |
+
+### Entscheidungsvorlage für den Projektverantwortlichen
+
+| Thema | Empfehlung | Erforderliche Schritte | Risiko bei Nichtstun |
+|---|---|---|---|
+| K-1 externe Sicherung / NAS | Ein NAS allein genügt nicht. Zielbild: verschlüsseltes Archiv auf NAS mit eigenem Konto, das der PC nicht löschen oder überschreiben kann (Schnappschüsse oder Schreibschutz, falls das NAS es kann), **zusätzlich** ein außer Haus gelagerter Datenträger | NAS-Modell und Schnappschuss-Funktion klären; Konto mit nur Schreibrecht anlegen; Archiv kopieren, `.sha256` vergleichen, einmal Wiederherstellung proben; jede Sicherung künftig dorthin. Die Archive sind bereits verschlüsselt, die Übertragung enthält keine Klartext-Personendaten; sie bleibt trotzdem deine Entscheidung | Verlust oder Diebstahl des PCs, Schadsoftware, Brand: Datenbank, Code und alle fünf Archive wären gemeinsam verloren |
+| K-2 Passphrase und Vertretung | Zweiter, getrennter Verwahrort (versiegelter Umschlag im Tresor oder Passwortmanager mit Notfallzugriff) und eine benannte Vertretung mit schriftlicher Wiederherstellungsanleitung | Verantwortliche Person und Vertretung benennen; Verwahrort festlegen; danach Wiederherstellung durch die Vertretung ohne diesen Rechner proben | Ohne Passphrase sind alle Archive wertlos; bei Ausfall der einzigen Person gibt es keinen Zugang |
+| Laufwerksverschlüsselung | Nach K-1 und K-2 aktivieren (BitLocker oder Geräteverschlüsselung). Windows-Edition und Ablage des Wiederherstellungsschlüssels vorher klären, denn die Geräteverschlüsselung kann den Schlüssel im Microsoft-Konto ablegen | Als Administrator Status prüfen; Schlüssel getrennt verwahren; erst dann aktivieren | Diebstahl des PCs legt Mitarbeiterdaten offen |
+| Phase-0-Kopien | Behalten, bis die neue externe Sicherung geprüft ist; danach verschlüsselt ablegen oder löschen | Gleichheit mit der Originaldatenbank klären (Hash weicht ab); nach K-1 gesonderten Löschauftrag erteilen | Unverschlüsselte Personendaten im Projektordner, der gesichert und versioniert wird |
+| Exporte | Nach Prüfung, ob die Daten anderswo vorliegen, verschlüsselt ablegen oder löschen; PDF-Dateiname enthält einen Personennamen | Gesonderter Auftrag | Personendaten im Download-Ordner |
+| Temp-Reste | Gezielt nur `dienstplan-*` im Temp-Ordner entfernen, nie den ganzen Ordner; vorher Stichprobe, dass nur Testdaten enthalten sind | Gesonderter Auftrag; die Testsuite erzeugt sie bei jedem Lauf neu | Speicherverbrauch und Reste von Testdatenbanken; bei Kopien von Echtdaten Datenschutzrisiko |
+| Release-EXE und Installer | Entfernen oder umbenennen (neu erzeugbar); sie öffnen immer die Originaldatenbank | Gesonderter Auftrag nach K-1 | Versehentlicher Start schreibt in die Originaldatenbank |
+| App-Start 05.12.2026, 21:32 und 06.12.2026, 04:19 | Als nicht rekonstruierbar einstufen, solange keine Belege vorliegen; Datenbankstand durch die gleichen Hashes belegt; künftig nur über das Startskript | Wenn du den Start kennst: kurz festhalten, welche Anwendung und welche Datenbank | Unbemerkte Schreibzugriffe auf die Originaldatenbank wären nur über den Hash-Vergleich erkennbar |
+| Erste Maßnahme aus diesem Durchgang | Neue verschlüsselte Sicherung mit dem aktuellen Stand `115059a` und Entscheidung über einen Push des Branches | Auftrag und Passphrase-Eingabe durch dich | Die Phase-2-Arbeit existiert nur auf C: |
+
+### Aktualisierte Checkliste Phase 2
+
+| Nr. | Punkt | Einstufung |
+|---|---|---|
+| 1–5 | Schritte 1–5 | technisch erledigt, committet; technisch geprüft |
+| 6 | Prüfsumme v1 eingefroren | technisch erledigt, committet (`115059a`); technisch geprüft |
+| – | Dokumentations-Commit dieses Berichts | offen (folgt unmittelbar) |
+| – | Volle Suite stabil | **offen**: nur bei 2 Threads bestanden; Ursache für zwei Tests nachgewiesen, für zwei weitere nicht |
+| – | Datenprüfung mit Kopie | technisch geprüft; ein bekannter Fehler bleibt bestehen |
+| – | Commit-Freigaben `f08dd85`, `790b10e`, `115059a` | `115059a` durch den Gesamtauftrag freigegeben; für die beiden anderen ist der Nachweis im Repository nicht dokumentiert (das schließt eine Freigabe nicht aus) |
+| – | D4-Vergleichstests | offen, Phase 3 |
+| – | T3-01, T3-09, T3-10 | offen, Phase-3-Nachweise |
+| K-1 | externe Sicherung | Eigentümerentscheidung, offen |
+| K-2 | Passphrase, Vertretung | Eigentümerentscheidung, offen |
+| – | Laufwerksverschlüsselung | offen, nicht aktiv laut Shell, Administratorprüfung nötig |
+| – | Start 05.12. 21:32 und 06.12. 04:19 | offen, nicht rekonstruierbar |
+| – | Dokumentation der Sicherungen | Abweichung: fünf statt drei Archive; Nachtrag nötig |
+
+Bewertung: **teilweise abgeschlossen.**
+
 ## Unverändert
 
-Datenbankschema und Migrationen, Oberfläche (`src/`, abgesehen von einem Kommentar), Konfiguration, CI, Release-Skripte, Update-Funktion. Original- und Entwicklungsdatenbank haben dieselbe SHA-256 wie vor Phase 2. Keine Änderung an Servern, Netz oder RoadPilot.
+Datenbankschema und Migrationen, Oberfläche (`src/`, abgesehen von einem Kommentar), Konfiguration, CI, Release-Skripte, Update-Funktion. Original- und Entwicklungsdatenbank haben dieselbe SHA-256 wie vor Phase 2: am 07.12.2026 gemessen `3488f3d8d01abdfb24607752a35b1443dcd15c7946902285cea7587a00f4255c` (gleich dem Referenzwert vom 05.12.2026, 00:45); Änderungsstand beider Dateien 02.12.2026 04:44:45. Keine Änderung an Servern, Netz oder RoadPilot.
