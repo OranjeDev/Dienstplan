@@ -15,218 +15,32 @@
 
 use super::calendar::MonthContext;
 use super::catalog::PLANNING_MODEL_POSITIONS;
-use super::model::{ConflictCode, Severity, Source};
-use super::position_validate::{
-    validate_positions, PositionAssignment, PositionEntryKind, PositionPlanningInput,
+use super::position_validate::{PositionAssignment, PositionPlanningInput};
+pub use super::release_lock::{active_release, load_releases, locked_message};
+use super::release_lock::{db, release_by_id};
+#[cfg(test)]
+pub use super::release_lock::{
+    ensure_date_unlocked, ensure_employee_deletable, ensure_generation_allowed,
 };
-use super::quality::{analyze_plan, FindingClass, TeamQuality};
+use super::release_rules::{
+    add_month_context, closed_draft_check, compare_with_release, content_hash, evaluate_positional,
+    evaluate_transitional, month_label, split_production_duties, Item, ItemFacts, MonthFacts,
+};
+pub use super::release_rules::{ImpactItem, ReleaseCheck, ReleaseRecord, ReleaseSource};
 use super::repository::{
     apply_body, ensure_current_model, fingerprint_for_model, load_assignments, load_planning_input,
     load_position_assignments, load_position_planning_input, mark_applied, mark_stale, new_id,
     read_draft_row, ApplyOutcome, ApplyStep, STATUS_DRAFT,
 };
-use super::vacation::VacationStatus;
 use super::vacation_repository as vr;
-use super::validate::{validate, Summary};
-use chrono::{Datelike, NaiveDate, Weekday};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
 
 const LOCAL_AUDIT_ACTOR: &str = "Lokale Planung";
 
 // ---------------------------------------------------------------------------
 // Datentypen
 // ---------------------------------------------------------------------------
-
-/// Einstufung eines Prüfergebnisses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum FindingLevel {
-    /// Verhindert die Freigabe.
-    Blocking,
-    /// Sichtbar, verhindert die Freigabe nicht.
-    Warning,
-    /// Übersicht.
-    Info,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ReleaseFinding {
-    pub level: FindingLevel,
-    /// Maschinenlesbarer Schlüssel (z. B. `stale`, `AbsenceOverlap`).
-    pub code: String,
-    pub message: String,
-    pub employee_id: Option<String>,
-    pub date: Option<NaiveDate>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Coverage {
-    pub required: u32,
-    pub filled: u32,
-    pub open: u32,
-    /// Besetzungsgrad in Prozent (100, wenn kein Bedarf besteht).
-    pub rate_percent: f64,
-}
-
-/// Quelle der Freigabe.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ReleaseSource {
-    /// Offener Entwurf (wird bei der Freigabe übernommen).
-    Draft,
-    /// Aktueller produktiver Dienstplan des Monats (Korrekturversion).
-    Plan,
-}
-
-impl ReleaseSource {
-    fn as_db(self) -> &'static str {
-        match self {
-            ReleaseSource::Draft => "entwurf",
-            ReleaseSource::Plan => "dienstplan",
-        }
-    }
-    fn from_db(value: &str) -> ReleaseSource {
-        if value == "dienstplan" {
-            ReleaseSource::Plan
-        } else {
-            ReleaseSource::Draft
-        }
-    }
-}
-
-/// Ergebnis der Freigabeprüfung. Reine Auswertung, ohne Schreibzugriff.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ReleaseCheck {
-    pub source: ReleaseSource,
-    pub year: i32,
-    pub month: u32,
-    pub draft_id: Option<String>,
-    pub planning_model: i64,
-    /// `entwurf` | `pruefbereit` | `veraltet` | `freigegeben` | `zurueckgezogen` | `verworfen`
-    pub state: String,
-    pub can_release: bool,
-    pub blocking: Vec<ReleaseFinding>,
-    pub warnings: Vec<ReleaseFinding>,
-    pub infos: Vec<ReleaseFinding>,
-    pub coverage: Coverage,
-    /// Teamqualität der bestehenden Qualitätsanalyse (nur Modell 2).
-    pub quality: Option<TeamQuality>,
-    pub duties: u32,
-    pub employees_in_plan: u32,
-    /// Zeitpunkt der Prüfung (UTC, ISO).
-    pub checked_at: String,
-    pub fingerprint: String,
-}
-
-impl ReleaseCheck {
-    fn new(
-        source: ReleaseSource,
-        year: i32,
-        month: u32,
-        draft_id: Option<&str>,
-        model: i64,
-        checked_at: String,
-    ) -> ReleaseCheck {
-        ReleaseCheck {
-            source,
-            year,
-            month,
-            draft_id: draft_id.map(str::to_string),
-            planning_model: model,
-            state: "entwurf".into(),
-            can_release: false,
-            blocking: Vec::new(),
-            warnings: Vec::new(),
-            infos: Vec::new(),
-            coverage: Coverage {
-                required: 0,
-                filled: 0,
-                open: 0,
-                rate_percent: 100.0,
-            },
-            quality: None,
-            duties: 0,
-            employees_in_plan: 0,
-            checked_at,
-            fingerprint: String::new(),
-        }
-    }
-
-    fn push(
-        &mut self,
-        level: FindingLevel,
-        code: &str,
-        message: impl Into<String>,
-        employee: Option<&str>,
-        date: Option<NaiveDate>,
-    ) {
-        let finding = ReleaseFinding {
-            level,
-            code: code.to_string(),
-            message: message.into(),
-            employee_id: employee.map(str::to_string),
-            date,
-        };
-        match level {
-            FindingLevel::Blocking => self.blocking.push(finding),
-            FindingLevel::Warning => self.warnings.push(finding),
-            FindingLevel::Info => self.infos.push(finding),
-        }
-    }
-
-    fn block(&mut self, code: &str, message: impl Into<String>) {
-        self.push(FindingLevel::Blocking, code, message, None, None);
-    }
-
-    fn finish(mut self, stale: bool) -> ReleaseCheck {
-        self.can_release = self.blocking.is_empty();
-        self.state = if stale {
-            "veraltet"
-        } else if self.can_release {
-            "pruefbereit"
-        } else {
-            "entwurf"
-        }
-        .to_string();
-        self
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ReleaseRecord {
-    pub id: String,
-    pub year: i32,
-    pub month: u32,
-    pub version: i64,
-    /// `freigegeben` | `zurückgezogen`
-    pub status: String,
-    pub source: ReleaseSource,
-    pub draft_id: Option<String>,
-    pub planning_model: i64,
-    pub fingerprint: String,
-    pub content_hash: String,
-    pub previous_release_id: Option<String>,
-    pub approved_by: String,
-    pub approved_at: String,
-    pub withdrawn_by: Option<String>,
-    /// Rolle zum Zeitpunkt der Freigabe bzw. des Zurückziehens (nur bei verifizierter Identität).
-    pub approved_by_role: Option<String>,
-    pub withdrawn_by_role: Option<String>,
-    /// `false` bei historischen Einträgen: „Historischer Eintrag – ursprüngliche Identität nicht verifiziert“.
-    pub identity_verified: bool,
-    pub withdrawn_at: Option<String>,
-    pub withdraw_reason: Option<String>,
-    pub duties: u32,
-    /// Prüfergebnis zum Zeitpunkt der Freigabe (unveränderlich gespeichert).
-    pub check: Option<ReleaseCheck>,
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -240,18 +54,6 @@ pub struct ReleaseEvent {
     pub identity_verified: bool,
     pub note: String,
     pub occurred_at: String,
-}
-
-/// Abweichung des aktuellen Dienstplans von einer freigegebenen Version.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ImpactItem {
-    /// `missing` | `changed` | `extra` | `permission` | `inactive` | `vacation`
-    pub kind: String,
-    pub employee_id: String,
-    pub employee_name: String,
-    pub date: Option<NaiveDate>,
-    pub message: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -285,189 +87,8 @@ pub struct ReleaseOutcome {
 }
 
 // ---------------------------------------------------------------------------
-// Sperre
-// ---------------------------------------------------------------------------
-
-const MONTH_NAMES: [&str; 12] = [
-    "Januar",
-    "Februar",
-    "März",
-    "April",
-    "Mai",
-    "Juni",
-    "Juli",
-    "August",
-    "September",
-    "Oktober",
-    "November",
-    "Dezember",
-];
-
-fn month_label(year: i32, month: u32) -> String {
-    format!("{} {year}", MONTH_NAMES[(month.clamp(1, 12) - 1) as usize])
-}
-
-/// Aktive (freigegebene) Version des Monats.
-pub fn active_release(
-    connection: &Connection,
-    year: i32,
-    month: u32,
-) -> Result<Option<ReleaseRecord>, String> {
-    Ok(load_releases(connection, year, month)?
-        .into_iter()
-        .find(|record| record.status == "freigegeben"))
-}
-
-pub fn locked_message(release: &ReleaseRecord) -> String {
-    format!(
-        "Der Dienstplan für {} ist freigegeben (Version {} von {}) und kann nicht verändert werden. \
-         Bitte den Plan zuerst zurückziehen.",
-        month_label(release.year, release.month),
-        release.version,
-        release.approved_by
-    )
-}
-
-/// Fehler, wenn der Kalendermonat des Datums freigegeben ist.
-pub fn ensure_date_unlocked(connection: &Connection, date: NaiveDate) -> Result<(), String> {
-    match active_release(connection, date.year(), date.month())? {
-        Some(release) => Err(locked_message(&release)),
-        None => Ok(()),
-    }
-}
-
-/// Fehler, wenn einer der Monate der Spanne freigegeben ist.
-pub fn ensure_span_unlocked(
-    connection: &Connection,
-    start: NaiveDate,
-    end: NaiveDate,
-) -> Result<(), String> {
-    let mut cursor =
-        NaiveDate::from_ymd_opt(start.year(), start.month(), 1).ok_or("Ungültiges Datum")?;
-    while cursor <= end {
-        if let Some(release) = active_release(connection, cursor.year(), cursor.month())? {
-            return Err(format!(
-                "{} Genehmigter Urlaub in diesem Zeitraum würde den freigegebenen Plan verändern.",
-                locked_message(&release)
-            ));
-        }
-        cursor = if cursor.month() == 12 {
-            NaiveDate::from_ymd_opt(cursor.year() + 1, 1, 1)
-        } else {
-            NaiveDate::from_ymd_opt(cursor.year(), cursor.month() + 1, 1)
-        }
-        .ok_or("Ungültiges Datum")?;
-    }
-    Ok(())
-}
-
-pub fn ensure_generation_allowed(
-    connection: &Connection,
-    year: i32,
-    month: u32,
-) -> Result<(), String> {
-    match active_release(connection, year, month)? {
-        Some(release) => Err(format!(
-            "{} Es wird nicht automatisch neu generiert.",
-            locked_message(&release)
-        )),
-        None => Ok(()),
-    }
-}
-
-/// Mitarbeiter mit Diensten in einem freigegebenen Monat dürfen nicht gelöscht
-/// werden (das Löschen würde ihre Dienste mitlöschen).
-pub fn ensure_employee_deletable(connection: &Connection, employee_id: &str) -> Result<(), String> {
-    let months: Vec<(i32, u32)> = {
-        let mut statement = connection
-            .prepare(
-                "SELECT DISTINCT r.plan_year, r.plan_month FROM schedule_releases r \
-                 JOIN shifts s ON substr(s.shift_date, 1, 7) = printf('%04d-%02d', r.plan_year, r.plan_month) \
-                 WHERE r.status = 'freigegeben' AND s.employee_id = ?1",
-            )
-            .map_err(db("Freigaben konnten nicht geprüft werden"))?;
-        let rows = statement
-            .query_map(params![employee_id], |row| Ok((row.get(0)?, row.get(1)?)))
-            .map_err(db("Freigaben konnten nicht geprüft werden"))?;
-        rows.collect::<Result<_, _>>()
-            .map_err(db("Freigaben konnten nicht geprüft werden"))?
-    };
-    if let Some((year, month)) = months.first() {
-        return Err(format!(
-            "Der Mitarbeiter hat Dienste im freigegebenen Dienstplan {}. Beim Löschen würden diese Dienste entfernt – bitte den Plan zuerst zurückziehen.",
-            month_label(*year, *month)
-        ));
-    }
-    Ok(())
-}
-
-fn db(context: &'static str) -> impl Fn(rusqlite::Error) -> String {
-    move |error| format!("{context}: {error}")
-}
-
-// ---------------------------------------------------------------------------
 // Lesen
 // ---------------------------------------------------------------------------
-
-fn record_from_row(row: &rusqlite::Row) -> rusqlite::Result<ReleaseRecord> {
-    let check_json: String = row.get("check_json")?;
-    let source: String = row.get("source")?;
-    Ok(ReleaseRecord {
-        id: row.get("id")?,
-        year: row.get("plan_year")?,
-        month: row.get("plan_month")?,
-        version: row.get("version")?,
-        status: row.get("status")?,
-        source: ReleaseSource::from_db(&source),
-        draft_id: row.get("draft_id")?,
-        planning_model: row.get("planning_model")?,
-        fingerprint: row.get("fingerprint")?,
-        content_hash: row.get("content_hash")?,
-        previous_release_id: row.get("previous_release_id")?,
-        approved_by: row.get("approved_by")?,
-        approved_at: row.get("approved_at")?,
-        withdrawn_by: row.get("withdrawn_by")?,
-        approved_by_role: row.get("approved_by_role")?,
-        withdrawn_by_role: row.get("withdrawn_by_role")?,
-        identity_verified: row.get::<_, i64>("identity_verified")? != 0,
-        withdrawn_at: row.get("withdrawn_at")?,
-        withdraw_reason: row.get("withdraw_reason")?,
-        duties: row.get::<_, i64>("duties")? as u32,
-        check: serde_json::from_str(&check_json).ok(),
-    })
-}
-
-const RECORD_SELECT: &str = "SELECT r.*, (SELECT COUNT(*) FROM schedule_release_items i WHERE i.release_id = r.id) AS duties FROM schedule_releases r";
-
-/// Alle Versionen eines Monats, neueste zuerst.
-pub fn load_releases(
-    connection: &Connection,
-    year: i32,
-    month: u32,
-) -> Result<Vec<ReleaseRecord>, String> {
-    let mut statement = connection
-        .prepare(&format!(
-            "{RECORD_SELECT} WHERE r.plan_year = ?1 AND r.plan_month = ?2 ORDER BY r.version DESC"
-        ))
-        .map_err(db("Freigaben konnten nicht geladen werden"))?;
-    let rows = statement
-        .query_map(params![year, month], record_from_row)
-        .map_err(db("Freigaben konnten nicht geladen werden"))?;
-    rows.collect::<Result<_, _>>()
-        .map_err(db("Freigaben konnten nicht gelesen werden"))
-}
-
-fn release_by_id(connection: &Connection, id: &str) -> Result<ReleaseRecord, String> {
-    connection
-        .query_row(
-            &format!("{RECORD_SELECT} WHERE r.id = ?1"),
-            params![id],
-            record_from_row,
-        )
-        .optional()
-        .map_err(db("Freigabe konnte nicht geladen werden"))?
-        .ok_or_else(|| format!("Freigabe „{id}“ wurde nicht gefunden."))
-}
 
 fn load_events(
     connection: &Connection,
@@ -535,209 +156,22 @@ fn now(connection: &Connection) -> Result<String, String> {
         .map_err(db("Zeit konnte nicht gelesen werden"))
 }
 
-fn fmt(date: NaiveDate) -> String {
-    date.format("%d.%m.%Y").to_string()
-}
-
-/// Einstufung eines Validierungsbefunds: Fehler und offene Pflichtplätze
-/// blockieren, alle anderen Warnungen bleiben Warnungen, Hinweise Informationen.
-fn classify(code: ConflictCode, severity: Severity) -> FindingLevel {
-    match severity {
-        Severity::Error => FindingLevel::Blocking,
-        Severity::Warning
-            if matches!(
-                code,
-                ConflictCode::UnfilledSlot
-                    | ConflictCode::UnfilledPosition
-                    | ConflictCode::UnfillableSlot
-            ) =>
-        {
-            FindingLevel::Blocking
-        }
-        Severity::Warning => FindingLevel::Warning,
-        Severity::Info => FindingLevel::Info,
-    }
-}
-
-fn code_name(code: ConflictCode) -> String {
-    serde_json::to_value(code)
-        .ok()
-        .and_then(|value| value.as_str().map(str::to_string))
-        .unwrap_or_else(|| format!("{code:?}"))
-}
-
-fn take_coverage(check: &mut ReleaseCheck, summary: &Summary) {
-    let rate = if summary.required_slots == 0 {
-        100.0
-    } else {
-        (summary.filled_slots as f64 / summary.required_slots as f64 * 1000.0).round() / 10.0
-    };
-    check.coverage = Coverage {
-        required: summary.required_slots,
-        filled: summary.filled_slots,
-        open: summary.open_slots,
-        rate_percent: rate,
-    };
-}
-
-/// Informationen und Hinweise zu Urlaub und Feiertagen des Monats.
-fn add_month_context(
+/// Hinweise zu Urlaub und Feiertagen mit den aktuellen Urlaubseinträgen ergänzen.
+fn add_vacation_context(
     connection: &Connection,
     check: &mut ReleaseCheck,
-    context: &MonthContext,
-    names: &BTreeMap<String, String>,
-    holiday_dates: &BTreeSet<NaiveDate>,
-    duty_dates: &[(String, NaiveDate)],
+    facts: MonthFacts,
 ) -> Result<(), String> {
-    for (entry, _) in vr::load_entries(connection)? {
-        if !entry.is_active() || entry.end < context.first || entry.start > context.last {
-            continue;
-        }
-        let who = names
-            .get(&entry.employee_id)
-            .cloned()
-            .unwrap_or_else(|| entry.employee_id.clone());
-        let span = format!("{}–{}", fmt(entry.start), fmt(entry.end));
-        match entry.status {
-            VacationStatus::Approved => check.push(
-                FindingLevel::Info,
-                "approvedVacation",
-                format!("Genehmigter Urlaub: {who}, {span}"),
-                Some(&entry.employee_id),
-                None,
-            ),
-            VacationStatus::Planned => check.push(
-                FindingLevel::Warning,
-                "plannedVacation",
-                format!("Vorgemerkter Urlaub im Planungszeitraum: {who}, {span} – noch nicht genehmigt, ohne Wirkung auf den Plan."),
-                Some(&entry.employee_id),
-                None,
-            ),
-            VacationStatus::Cancelled => {}
-        }
-    }
-    if !holiday_dates.is_empty() {
-        let in_month: Vec<&NaiveDate> = holiday_dates
-            .iter()
-            .filter(|d| context.contains(**d))
-            .collect();
-        if !in_month.is_empty() {
-            let duties: Vec<&(String, NaiveDate)> = duty_dates
-                .iter()
-                .filter(|(_, d)| in_month.contains(&d))
-                .collect();
-            let on_sunday = duties
-                .iter()
-                .filter(|(_, d)| d.weekday() == Weekday::Sun)
-                .count();
-            check.push(
-                FindingLevel::Info,
-                "holidays",
-                format!(
-                    "{} gesetzliche Feiertage im Monat; {} Dienste an Feiertagen (davon {} an Sonntagen – ein Dienst zählt dort in beiden Kategorien, aber nur einmal als Dienst).",
-                    in_month.len(),
-                    duties.len(),
-                    on_sunday
-                ),
-                None,
-                None,
-            );
-        }
-    }
-    Ok(())
-}
-
-fn evaluate_positional(
-    connection: &Connection,
-    check: &mut ReleaseCheck,
-    input: &PositionPlanningInput,
-    assignments: &[PositionAssignment],
-) -> Result<(), String> {
-    let context = MonthContext::new(input.year, input.month)?;
-    let report = validate_positions(input, assignments)?;
-    for conflict in &report.conflicts {
-        check.push(
-            classify(conflict.code, conflict.severity),
-            &code_name(conflict.code),
-            conflict.message.clone(),
-            conflict.employee_id.as_deref(),
-            conflict.date,
-        );
-    }
-    take_coverage(check, &report.summary);
-    // Bestehende Qualitätsanalyse: weiche Befunde bleiben Warnungen/Hinweise.
-    let (_, quality) = analyze_plan(input, assignments, &report)?;
-    for finding in &quality.findings {
-        let (level, code) = match finding.class {
-            FindingClass::Violation => continue, // schon als Validierungsfehler enthalten
-            FindingClass::Notable => (FindingLevel::Warning, "ergonomic"),
-            FindingClass::Deviation => (FindingLevel::Warning, "fairShare"),
-            FindingClass::Notice => (FindingLevel::Info, "notice"),
-        };
-        check.push(
-            level,
-            code,
-            finding.message.clone(),
-            finding.employee_id.as_deref(),
-            finding.date,
-        );
-    }
-    check.quality = Some(quality.team.clone());
-    check.duties = assignments.len() as u32;
-    let people: BTreeSet<&str> = assignments.iter().map(|a| a.employee_id.as_str()).collect();
-    check.employees_in_plan = people.len() as u32;
-    let names: BTreeMap<String, String> = input
-        .employees
-        .iter()
-        .map(|e| (e.id.clone(), e.display_name.clone()))
-        .collect();
-    let holiday_dates: BTreeSet<NaiveDate> = input.holidays.iter().map(|h| h.date).collect();
-    let duty_dates: Vec<(String, NaiveDate)> = assignments
-        .iter()
-        .map(|a| (a.employee_id.clone(), a.date))
-        .collect();
+    let entries = vr::load_entries(connection)?;
     add_month_context(
-        connection,
         check,
-        &context,
-        &names,
-        &holiday_dates,
-        &duty_dates,
-    )
-}
-
-fn evaluate_transitional(
-    connection: &Connection,
-    check: &mut ReleaseCheck,
-    year: i32,
-    month: u32,
-    draft_id: &str,
-    config: &super::model::PlannerConfig,
-) -> Result<(), String> {
-    let context = MonthContext::new(year, month)?;
-    let input = load_planning_input(connection, year, month, config.clone())?;
-    let assignments = load_assignments(connection, draft_id)?;
-    let report = validate(&input, &assignments)?;
-    for conflict in &report.conflicts {
-        check.push(
-            classify(conflict.code, conflict.severity),
-            &code_name(conflict.code),
-            conflict.message.clone(),
-            conflict.employee_id.as_deref(),
-            conflict.date,
-        );
-    }
-    take_coverage(check, &report.summary);
-    check.duties = assignments.len() as u32;
-    let people: BTreeSet<&str> = assignments.iter().map(|a| a.employee_id.as_str()).collect();
-    check.employees_in_plan = people.len() as u32;
-    let names: BTreeMap<String, String> = input
-        .employees
-        .iter()
-        .map(|e| (e.id.clone(), e.display_name.clone()))
-        .collect();
-    // Modell 3 kennt keine Feiertagsauswertung.
-    add_month_context(connection, check, &context, &names, &BTreeSet::new(), &[])
+        &facts.context,
+        &entries,
+        &facts.names,
+        &facts.holiday_dates,
+        &facts.duty_dates,
+    );
+    Ok(())
 }
 
 /// Freigabeprüfung eines Entwurfs. Schreibt nichts.
@@ -764,43 +198,7 @@ pub fn check_draft(connection: &Connection, draft_id: &str) -> Result<ReleaseChe
         let of_draft = releases
             .iter()
             .find(|r| r.draft_id.as_deref() == Some(draft_id));
-        let mut finished = match of_draft {
-            Some(r) if r.status == "freigegeben" => {
-                check.block(
-                    "released",
-                    format!(
-                        "Dieser Entwurf wurde als Version {} freigegeben.",
-                        r.version
-                    ),
-                );
-                check.finish(false)
-            }
-            Some(r) => {
-                check.block(
-                    "withdrawn",
-                    format!("Die Freigabe (Version {}) wurde zurückgezogen.", r.version),
-                );
-                check.finish(false)
-            }
-            None => {
-                check.block(
-                    "status",
-                    format!(
-                        "Der Entwurf hat den Status „{}“ und kann nicht freigegeben werden.",
-                        row.summary.status
-                    ),
-                );
-                check.finish(false)
-            }
-        };
-        finished.state = match of_draft {
-            Some(r) if r.status == "freigegeben" => "freigegeben",
-            Some(_) => "zurueckgezogen",
-            None if row.summary.status == "Verworfen" => "verworfen",
-            None => "entwurf",
-        }
-        .to_string();
-        return Ok(finished);
+        return Ok(closed_draft_check(check, &row.summary.status, of_draft));
     }
     if let Err(message) = ensure_current_model(&row) {
         check.block("legacyModel", message);
@@ -828,9 +226,13 @@ pub fn check_draft(connection: &Connection, draft_id: &str) -> Result<ReleaseChe
     if model == PLANNING_MODEL_POSITIONS {
         let input = load_position_planning_input(connection, year, month)?;
         let assignments = load_position_assignments(connection, draft_id)?;
-        evaluate_positional(connection, &mut check, &input, &assignments)?;
+        let facts = evaluate_positional(&mut check, &input, &assignments)?;
+        add_vacation_context(connection, &mut check, facts)?;
     } else {
-        evaluate_transitional(connection, &mut check, year, month, draft_id, &row.config)?;
+        let input = load_planning_input(connection, year, month, row.config.clone())?;
+        let assignments = load_assignments(connection, draft_id)?;
+        let facts = evaluate_transitional(&mut check, &input, &assignments)?;
+        add_vacation_context(connection, &mut check, facts)?;
     }
     if check.duties == 0 {
         check.block("empty", "Der Entwurf enthält keine Dienste.");
@@ -847,23 +249,7 @@ fn production_input(
 ) -> Result<(PositionPlanningInput, Vec<PositionAssignment>), String> {
     let context = MonthContext::new(year, month)?;
     let mut input = load_position_planning_input(connection, year, month)?;
-    let mut assignments = Vec::new();
-    let mut rest = Vec::new();
-    for entry in std::mem::take(&mut input.fixed) {
-        match &entry.kind {
-            PositionEntryKind::Work {
-                position_id: Some(position_id),
-                ..
-            } if context.contains(entry.date) => assignments.push(PositionAssignment {
-                employee_id: entry.employee_id.clone(),
-                date: entry.date,
-                position_id: position_id.clone(),
-                source: Source::Manual,
-            }),
-            _ => rest.push(entry),
-        }
-    }
-    input.fixed = rest;
+    let assignments = split_production_duties(&mut input, &context);
     Ok((input, assignments))
 }
 
@@ -889,7 +275,8 @@ pub fn check_current_plan(
         return Ok(check.finish(false));
     }
     let (input, assignments) = production_input(connection, year, month)?;
-    evaluate_positional(connection, &mut check, &input, &assignments)?;
+    let facts = evaluate_positional(&mut check, &input, &assignments)?;
+    add_vacation_context(connection, &mut check, facts)?;
     if check.duties == 0 {
         check.block(
             "empty",
@@ -902,40 +289,6 @@ pub fn check_current_plan(
 // ---------------------------------------------------------------------------
 // Freigeben und Zurückziehen
 // ---------------------------------------------------------------------------
-
-struct Item {
-    employee_id: String,
-    employee_name: String,
-    date: String,
-    label: String,
-    position_id: Option<String>,
-}
-
-fn content_hash(items: &[Item]) -> String {
-    let mut lines: Vec<String> = items
-        .iter()
-        .map(|i| {
-            format!(
-                "{}|{}|{}|{}",
-                i.employee_id,
-                i.date,
-                i.label,
-                i.position_id.clone().unwrap_or_default()
-            )
-        })
-        .collect();
-    lines.sort();
-    let mut hasher = Sha256::new();
-    for line in lines {
-        hasher.update(line.as_bytes());
-        hasher.update([0x1e]);
-    }
-    hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
 
 fn read_items(
     connection: &Connection,
@@ -1254,63 +607,18 @@ fn impact_of(connection: &Connection, release: &ReleaseRecord) -> Result<Vec<Imp
         &[&release.id],
     )?;
     let current = plan_items(connection, &context)?;
-    let mut now_by_key: BTreeMap<(String, String), &Item> = current
-        .iter()
-        .map(|i| ((i.employee_id.clone(), i.date.clone()), i))
-        .collect();
-    let mut impact = Vec::new();
-    let parse = |value: &str| NaiveDate::parse_from_str(value, "%Y-%m-%d").ok();
-    for item in &snapshot {
-        let date = parse(&item.date);
-        let shown = date.map(fmt).unwrap_or_else(|| item.date.clone());
-        match now_by_key.remove(&(item.employee_id.clone(), item.date.clone())) {
-            None => impact.push(ImpactItem {
-                kind: "missing".into(),
-                employee_id: item.employee_id.clone(),
-                employee_name: item.employee_name.clone(),
-                date,
-                message: format!(
-                    "{}: Der freigegebene Dienst {} am {shown} fehlt im Dienstplan.",
-                    item.employee_name, item.label
-                ),
-            }),
-            Some(now) => {
-                if now.label != item.label || now.position_id != item.position_id {
-                    impact.push(ImpactItem {
-                        kind: "changed".into(),
-                        employee_id: item.employee_id.clone(),
-                        employee_name: item.employee_name.clone(),
-                        date,
-                        message: format!(
-                            "{}: Der Dienst am {shown} wurde von {} auf {} geändert.",
-                            item.employee_name, item.label, now.label
-                        ),
-                    });
-                }
-            }
-        }
-        if let Some(position_id) = &item.position_id {
-            let allowed: Option<i64> = connection
+    compare_with_release(&snapshot, &current, |item, date| {
+        let allowed: Option<i64> = match &item.position_id {
+            Some(position_id) => connection
                 .query_row(
                     "SELECT allowed FROM employee_position_permissions WHERE employee_id = ?1 AND position_id = ?2",
                     params![item.employee_id, position_id],
                     |row| row.get(0),
                 )
                 .optional()
-                .map_err(db("Berechtigung konnte nicht geprüft werden"))?;
-            if allowed != Some(1) {
-                impact.push(ImpactItem {
-                    kind: "permission".into(),
-                    employee_id: item.employee_id.clone(),
-                    employee_name: item.employee_name.clone(),
-                    date,
-                    message: format!(
-                        "{}: Für die Position {} (Dienst am {shown}) besteht inzwischen keine Berechtigung mehr.",
-                        item.employee_name, item.label
-                    ),
-                });
-            }
-        }
+                .map_err(db("Berechtigung konnte nicht geprüft werden"))?,
+            None => None,
+        };
         let active: Option<i64> = connection
             .query_row(
                 "SELECT active FROM employees WHERE id = ?1",
@@ -1319,48 +627,14 @@ fn impact_of(connection: &Connection, release: &ReleaseRecord) -> Result<Vec<Imp
             )
             .optional()
             .map_err(db("Mitarbeiter konnte nicht geprüft werden"))?;
-        if active != Some(1) {
-            impact.push(ImpactItem {
-                kind: "inactive".into(),
-                employee_id: item.employee_id.clone(),
-                employee_name: item.employee_name.clone(),
-                date,
-                message: format!(
-                    "{}: Der Mitarbeiter ist inzwischen inaktiv oder gelöscht (Dienst am {shown}).",
-                    item.employee_name
-                ),
-            });
-        }
-        if let Some(d) = date {
-            if vr::has_approved_vacation(connection, &item.employee_id, d)? {
-                impact.push(ImpactItem {
-                    kind: "vacation".into(),
-                    employee_id: item.employee_id.clone(),
-                    employee_name: item.employee_name.clone(),
-                    date,
-                    message: format!(
-                        "{}: Am {shown} gibt es inzwischen genehmigten Urlaub, obwohl ein Dienst freigegeben ist.",
-                        item.employee_name
-                    ),
-                });
-            }
-        }
-    }
-    for item in now_by_key.values() {
-        impact.push(ImpactItem {
-            kind: "extra".into(),
-            employee_id: item.employee_id.clone(),
-            employee_name: item.employee_name.clone(),
-            date: parse(&item.date),
-            message: format!(
-                "{}: Zusätzlicher Dienst {} am {}, der nicht zur freigegebenen Version gehört.",
-                item.employee_name,
-                item.label,
-                parse(&item.date)
-                    .map(fmt)
-                    .unwrap_or_else(|| item.date.clone())
-            ),
-        });
-    }
-    Ok(impact)
+        let vacation = match date {
+            Some(d) => vr::has_approved_vacation(connection, &item.employee_id, d)?,
+            None => false,
+        };
+        Ok(ItemFacts {
+            allowed,
+            active,
+            vacation,
+        })
+    })
 }

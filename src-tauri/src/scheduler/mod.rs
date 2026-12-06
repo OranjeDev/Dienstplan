@@ -17,6 +17,9 @@
 //! - [`permission_commands`] Tauri-Kommandos (Einsatzberechtigungen, Matrix)
 //! - [`bank_holiday_rules`] Regeln der Bank-/Versicherungsfeiertage (ohne Datenbank)
 //! - [`bank_holidays`] / [`bank_holiday_commands`] SQLite und Tauri-Kommandos dazu
+//! - [`draft_rules`] / [`release_rules`] / [`vacation_overview`] / [`settings_overview`]
+//!   Regeln zu Entwurf, Freigabe, Urlaub und Einstellungsübersicht (ohne Datenbank)
+//! - [`release_lock`] / [`employee_repository`] gemeinsame Basis des Datenzugriffs
 //! - [`planning_settings`] Planungseinstellungen Modell 2 (Zielbereiche, Obergrenze, Besetzung)
 //! - [`settings_repository`] / [`settings_commands`] SQLite und Tauri-Kommandos der Einstellungsseite
 //!
@@ -36,6 +39,8 @@ pub mod catalog_commands;
 pub mod catalog_repository;
 pub mod commands;
 pub mod distribution;
+pub mod draft_rules;
+pub mod employee_repository;
 pub mod fairness_history;
 pub mod feasibility;
 pub mod free_days;
@@ -50,17 +55,21 @@ pub mod position_validate;
 pub mod quality;
 pub mod release;
 pub mod release_commands;
+pub mod release_lock;
+pub mod release_rules;
 pub mod repository;
 pub mod rules;
 pub mod schedule_view;
 pub mod scoring;
 pub mod sequence_rules;
 pub mod settings_commands;
+pub mod settings_overview;
 pub mod settings_repository;
 pub mod sickness;
 pub mod targets;
 pub mod vacation;
 pub mod vacation_commands;
+pub mod vacation_overview;
 pub mod vacation_repository;
 pub mod validate;
 
@@ -116,6 +125,8 @@ mod release_tests;
 mod repository_tests;
 #[cfg(test)]
 mod schedule_view_tests;
+#[cfg(test)]
+mod separation_tests;
 #[cfg(test)]
 mod settings_tests;
 #[cfg(test)]

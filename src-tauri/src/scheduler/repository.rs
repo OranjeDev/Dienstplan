@@ -9,25 +9,36 @@
 use super::calendar::MonthContext;
 use super::catalog::{PlanningCatalog, PLANNING_MODEL_POSITIONS};
 use super::catalog_repository;
-use super::distribution::DistributionReport;
-use super::feasibility::{check_feasibility, FeasibilityReport};
-use super::generator::{diagnose_assignments, generate, SlotDiagnosis};
-use super::model::Severity;
-use super::model::{
-    shift_kind_for_name, Assignment, EntryKind, FixedEntry, PlanEmployee, PlannerConfig,
-    PlanningInput, Progress, ShiftKind, ShiftSet, Source, Wish, WishPriority,
+pub(super) use super::draft_rules::to_plan_report;
+use super::draft_rules::{
+    add_approved_vacation, add_approved_vacation_transitional, add_vacation_cells, build_report,
+    check_applicable, draft_employees, error_keys, fill_summary, position_config_json,
+    read_settings_snapshot, rejected,
 };
-use super::planning_settings::{PlanningSettings, SettingsSnapshot};
+pub use super::draft_rules::{
+    build_position_report, ApplyOutcome, ApplyResult, DraftEmployee, DraftReport, DraftSummary,
+    FixedCell,
+};
+use super::employee_repository::load_allowed_shifts;
+pub use super::employee_repository::load_employees;
+use super::feasibility::{check_feasibility, FeasibilityReport};
+use super::generator::generate;
+use super::model::{
+    Assignment, EntryKind, FixedEntry, PlannerConfig, PlanningInput, Progress, ShiftKind, Source,
+    Wish, WishPriority,
+};
+use super::planning_settings::SettingsSnapshot;
 use super::position_generator::{
-    diagnose_position_assignments, generate_positions, PositionSearchConfig, PositionSlotDiagnosis,
+    diagnose_position_assignments, generate_positions, PositionSearchConfig,
 };
 use super::position_validate::{
     validate_positions, PositionAssignment, PositionEntryKind, PositionFixedEntry,
-    PositionPlanReport, PositionPlanningInput, PositionRules,
+    PositionPlanningInput, PositionRules,
 };
-use super::quality::{analyze_plan, QualityReport};
+use super::quality::analyze_plan;
+use super::release_lock::{active_release, ensure_generation_allowed, locked_message};
 use super::settings_repository::load_planning_settings;
-use super::validate::{validate, EmployeeStats, PlanReport, PlanStatus};
+use super::validate::{validate, PlanReport};
 use super::{GENERATOR_VERSION, POSITION_GENERATOR_VERSION};
 use chrono::NaiveDate;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -65,77 +76,6 @@ const AUTO_FREE_NOTE_PREFIX: &str = "Automatisch aus Freiwunsch";
 // Datentypen für das Frontend
 // ---------------------------------------------------------------------------
 
-/// Gespeicherter Prüfbericht eines Entwurfs (`schedule_drafts.report_json`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DraftReport {
-    pub plan: PlanReport,
-    pub unfilled: Vec<SlotDiagnosis>,
-    pub feasibility: Option<FeasibilityReport>,
-    /// Vollständiger positionsbasierter Bericht (nur Planungsmodell 2).
-    #[serde(default)]
-    pub position: Option<PositionPlanReport>,
-    /// Begründungen offener Positionen (nur Planungsmodell 2).
-    #[serde(default)]
-    pub position_unfilled: Vec<PositionSlotDiagnosis>,
-    /// Verteilungsübersicht (Stunden, Nacht, Wochenende, Positionen,
-    /// Dienstfolgen; nur Planungsmodell 2, Phase 7). Ältere Entwürfe haben sie
-    /// nicht und zeigen sie nach „Erneut prüfen“.
-    #[serde(default)]
-    pub distribution: Option<DistributionReport>,
-    /// Qualitäts- und Belastungsanalyse (nur Planungsmodell 2, Phase 7
-    /// Schritt 2). Reine Auswertung; ältere Entwürfe haben sie nicht.
-    #[serde(default)]
-    pub quality: Option<QualityReport>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DraftSummary {
-    pub id: String,
-    pub year: i32,
-    pub month: u32,
-    /// Lebenszyklus: Entwurf | Übernommen | Verworfen
-    pub status: String,
-    pub title: String,
-    pub seed: u64,
-    pub generator_version: String,
-    pub is_stale: bool,
-    pub stale_since: Option<String>,
-    pub validated_at: Option<String>,
-    pub created_at: String,
-    pub updated_at: String,
-    pub applied_at: Option<String>,
-    pub plan_status: Option<PlanStatus>,
-    pub open_slots: u32,
-    pub errors: u32,
-    pub draft_slots: u32,
-    /// 1 = altes Modell (Schichttypen), 2 = positionsbasiert (Phase 6).
-    pub planning_model: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DraftEmployee {
-    pub id: String,
-    pub name: String,
-    pub active: bool,
-    pub plannable: bool,
-    pub excluded: bool,
-    pub exclusion_note: String,
-    pub allowed: Vec<ShiftKind>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FixedCell {
-    pub employee_id: String,
-    pub date: NaiveDate,
-    /// Wert aus `shifts.shift_type` (z. B. „Früh“, „Urlaub“, „Frei“).
-    pub label: String,
-    pub auto_from_wish: bool,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DraftDetail {
@@ -162,103 +102,12 @@ pub struct DraftDetail {
     pub bank_holidays: Vec<super::bank_holidays::BankHoliday>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ApplyOutcome {
-    Applied,
-    /// Ausgangsdaten haben sich geändert → Entwurf veraltet.
-    BaseChanged,
-    /// Entwurf ist bereits als veraltet markiert.
-    Stale,
-    Invalid,
-    IncompleteNotAcknowledged,
-    Collision,
-    NotDraft,
-    /// Entwurf im alten Planungsmodell (E8) – nicht übernehmbar.
-    LegacyModel,
-    /// Der Monat ist freigegeben: keine Übernahme eines anderen Entwurfs.
-    MonthLocked,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ApplyResult {
-    pub outcome: ApplyOutcome,
-    pub inserted: u32,
-    pub message: String,
-    pub report: Option<PlanReport>,
-}
-
 // ---------------------------------------------------------------------------
 // Planungsdaten laden
 // ---------------------------------------------------------------------------
 
 fn parse_date(value: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()
-}
-
-/// Erlaubte Schichttypen je Mitarbeiter: mindestens eine Positionsfreigabe auf
-/// einer aktiven Position einer aktiven Katalogschicht gleichen Namens.
-fn load_allowed_shifts(connection: &Connection) -> Result<BTreeMap<String, ShiftSet>, String> {
-    let error = |error| format!("Positionsfreigaben konnten nicht geladen werden: {error}");
-    let mut statement = connection
-        .prepare(
-            r#"
-            SELECT p.employee_id, s.name
-            FROM employee_position_permissions p
-            JOIN positions o ON o.id = p.position_id
-            JOIN shift_definitions s ON s.id = o.shift_id
-            WHERE p.allowed = 1 AND o.active = 1 AND s.active = 1
-            "#,
-        )
-        .map_err(error)?;
-    let rows = statement
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(error)?;
-    let mut allowed: BTreeMap<String, ShiftSet> = BTreeMap::new();
-    for row in rows {
-        let (employee_id, shift_name) = row.map_err(error)?;
-        if let Some(kind) = shift_kind_for_name(&shift_name) {
-            allowed.entry(employee_id).or_default().insert(kind);
-        }
-    }
-    Ok(allowed)
-}
-
-pub fn load_employees(connection: &Connection) -> Result<Vec<PlanEmployee>, String> {
-    let allowed = load_allowed_shifts(connection)?;
-    let mut statement = connection
-        .prepare(
-            r#"
-            SELECT id, first_name, last_name, active,
-                   contract_type, exclude_from_auto_planning, auto_planning_note
-            FROM employees
-            ORDER BY id
-            "#,
-        )
-        .map_err(|error| format!("Mitarbeiter konnten nicht geladen werden: {error}"))?;
-
-    let rows = statement
-        .query_map([], |row| {
-            let id: String = row.get(0)?;
-            let first: String = row.get(1)?;
-            let last: String = row.get(2)?;
-            Ok(PlanEmployee {
-                allowed: allowed.get(&id).copied().unwrap_or_default(),
-                id,
-                display_name: format!("{first} {last}").trim().to_string(),
-                active: row.get(3)?,
-                contract_type: row.get(4)?,
-                excluded: row.get(5)?,
-                exclusion_note: row.get(6)?,
-            })
-        })
-        .map_err(|error| format!("Mitarbeiter konnten nicht geladen werden: {error}"))?;
-
-    rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("Mitarbeiter konnten nicht verarbeitet werden: {error}"))
 }
 
 /// Bestehende Einträge im Ladefenster (Rohdaten, sortiert).
@@ -347,45 +196,6 @@ pub fn load_wishes(connection: &Connection, context: &MonthContext) -> Result<Ve
     Ok(wishes)
 }
 
-/// Genehmigter Urlaub als feste Abwesenheit auch im Übergangsmodell (Modell 3):
-/// gleiche Regeln wie in Modell 2 – bestehende Produktiveinträge haben Vorrang
-/// (kein Dienst wird überschrieben, keine Doppelgutschrift), ein „Frei“ weicht.
-/// Gezählte Tage geben 8 h Gutschrift, die übrigen Tage der Spanne nicht.
-fn add_approved_vacation_transitional(
-    connection: &Connection,
-    context: &MonthContext,
-    fixed: &mut Vec<FixedEntry>,
-) -> Result<(), String> {
-    let days = super::vacation_repository::approved_days(
-        connection,
-        context.window_start,
-        context.window_end,
-    )?;
-    for day in days {
-        let existing = fixed
-            .iter()
-            .position(|entry| entry.employee_id == day.employee_id && entry.date == day.date);
-        match existing {
-            Some(index) if matches!(fixed[index].kind, EntryKind::Free) => {
-                fixed.remove(index);
-            }
-            Some(_) => continue,
-            None => {}
-        }
-        fixed.push(FixedEntry {
-            employee_id: day.employee_id,
-            date: day.date,
-            kind: if day.counted {
-                EntryKind::Vacation
-            } else {
-                EntryKind::VacationUncredited
-            },
-            auto_from_wish: false,
-        });
-    }
-    Ok(())
-}
-
 pub fn load_planning_input(
     connection: &Connection,
     year: i32,
@@ -402,7 +212,14 @@ pub fn load_planning_input(
             .map(|day| day.date)
             .collect();
     let mut fixed = load_fixed_entries(connection, &context)?;
-    add_approved_vacation_transitional(connection, &context, &mut fixed)?;
+    add_approved_vacation_transitional(
+        super::vacation_repository::approved_days(
+            connection,
+            context.window_start,
+            context.window_end,
+        )?,
+        &mut fixed,
+    );
     Ok(PlanningInput {
         year,
         month,
@@ -584,13 +401,6 @@ pub(super) fn ensure_current_model(row: &DraftRow) -> Result<(), String> {
     }
 }
 
-fn fill_summary(summary: &mut DraftSummary, report: &DraftReport) {
-    summary.plan_status = Some(report.plan.status);
-    summary.open_slots = report.plan.summary.open_slots;
-    summary.errors = report.plan.summary.errors;
-    summary.draft_slots = report.plan.summary.draft_slots;
-}
-
 pub fn load_assignments(
     connection: &Connection,
     draft_id: &str,
@@ -765,24 +575,6 @@ fn complete_analysis(
     Ok(())
 }
 
-fn draft_employees(input: &PlanningInput) -> Vec<DraftEmployee> {
-    let mut employees: Vec<DraftEmployee> = input
-        .employees
-        .iter()
-        .map(|employee| DraftEmployee {
-            id: employee.id.clone(),
-            name: employee.display_name.clone(),
-            active: employee.active,
-            plannable: employee.is_plannable(),
-            excluded: employee.excluded,
-            exclusion_note: employee.exclusion_note.clone(),
-            allowed: employee.allowed.kinds(),
-        })
-        .collect();
-    employees.sort_by_key(|employee| employee.name.to_lowercase());
-    employees
-}
-
 fn fixed_cells(connection: &Connection, context: &MonthContext) -> Result<Vec<FixedCell>, String> {
     let mut cells: Vec<FixedCell> = load_shift_rows(connection, context)?
         .into_iter()
@@ -796,43 +588,11 @@ fn fixed_cells(connection: &Connection, context: &MonthContext) -> Result<Vec<Fi
             })
         })
         .collect();
-    // Genehmigter Urlaub erscheint im Entwurf als feste Abwesenheit (gleiche
-    // Vorrangregel wie bei der Planung: Produktiveinträge gehen vor, „Frei“ weicht).
-    for day in super::vacation_repository::approved_days(connection, context.first, context.last)? {
-        match cells
-            .iter()
-            .position(|cell| cell.employee_id == day.employee_id && cell.date == day.date)
-        {
-            Some(index) if cells[index].label == "Frei" => {
-                cells.remove(index);
-            }
-            Some(_) => continue,
-            None => {}
-        }
-        cells.push(FixedCell {
-            employee_id: day.employee_id,
-            date: day.date,
-            label: "Urlaub".to_string(),
-            auto_from_wish: false,
-        });
-    }
+    add_vacation_cells(
+        super::vacation_repository::approved_days(connection, context.first, context.last)?,
+        &mut cells,
+    );
     Ok(cells)
-}
-
-fn build_report(
-    input: &PlanningInput,
-    assignments: &[Assignment],
-    feasibility: Option<FeasibilityReport>,
-) -> Result<DraftReport, String> {
-    Ok(DraftReport {
-        plan: validate(input, assignments)?,
-        unfilled: diagnose_assignments(input, assignments)?,
-        feasibility,
-        position: None,
-        position_unfilled: Vec::new(),
-        distribution: None,
-        quality: None,
-    })
 }
 
 fn store_report(
@@ -878,7 +638,7 @@ pub fn generate_draft(
     progress: &mut dyn FnMut(Progress),
 ) -> Result<DraftDetail, String> {
     let context = MonthContext::new(year, month)?;
-    super::release::ensure_generation_allowed(connection, year, month)?;
+    ensure_generation_allowed(connection, year, month)?;
     let config = PlannerConfig {
         seed,
         ..PlannerConfig::default()
@@ -1039,7 +799,14 @@ pub fn update_draft_assignment(
             ));
         }
         let mut fixed = load_fixed_entries(connection, &context)?;
-        add_approved_vacation_transitional(connection, &context, &mut fixed)?;
+        add_approved_vacation_transitional(
+            super::vacation_repository::approved_days(
+                connection,
+                context.window_start,
+                context.window_end,
+            )?,
+            &mut fixed,
+        );
         if let Some(entry) = fixed
             .iter()
             .find(|entry| entry.employee_id == employee_id && entry.date == date)
@@ -1182,19 +949,6 @@ pub fn revalidate_draft(
 // Übernehmen, verwerfen, löschen
 // ---------------------------------------------------------------------------
 
-fn rejected(
-    outcome: ApplyOutcome,
-    message: impl Into<String>,
-    report: Option<PlanReport>,
-) -> ApplyResult {
-    ApplyResult {
-        outcome,
-        inserted: 0,
-        message: message.into(),
-        report,
-    }
-}
-
 /// Übernimmt einen Entwurf transaktional in den produktiven Dienstplan.
 ///
 /// Es gibt bewusst keinen Parameter, um die Fingerprint-Prüfung zu umgehen.
@@ -1267,12 +1021,10 @@ pub(super) fn apply_body(
             None,
         )));
     }
-    if let Some(release) =
-        super::release::active_release(transaction, row.summary.year, row.summary.month)?
-    {
+    if let Some(release) = active_release(transaction, row.summary.year, row.summary.month)? {
         return Ok(ApplyStep::Rejected(rejected(
             ApplyOutcome::MonthLocked,
-            super::release::locked_message(&release),
+            locked_message(&release),
             None,
         )));
     }
@@ -1353,26 +1105,6 @@ pub(super) fn apply_body(
         inserted,
         report,
     })
-}
-
-/// Ungültig → abgelehnt; unvollständig ohne Bestätigung → abgelehnt.
-fn check_applicable(report: &PlanReport, acknowledged_incomplete: bool) -> Option<ApplyResult> {
-    match report.status {
-        PlanStatus::Invalid => Some(rejected(
-            ApplyOutcome::Invalid,
-            format!("Der Entwurf ist ungültig ({} Fehler) und kann nicht übernommen werden.", report.summary.errors),
-            Some(report.clone()),
-        )),
-        PlanStatus::Incomplete if !acknowledged_incomplete => Some(rejected(
-            ApplyOutcome::IncompleteNotAcknowledged,
-            format!(
-                "{} Stelle(n) sind unbesetzt. Die Übernahme erfordert die ausdrückliche Bestätigung.",
-                report.summary.open_slots
-            ),
-            Some(report.clone()),
-        )),
-        _ => None,
-    }
 }
 
 /// Gemeinsamer Abschluss der Übernahme: Status setzen, andere offene
@@ -1521,7 +1253,14 @@ pub fn load_position_planning_input(
     let context = MonthContext::new(year, month)?;
     let catalog = catalog_repository::load_catalog(connection)?;
     let mut fixed = load_position_fixed_entries(connection, &context, &catalog)?;
-    add_approved_vacation(connection, &context, &mut fixed)?;
+    add_approved_vacation(
+        super::vacation_repository::approved_days(
+            connection,
+            context.window_start,
+            context.window_end,
+        )?,
+        &mut fixed,
+    );
     let calendar = super::vacation_repository::load_calendar(connection)?;
     let holidays = calendar.between(context.window_start, context.window_end);
     let settings = load_planning_settings(connection)?;
@@ -1636,49 +1375,6 @@ pub fn load_fairness_history(
         .collect();
     history.employees = count_history(&work, &holidays, &bank);
     Ok(history)
-}
-
-/// Genehmigter Urlaub als feste Abwesenheit (nur Modell 2). Bestehende
-/// Produktiveinträge desselben Tages haben Vorrang – so wird Urlaub nie doppelt
-/// gutgeschrieben und kein Dienst überschrieben. Gezählte Arbeitstage werden
-/// zu „Urlaub“ (8 h Gutschrift), die übrigen Tage der Spanne blockieren die
-/// Planung ohne Gutschrift.
-fn add_approved_vacation(
-    connection: &Connection,
-    context: &MonthContext,
-    fixed: &mut Vec<PositionFixedEntry>,
-) -> Result<(), String> {
-    let days = super::vacation_repository::approved_days(
-        connection,
-        context.window_start,
-        context.window_end,
-    )?;
-    for day in days {
-        // Bestehende Produktiveinträge haben Vorrang (kein Dienst wird
-        // überschrieben, nichts doppelt gutgeschrieben) – nur ein „Frei“
-        // (z. B. automatisch aus einem Wunsch) weicht dem genehmigten Urlaub.
-        let existing = fixed
-            .iter()
-            .position(|entry| entry.employee_id == day.employee_id && entry.date == day.date);
-        match existing {
-            Some(index) if matches!(fixed[index].kind, PositionEntryKind::Free) => {
-                fixed.remove(index);
-            }
-            Some(_) => continue,
-            None => {}
-        }
-        fixed.push(PositionFixedEntry {
-            employee_id: day.employee_id,
-            date: day.date,
-            kind: if day.counted {
-                PositionEntryKind::Vacation
-            } else {
-                PositionEntryKind::VacationUncredited
-            },
-            auto_from_wish: false,
-        });
-    }
-    Ok(())
 }
 
 type PositionShiftRow = (
@@ -1799,89 +1495,6 @@ pub fn load_position_assignments(
         });
     }
     Ok(result)
-}
-
-/// Bericht für einen positionsbasierten Entwurf. `plan` enthält die
-/// Zusammenfassung im bisherigen Format für die vorhandene Oberfläche, die
-/// vollständigen Positionsdetails stehen in `position`.
-pub fn build_position_report(
-    input: &PositionPlanningInput,
-    assignments: &[PositionAssignment],
-) -> Result<DraftReport, String> {
-    let position = validate_positions(input, assignments)?;
-    let (distribution, quality) = analyze_plan(input, assignments, &position)?;
-    Ok(DraftReport {
-        plan: to_plan_report(&position),
-        unfilled: Vec::new(),
-        feasibility: None,
-        position_unfilled: diagnose_position_assignments(input, assignments)?,
-        distribution: Some(distribution),
-        quality: Some(quality),
-        position: Some(position),
-    })
-}
-
-/// Zusammenfassung im bisherigen Berichtsformat (Status, Kennzahlen,
-/// Stunden, Wünsche, Konflikte); die Schichttypen-Besetzung entfällt.
-pub(super) fn to_plan_report(report: &PositionPlanReport) -> PlanReport {
-    PlanReport {
-        status: report.status,
-        year: report.year,
-        month: report.month,
-        summary: report.summary.clone(),
-        employees: report
-            .employees
-            .iter()
-            .map(|stats| EmployeeStats {
-                employee_id: stats.employee_id.clone(),
-                name: stats.name.clone(),
-                plannable: stats.plannable,
-                excluded: stats.excluded,
-                exclusion_note: stats.exclusion_note.clone(),
-                target: stats.target.clone(),
-                draft_shifts: stats.draft_shifts,
-                draft_hours: stats.draft_hours,
-                total_hours: stats.total_hours,
-                deviation_hours: stats.deviation_hours,
-                target_status: stats.target_status.clone(),
-                per_shift: [0; 4],
-                weekends_worked: 0,
-                longest_night_block: 0,
-            })
-            .collect(),
-        coverage: Vec::new(),
-        open_slots: Vec::new(),
-        wishes: report.wishes.clone(),
-        conflicts: report.conflicts.clone(),
-    }
-}
-
-/// Feldname des Einstellungsschnappschusses in `schedule_drafts.config_json`.
-const SETTINGS_SNAPSHOT_FIELD: &str = "planningSettings";
-
-/// `config_json` eines Modell-2-Entwurfs: Generatorkonfiguration wie bisher
-/// plus Einstellungsschnappschuss (zusätzliches Feld, keine Schemaänderung;
-/// ältere Leser ignorieren es).
-fn position_config_json(
-    config: &PlannerConfig,
-    settings: &PlanningSettings,
-) -> Result<String, String> {
-    let mut value =
-        serde_json::to_value(config).map_err(|error| format!("Konfiguration: {error}"))?;
-    let snapshot = serde_json::to_value(SettingsSnapshot::of(settings))
-        .map_err(|error| format!("Konfiguration: {error}"))?;
-    match value.as_object_mut() {
-        Some(object) => {
-            object.insert(SETTINGS_SNAPSHOT_FIELD.to_string(), snapshot);
-        }
-        None => return Err("Konfiguration: unerwartetes Format".into()),
-    }
-    serde_json::to_string(&value).map_err(|error| format!("Konfiguration: {error}"))
-}
-
-fn read_settings_snapshot(config_json: &str) -> Option<SettingsSnapshot> {
-    let value: serde_json::Value = serde_json::from_str(config_json).ok()?;
-    serde_json::from_value(value.get(SETTINGS_SNAPSHOT_FIELD)?.clone()).ok()
 }
 
 /// Fingerprint je Planungsmodell. Modell 3 (und 1) unverändert wie bisher.
@@ -2038,7 +1651,7 @@ pub fn generate_position_draft(
     progress: &mut dyn FnMut(Progress),
 ) -> Result<DraftDetail, String> {
     let context = MonthContext::new(year, month)?;
-    super::release::ensure_generation_allowed(connection, year, month)?;
+    ensure_generation_allowed(connection, year, month)?;
     progress(Progress {
         phase: "laden".into(),
         percent: 1,
@@ -2171,27 +1784,6 @@ pub struct PositionDraftChange {
     pub employee_id: String,
     pub date: NaiveDate,
     pub position_id: Option<String>,
-}
-
-/// Schlüssel eines harten Fehlers (zum Vergleich vorher/nachher).
-fn error_keys(
-    report: &PositionPlanReport,
-) -> BTreeMap<(u32, Option<String>, Option<NaiveDate>), String> {
-    report
-        .conflicts
-        .iter()
-        .filter(|conflict| conflict.severity == Severity::Error)
-        .map(|conflict| {
-            (
-                (
-                    conflict.code as u32,
-                    conflict.employee_id.clone(),
-                    conflict.date,
-                ),
-                conflict.message.clone(),
-            )
-        })
-        .collect()
 }
 
 /// Wendet manuelle Änderungen atomar an. Die Änderungen werden nur

@@ -322,7 +322,7 @@ pub fn update_employee_command(app: AppHandle, employee: Employee) -> Result<Emp
 #[tauri::command]
 pub fn delete_employee_command(app: AppHandle, employee_id: String) -> Result<(), String> {
     let connection = open_connection(&app)?;
-    crate::scheduler::release::ensure_employee_deletable(&connection, &employee_id)?;
+    crate::scheduler::release_lock::ensure_employee_deletable(&connection, &employee_id)?;
     let affected = connection
         .execute("DELETE FROM employees WHERE id = ?1", params![employee_id])
         .map_err(|error| format!("Mitarbeiter konnte nicht gelöscht werden: {error}"))?;
@@ -522,7 +522,7 @@ pub fn update_shift_command(app: AppHandle, shift: Shift) -> Result<Shift, Strin
 /// Dienste eines freigegebenen Monats sind gesperrt (Phase 7 / Schritt 5).
 pub(crate) fn ensure_month_unlocked(connection: &Connection, date: &str) -> Result<(), String> {
     match chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d") {
-        Ok(date) => crate::scheduler::release::ensure_date_unlocked(connection, date),
+        Ok(date) => crate::scheduler::release_lock::ensure_date_unlocked(connection, date),
         Err(_) => Ok(()),
     }
 }
