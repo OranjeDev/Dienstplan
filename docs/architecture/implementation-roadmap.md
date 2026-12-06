@@ -22,7 +22,7 @@ Status: an den [Entscheidungsbericht](phase-2-decision-record.md) angepasst (05.
 
 ## Phase 2 – Fundament
 
-**Nicht freigegeben und nicht begonnen.**
+**Freigegeben am 06.12.2026, in Arbeit.** Stand: [Arbeitsbericht Phase 2](../phase-2-report.md).
 
 **Vorher:** ausdrückliche Freigabe und die kritischen Voraussetzungen K-1 bis K-3 ([Bericht](phase-2-decision-record.md) F.1).
 

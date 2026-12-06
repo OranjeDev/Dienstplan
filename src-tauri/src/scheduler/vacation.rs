@@ -188,6 +188,16 @@ pub fn calculate(
 // Einträge, Status und Konsistenz
 // ---------------------------------------------------------------------------
 
+/// Betrieblicher Sondertag (getrennt von gesetzlichen Feiertagen).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpecialDay {
+    pub id: String,
+    pub date: NaiveDate,
+    pub name: String,
+    pub note: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum VacationStatus {

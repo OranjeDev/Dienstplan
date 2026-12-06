@@ -1,49 +1,16 @@
 //! Bank-/Versicherungsfeiertage: eine eigene Kategorie des Betriebs, getrennt
 //! von den gesetzlichen Feiertagen (`holidays.rs`).
 //!
-//! Für **Besetzung und Fairness** gelten an einem solchen Tag die Regeln eines
-//! Sonntags ([`rule_date`]). Das Datum selbst bleibt unverändert; Urlaubszählung
-//! und die Wochenendpaarung (Sa/So) richten sich weiter nach dem Kalender.
-//! Fällt ein Tag auf einen gesetzlichen Feiertag, hat dieser Vorrang.
+//! Dieses Modul lädt und speichert; die Regeln stehen ohne Datenbankbezug in
+//! [`super::bank_holiday_rules`].
 
+use super::bank_holiday_rules::{effective_days, normalize};
+pub use super::bank_holiday_rules::{rule_date, BankHoliday, BankHolidaySettings};
 use super::vacation_repository::{list_special_days, load_calendar};
-use crate::database::open_connection;
-use chrono::{Datelike, Duration, NaiveDate};
+use chrono::NaiveDate;
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
-use tauri::AppHandle;
 
 const KEY: &str = "bank_holidays";
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BankHoliday {
-    pub date: NaiveDate,
-    pub name: String,
-}
-
-/// Standard: alles aus – ohne Eintrag ändert sich nichts.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct BankHolidaySettings {
-    /// 24.12. jedes Jahres.
-    pub christmas_eve: bool,
-    /// 31.12. jedes Jahres.
-    pub new_years_eve: bool,
-    /// Betriebliche Sondertage, die zusätzlich in diese Kategorie fallen.
-    pub special_day_ids: Vec<String>,
-}
-
-/// Datum, dessen **Wochentagsregeln** für `date` gelten: an einem
-/// Bank-/Versicherungsfeiertag der Sonntag derselben Woche davor.
-pub fn rule_date(date: NaiveDate, is_bank_holiday: bool) -> NaiveDate {
-    if is_bank_holiday {
-        date - Duration::days(i64::from(date.weekday().num_days_from_sunday()))
-    } else {
-        date
-    }
-}
 
 pub fn get_settings(connection: &Connection) -> Result<BankHolidaySettings, String> {
     let json: Option<String> = connection
@@ -63,14 +30,9 @@ pub fn get_settings(connection: &Connection) -> Result<BankHolidaySettings, Stri
 
 pub fn set_settings(
     connection: &Connection,
-    mut settings: BankHolidaySettings,
+    settings: BankHolidaySettings,
 ) -> Result<BankHolidaySettings, String> {
-    let known = list_special_days(connection)?;
-    settings
-        .special_day_ids
-        .retain(|id| known.iter().any(|day| &day.id == id));
-    settings.special_day_ids.sort();
-    settings.special_day_ids.dedup();
+    let settings = normalize(settings, &list_special_days(connection)?);
     if settings == BankHolidaySettings::default() {
         connection.execute("DELETE FROM app_settings WHERE key = ?1", params![KEY])
     } else {
@@ -100,41 +62,11 @@ pub fn between(
     if settings == BankHolidaySettings::default() {
         return Ok(Vec::new());
     }
-    let mut days = BTreeMap::new();
-    for year in from.year()..=to.year() {
-        for (active, day, name) in [
-            (settings.christmas_eve, 24, "Heiligabend"),
-            (settings.new_years_eve, 31, "Silvester"),
-        ] {
-            if let Some(date) = NaiveDate::from_ymd_opt(year, 12, day).filter(|_| active) {
-                days.insert(date, name.to_string());
-            }
-        }
-    }
-    for day in list_special_days(connection)? {
-        if settings.special_day_ids.contains(&day.id) {
-            days.insert(day.date, day.name);
-        }
-    }
-    for holiday in load_calendar(connection)?.between(from, to) {
-        days.remove(&holiday.date);
-    }
-    Ok(days
-        .into_iter()
-        .filter(|(date, _)| *date >= from && *date <= to)
-        .map(|(date, name)| BankHoliday { date, name })
-        .collect())
-}
-
-#[tauri::command]
-pub fn get_bank_holiday_settings_command(app: AppHandle) -> Result<BankHolidaySettings, String> {
-    get_settings(&open_connection(&app)?)
-}
-
-#[tauri::command]
-pub fn set_bank_holiday_settings_command(
-    app: AppHandle,
-    settings: BankHolidaySettings,
-) -> Result<BankHolidaySettings, String> {
-    set_settings(&open_connection(&app)?, settings)
+    Ok(effective_days(
+        &settings,
+        list_special_days(connection)?,
+        &load_calendar(connection)?,
+        from,
+        to,
+    ))
 }

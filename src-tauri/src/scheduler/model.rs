@@ -406,7 +406,7 @@ impl PlannerConfig {
     pub fn demand_on(&self, kind: ShiftKind, date: chrono::NaiveDate) -> u32 {
         let bank_holiday = self.bank_holidays.contains(&date);
         self.shift_def(kind)
-            .demand_on(super::bank_holidays::rule_date(date, bank_holiday))
+            .demand_on(super::bank_holiday_rules::rule_date(date, bank_holiday))
     }
 
     /// Tagesbedarf an einem bestimmten Kalendertag.

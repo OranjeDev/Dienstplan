@@ -131,14 +131,7 @@ pub fn load_calendar(connection: &Connection) -> Result<HolidayCalendar, String>
 // Betriebliche Sondertage (getrennt von gesetzlichen Feiertagen)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SpecialDay {
-    pub id: String,
-    pub date: NaiveDate,
-    pub name: String,
-    pub note: String,
-}
+pub use super::vacation::SpecialDay;
 
 pub fn list_special_days(connection: &Connection) -> Result<Vec<SpecialDay>, String> {
     let mut statement = connection

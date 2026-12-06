@@ -11,7 +11,7 @@
 //! Freiwünschen (`validate::wish_conflict`). Das Monatsziel ist einheitlich
 //! 176 h je aktivem Mitarbeiter (`targets::position_monthly_target`).
 
-use super::bank_holidays::{rule_date, BankHoliday};
+use super::bank_holiday_rules::{rule_date, BankHoliday};
 use super::calendar::MonthContext;
 use super::catalog::{PlanningCatalog, Position, PositionPermission};
 use super::fairness_history::FairnessHistory;

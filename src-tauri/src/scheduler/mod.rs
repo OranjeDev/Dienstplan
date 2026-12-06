@@ -15,12 +15,16 @@
 //! - [`commands`]    Tauri-Kommandos (Generator)
 //! - [`catalog_commands`] Tauri-Kommandos (Schicht- und Positionsverwaltung)
 //! - [`permission_commands`] Tauri-Kommandos (Einsatzberechtigungen, Matrix)
+//! - [`bank_holiday_rules`] Regeln der Bank-/Versicherungsfeiertage (ohne Datenbank)
+//! - [`bank_holidays`] / [`bank_holiday_commands`] SQLite und Tauri-Kommandos dazu
 //! - [`planning_settings`] Planungseinstellungen Modell 2 (Zielbereiche, Obergrenze, Besetzung)
 //! - [`settings_repository`] / [`settings_commands`] SQLite und Tauri-Kommandos der Einstellungsseite
 //!
 //! Die Planungsmodule (`model` bis `validate`) enthalten keine Tauri- oder
 //! SQLite-Abhängigkeiten und sind vollständig per `cargo test` prüfbar.
 
+pub mod bank_holiday_commands;
+pub mod bank_holiday_rules;
 pub mod bank_holidays;
 pub mod calendar;
 // Phase 6: Teile des Katalogs (Bedarf je Tag, Berechtigungen) werden erst ab

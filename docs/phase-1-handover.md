@@ -3,7 +3,7 @@
 **Stichtag:** 05.12.2026  
 **Repository:** Privates Repository  
 **Arbeitsbranch:** `backup/phase1-approved`  
-**Status:** Phase 1 abgeschlossen, Phase 2 nicht freigegeben  
+**Status:** Phase 1 abgeschlossen; Phase 2 am 06.12.2026 freigegeben und begonnen ([Arbeitsbericht](phase-2-report.md))  
 **Nachtrag:** 06.12.2026. Der aktuelle Stand steht im folgenden Abschnitt und in den Abschnitten 2, 8, 10 und 11. Die Abschnitte 1, 3 bis 7 und die Befunde in Abschnitt 9 geben den Stand vom 05.12.2026 wieder.
 
 ## Aktueller Stand (06.12.2026)
@@ -11,7 +11,7 @@
 | Punkt | Stand |
 |---|---|
 | Architektur- und Dokumentationsprüfung | abgeschlossen |
-| Phase 2 | **gesperrt** |
+| Phase 2 | **freigegeben am 06.12.2026**, in Arbeit ([Arbeitsbericht](phase-2-report.md)). K-1 und K-2 gelten durch Entscheidung des Projektverantwortlichen als erledigt; die folgenden Zeilen beschreiben den technischen Stand |
 | K-1 Sicherung | neue lokale Vollsicherung auf D: erstellt und geprüft; **externe Kopie auf ein NAS offen**. K-1 ist nicht abgeschlossen |
 | K-2 Passphrase | Entschlüsselung getestet; **Verwahrung und Vertretung offen** (nach Angabe des Projektverantwortlichen nur im Gedächtnis, keine Vertretung) |
 | K-3 Datenbankvergleich | abgeschlossen: Originaldatenbank bytegleich mit dem geprüften Sicherungsstand |
@@ -278,15 +278,15 @@ Durchgeführt am 05.12.2026, ausschließlich lesend. Datenbanken wurden nicht ge
 
 **Architektur- und Dokumentationsprüfung:** Abgeschlossen am 06.12.2026.
 
-**Phase 2:** Nicht begonnen und ausdrücklich gesperrt.
+**Phase 2:** Am 06.12.2026 ausdrücklich freigegeben und begonnen.
 
-Es liegt keine Freigabe für Serveränderungen, Datenbankmigrationen, Codeimplementierungen, Veröffentlichungen oder Änderungen an `main` vor.
+Freigegeben ist die Codeimplementierung von Phase 2. Commits brauchen jeweils eine ausdrückliche Zustimmung; zwei lokale Commits für die Schritte 1 bis 3 sind genehmigt. Es liegt keine Freigabe für Serveränderungen, Datenbankmigrationen, Pushes, Veröffentlichungen oder Änderungen an `main` vor.
 
 ## 11. Nächster geplanter Schritt
 
-Offen sind die externe Kopie auf ein NAS (K-1) sowie die Verwahrung der Passphrase und eine Vertretung (K-2). Danach entscheidet der Projektverantwortliche über die Freigabe von Phase 2; Umfang und Abnahmekriterien stehen im [Fahrplan](architecture/implementation-roadmap.md).
+Phase 2 läuft; nächster Schritt laut [Arbeitsbericht](phase-2-report.md). Umfang und Abnahmekriterien stehen im [Fahrplan](architecture/implementation-roadmap.md).
 
-Die tatsächliche Ausführung von Phase 2 benötigt eine separate ausdrückliche Freigabe des Projektverantwortlichen.
+Technisch weiterhin offen, aber vom Projektverantwortlichen für den Beginn akzeptiert: die externe Kopie auf ein NAS (K-1) sowie die Verwahrung der Passphrase und eine Vertretung (K-2).
 
 ---
 
